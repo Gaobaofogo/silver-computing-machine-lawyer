@@ -55,8 +55,8 @@ class Processo(SQLModel, table=True):
     id_escritorio: UUID = Field(index=True)  # vínculo com o escritório (tenant)
     id_reclamado: UUID = Field(index=True)
     numero_processo: str = Field(min_length=2, max_length=30, index=True)
-    data_autua: Optional[date] = None
-    valor_causa: Decimal = Field(default=Decimal("0.00"), max_digits=10, decimal_places=2)
+    data_autua: Optional[date] = Field(default=None, index=True)
+    valor_causa: Decimal = Field(default=Decimal("0.00"), max_digits=10, decimal_places=2, index=True)
     id_area: Area = Field()
     id_rito: Rito = Field()
     status: StatusProcesso = Field(default=StatusProcesso.CADASTRADO)

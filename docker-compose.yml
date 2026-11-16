@@ -26,6 +26,9 @@ services:
       # fail-fast de SECRET_KEY (issue mvp-gaps 05): sem SECRET_KEY no env, só sobe
       # com DEV_MODE=true explícito; em produção, defina SECRET_KEY e remova DEV_MODE.
       DEV_MODE: "true"
+      # Chave AES-256 SÓ para desenvolvimento local (base64 de 32 bytes fixos).
+      # Em produção, defina APP_CRYPTO_KEY própria e remova esta linha.
+      APP_CRYPTO_KEY: "MDExMTIyMjMzMzQ0NDQ1NTU2NjY3NzA4ODg5OTkzMzM="
       PYTHONPATH: /app
       PYTHONDONTWRITEBYTECODE: "1"
     ports:

@@ -7,6 +7,10 @@ import os
 # Testes rodam em modo dev explícito: o fallback inseguro de SECRET_KEY só é
 # aceito com DEV_MODE=true (ver issue 05 / services/auth.py fail-fast).
 os.environ.setdefault("DEV_MODE", "true")
+# Chave AES-256 de teste (ADR-0009) — nunca usada em produção.
+import base64
+import hashlib
+os.environ.setdefault("APP_CRYPTO_KEY", base64.b64encode(hashlib.sha256(b"test-crypto-key").digest()).decode())
 
 import pytest
 from sqlalchemy.pool import StaticPool

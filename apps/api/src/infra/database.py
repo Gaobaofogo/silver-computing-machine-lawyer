@@ -78,6 +78,38 @@ def create_processo(session, payload, escritorio_id):
     return row
 
 
+def list_processos(
+    session,
+    escritorio_id,
+    area=None,
+    rito=None,
+    data_autuacao_de=None,
+    data_autuacao_ate=None,
+    id_reclamado=None,
+):
+    from apps.api.src.models.processo import Processo
+    from uuid import UUID
+    stmt = select(Processo).where(Processo.id_escritorio == _as_uuid(escritorio_id))
+    if area is not None:
+        stmt = stmt.where(Processo.id_area == area)
+    if rito is not None:
+        stmt = stmt.where(Processo.id_rito == rito)
+    if data_autuacao_de is not None:
+        stmt = stmt.where(Processo.data_autua >= data_autuacao_de)
+    if data_autuacao_ate is not None:
+        stmt = stmt.where(Processo.data_autua <= data_autuacao_ate)
+    if id_reclamado is not None:
+        try:
+            rid = UUID(str(id_reclamado))
+        except ValueError:
+            rid = None
+        if rid is not None:
+            stmt = stmt.where(Processo.id_reclamado == rid)
+        else:
+            stmt = stmt.where(False)
+    return list(session.exec(stmt.order_by(Processo.created_at)))
+
+
 def get_processo(session, processo_id: str):
     from apps.api.src.models.processo import Processo
     from uuid import UUID
@@ -240,12 +272,30 @@ def _endereco_for_payload(payload_endereco) -> dict:
 # ------------------------------------------------------------------
 # Cliente helpers
 # ------------------------------------------------------------------
+
+# ------------------------------------------------------------------
+# Criptografia em repouso (ADR-0009) — helper único services/crypto.py
+# ------------------------------------------------------------------
+def _enc_sensivel(v):
+    if v is None:
+        return v
+    from apps.api.src.services.crypto import encrypt, is_encrypted
+    return v if is_encrypted(v) else encrypt(v)
+
+
+def _dec_sensivel(v):
+    if v is None:
+        return v
+    from apps.api.src.services.crypto import decrypt, is_encrypted
+    return decrypt(v) if is_encrypted(v) else v
+
+
 def create_cliente(session, payload, escritorio_id):
     from apps.api.src.models.cliente import Cliente
     row = Cliente(
         escritorio_id=_as_uuid(escritorio_id),
         nome_completo=payload.nome_completo,
-        cpf=payload.cpf,
+        cpf=_enc_sensivel(payload.cpf),
         telefone=payload.telefone,
         email=payload.email,
         endereco=_endereco_for_payload(payload.endereco),
@@ -294,7 +344,7 @@ def update_cliente(session, cliente_id, payload, escritorio_id=None):
     if not _pertence_ao_escritorio(row.escritorio_id, escritorio_id):
         return None
     row.nome_completo = payload.nome_completo
-    row.cpf = payload.cpf
+    row.cpf = _enc_sensivel(payload.cpf)
     row.escritorio_id = row.escritorio_id  # tenant imutável (ADR-0008)
     row.telefone = payload.telefone
     row.email = payload.email
@@ -331,7 +381,7 @@ def cliente_to_dict(row) -> dict:
     return {
         "cliente_id": str(row.cliente_id),
         "nome_completo": row.nome_completo,
-        "cpf": row.cpf,
+        "cpf": _dec_sensivel(row.cpf),
         "telefone": row.telefone,
         "email": row.email,
         "endereco": endereco_dict,
@@ -351,8 +401,8 @@ def create_reclamado(session, payload, escritorio_id):
     row = Reclamado(
         escritorio_id=_as_uuid(escritorio_id),
         tipo=payload.tipo,
-        cpf=payload.cpf,
-        cnpj=payload.cnpj,
+        cpf=_enc_sensivel(payload.cpf),
+        cnpj=_enc_sensivel(payload.cnpj),
         razao=payload.razao,
         endereco=_endereco_for_payload(payload.endereco),
     )
@@ -385,8 +435,8 @@ def update_reclamado(session, reclamado_id, payload, escritorio_id=None):
     if not _pertence_ao_escritorio(row.escritorio_id, escritorio_id):
         return None
     row.tipo = payload.tipo
-    row.cpf = payload.cpf
-    row.cnpj = payload.cnpj
+    row.cpf = _enc_sensivel(payload.cpf)
+    row.cnpj = _enc_sensivel(payload.cnpj)
     row.razao = payload.razao
     row.endereco = _endereco_for_payload(payload.endereco)
     row.updated_at = datetime.now().astimezone()
@@ -418,8 +468,8 @@ def reclamado_to_dict(row) -> dict:
     return {
         "reclamado_id": str(row.reclamado_id),
         "tipo": row.tipo,
-        "cpf": row.cpf,
-        "cnpj": row.cnpj,
+        "cpf": _dec_sensivel(row.cpf),
+        "cnpj": _dec_sensivel(row.cnpj),
         "razao": row.razao,
         "endereco": endereco_dict,
         "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -434,7 +484,7 @@ def create_escritorio(session, payload):
     row = Escritorio(
         razao_social=payload.razao_social,
         nome_fantasia=payload.nome_fantasia,
-        cnpj=payload.cnpj,
+        cnpj=_enc_sensivel(payload.cnpj),
         endereco=payload.endereco,
         telefone=payload.telefone,
         email=payload.email,
@@ -471,7 +521,7 @@ def update_escritorio(session, escritorio_id, payload):
         return None
     row.razao_social = payload.razao_social
     row.nome_fantasia = payload.nome_fantasia
-    row.cnpj = payload.cnpj
+    row.cnpj = _enc_sensivel(payload.cnpj)
     row.endereco = payload.endereco
     row.telefone = payload.telefone
     row.email = payload.email
@@ -516,7 +566,7 @@ def escritorio_to_dict(row) -> dict:
         "escritorio_id": str(row.escritorio_id),
         "razao_social": row.razao_social,
         "nome_fantasia": row.nome_fantasia,
-        "cnpj": row.cnpj,
+        "cnpj": _dec_sensivel(row.cnpj),
         "endereco": row.endereco,
         "telefone": row.telefone,
         "email": row.email,

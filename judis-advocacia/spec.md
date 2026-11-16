@@ -20,11 +20,11 @@ Criar uma aplicacao web com React (Tailwind CSS) no frontend, FastAPI (Python) n
 
 - Arquitetura: separacao frontend (React + nginx), backend (FastAPI), banco (PostgreSQL).
 - Stack: React com Tailwind CSS, Python FastAPI, PostgreSQL 15+, Docker Compose.
-- Modelo: lift-and-shift com ajustes (tabelas: clientes, reclamados, processos, areas, ritos, estados_civis).
+- Modelo: lift-and-shift com ajustes (tabelas: clientes, reclamados, processos; catálogos `Area`, `Rito`, `EstadoCivil`, `UF` como enums globais — ver ADR-0009).
 - APIs: CRUD completo + filtros (por area, rito, data_autuacao, id_reclamado) via REST/JSON.
 - Autenticacao: JWT com roles (advogado, assistente, admin).
 - MIGRAÇÃO: script Python (pandas + SQLAlchemy + pyodbc/odbc para .accdb), carga incremental, anonimização de CPF para ambiente de testes.
-- LGPD: CPF armazenado com criptografia (pgcrypto/AES); acesso por role; log de acesso; pseudonimizacao para testes.
+- LGPD: CPF/CNPJ armazenado com criptografia AES-256 na aplicação (chave em variável de ambiente, ver ADR-0009); acesso por role; log de acesso; pseudonimizacao para testes.
 - Docker: 3 servicos principais (postgres, api, web) sem redis no MVP.
 
 ## Data Model (Lift-and-Shift com Ajustes)
@@ -34,25 +34,22 @@ Tabelas principais (nomes ajustados para PostgreSQL):
 - `clientes` (id SERIAL PRIMARY KEY, nome VARCHAR, cpf VARCHAR ENCRYPTED, rg VARCHAR, ctps VARCHAR, pispasep VARCHAR, telefone VARCHAR, email VARCHAR, endereco VARCHAR, cidade VARCHAR, bairro VARCHAR, uf VARCHAR, cep VARCHAR, observacao TEXT, created_at TIMESTAMP, updated_at TIMESTAMP)
 - `reclamados` (id SERIAL PRIMARY KEY, nome VARCHAR, cpf_cnpj VARCHAR ENCRYPTED, observacao TEXT, ...)
 - `processos` (id SERIAL PRIMARY KEY, numero VARCHAR, data_autuacao DATE, valor_causa DECIMAL, id_reclamado INTEGER REFERENCES reclamados(id), id_area INTEGER REFERENCES areas(id), id_rito INTEGER REFERENCES ritos(id), observacao TEXT, ...)
-- `areas` (id SERIAL PRIMARY KEY, nomenclatura VARCHAR, ...)
-- `ritos` (id SERIAL PRIMARY KEY, nomenclatura VARCHAR, ...)
-- `estados_civis` (id SERIAL PRIMARY KEY, nomenclatura VARCHAR, ...)
+- `areas`, `ritos`, `estados_civis` — não são tabelas (ADR-0009): enums Python/TypeScript globais.
 - `logs_acesso` (id SERIAL PRIMARY KEY, usuario VARCHAR, acao VARCHAR, tabela VARCHAR, registro_id INTEGER, timestamp TIMESTAMP)
 
 Indices: chaves estrangeiras (id_reclamado, id_area, id_rito) e filtros comuns (data_autuacao, valor_causa).
 
 ## API Specification
 
-- `GET /processos?area={id}&rito={id}&data_autuacao_de={YYYY-MM-DD}&data_autuacao_ate={YYYY-MM-DD}`
+- `GET /processos?area={id}&rito={id}&data_autuacao_de={YYYY-MM-DD}&data_autuacao_ate={YYYY-MM-DD}&id_reclamado={id}` (escopo tenant via vínculo; range de datas inválido → 400; assistente sem `valor_causa`)
 - `POST /processos` (body JSON com dados do processo, clientes, reclamados vinculados)
 - `GET /clientes/{id}` (com controle de role; CPF apenas para advogado/admin ou mascarado para assistente)
 - `POST /clientes`
 - `PUT /clientes/{id}`
 - `GET /reclamados/{id}`
 - `POST /reclamados`
-- `GET /areas`
-- `GET /ritos`
-- `GET /estados_civis`
+
+Nota (ADR-0009, 2026-11-16): catálogos globais (`Area`, `Rito`, `EstadoCivil`, `UF`) são enums Python no backend e enums espelhados no frontend — **não** há tabelas nem rotas `GET /areas`, `GET /ritos`, `GET /estados_civis`.
 
 Autenticacao: header `Authorization: Bearer <jwt>`.
 
@@ -61,13 +58,13 @@ Autenticacao: header `Authorization: Bearer <jwt>`.
 1. Exportar dados do .accdb via script Python (pyodbc/odbc) para CSV intermediario.
 2. Limpar e validar dados (CPF formatado, datas normalizadas).
 3. Criar banco PostgreSQL via Docker Compose.
-4. Executar carga com SQLAlchemy/psycopg2, criptografando CPF via pgcrypto.
+4. Executar carga com SQLAlchemy/psycopg2, criptografando CPF/CNPJ via AES-256 na aplicação (ADR-0009); migrações via Alembic.
 5. Validar integridade (contagem de registros, chaves estrangeiras, dados sensiveis mascarados em ambiente de teste).
 6. Documentar processo para reexecucao futura.
 
 ## Security / LGPD Requirements
 
-- CPF/CNPJ: armazenado criptografado (AES-256 via pgcrypto); nunca retornado em texto claro para assistente.
+- CPF/CNPJ: armazenado criptografado (AES-256 na aplicação, chave em variável de ambiente — ADR-0009); nunca retornado em texto claro para assistente.
 - Acesso: roles obrigatorias (advogado, assistente, admin) com middleware FastAPI.
 - Log: tabela `logs_acesso` registra operacao (leitura, escrita, exclusao), usuario, tabela, registro e timestamp para todos os acessos a dados sensiveis (clientes, reclamados, processos com observacao).
 - Anonimizacao: em ambiente de desenvolvimento/teste, CPFs sao substituidos por valores ficticios (hash ou prefixo fixo) para evitar vazamento.

@@ -6,3 +6,5 @@ PyJWT
 passlib[bcrypt]
 python-multipart
 httpx
+cryptography>=42
+alembic

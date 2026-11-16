@@ -19,6 +19,7 @@ from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSch
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
+    list_processos,
     create_cliente, delete_cliente, get_cliente, update_cliente,
     create_reclamado, delete_reclamado, get_reclamado, update_reclamado,
     cliente_to_dict, reclamado_to_dict,
@@ -159,6 +160,56 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
+@app.get("/processos", dependencies=[Depends(require_vinculo())])
+def listar_processos(
+    area: str | None = None,
+    rito: str | None = None,
+    data_autuacao_de: str | None = None,
+    data_autuacao_ate: str | None = None,
+    id_reclamado: str | None = None,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista processos do tenant com filtros (spec.md:24,46)."""
+    from datetime import date as _date
+    from apps.api.src.models.processo import Area, Rito
+    de = ate = None
+    for nome, valor in (("de", data_autuacao_de), ("ate", data_autuacao_ate)):
+        if valor:
+            try:
+                parseado = _date.fromisoformat(valor)
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"data_autuacao_{nome} invalida (YYYY-MM-DD)")
+            if nome == "de":
+                de = parseado
+            else:
+                ate = parseado
+    if de and ate and de > ate:
+        raise HTTPException(status_code=400, detail="data_autuacao_de nao pode ser maior que data_autuacao_ate")
+    area_enum = None
+    if area is not None:
+        try:
+            area_enum = Area(area)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="area invalida")
+    rito_enum = None
+    if rito is not None:
+        try:
+            rito_enum = Rito(rito)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="rito invalida")
+    rows = list_processos(
+        db, user["escritorio_id"], area=area_enum, rito=rito_enum,
+        data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
+    )
+    processos = []
+    for row in rows:
+        item = {**processo_to_dict(row), "id": row.processo_id}
+        if user["role"] == "assistente":
+            item.pop("valor_causa", None)
+        processos.append(item)
+    return {"status": "listado", "processos": processos}
+
 @app.get("/processos/{id}", dependencies=[Depends(require_vinculo())])
 def consultar_processo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     row = get_processo(db, id)
@@ -169,17 +220,46 @@ def consultar_processo(id: str, user=Depends(current_user), db: Session = Depend
     return {"status": "consultado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
 @app.put("/processos/{id}", dependencies=[Depends(require_vinculo())])
-def atualizar_processo(id: str, p: ProcessoSchema, user=Depends(current_user), db: Session = Depends(get_db)):
-    if user["role"] == "assistente":
-        current = get_processo(db, id)
-        if current is None or not _tenant_matches(current.id_escritorio, user):
-            raise HTTPException(status_code=404, detail="processo nao encontrado")
-        if Decimal(str(p.valor_causa)) != current.valor_causa:
-            raise HTTPException(status_code=403, detail="assistente nao pode alterar valor da causa")
+def atualizar_processo(id: str, p: ProcessoSchema, request: Request, user=Depends(current_user), db: Session = Depends(get_db)):
+    current = get_processo(db, id)
+    if current is None or not _tenant_matches(current.id_escritorio, user):
+        raise HTTPException(status_code=404, detail="processo nao encontrado")
+    valor_alterado = Decimal(str(p.valor_causa)) != current.valor_causa
+    if user["role"] == "assistente" and valor_alterado:
+        raise HTTPException(status_code=403, detail="assistente nao pode alterar valor da causa")
     row = update_processo(db, id, p, user["escritorio_id"])
     if row is None:
         raise HTTPException(status_code=404, detail="processo nao encontrado")
+    if valor_alterado:
+        _log_operacao_sensivel(db, request, user, "PUT_VALOR_CAUSA")
     return {"status": "atualizado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
+
+
+def _log_operacao_sensivel(db: Session, request: Request, user: dict, op: str):
+    """logs_acesso: operação sensível (alteração de valor_causa) com op detalhado."""
+    from datetime import datetime, timezone
+    from uuid import UUID
+    from apps.api.src.models.audit import LogsAcesso
+    try:
+        sub = user.get("user_id") or user.get("sub")
+        try:
+            uid = UUID(str(sub)) if sub else None
+        except Exception:
+            uid = None
+        db.add(LogsAcesso(
+            ts=datetime.now(timezone.utc),
+            ip=(request.client.host if request.client else None),
+            user_id=uid,
+            role=user.get("role"),
+            escritorio_id=user.get("escritorio_id"),
+            op=op,
+            path=request.url.path,
+            status_code=200,
+        ))
+        db.commit()
+    except Exception:
+        # auditoria nunca derruba a request (mesma política do middleware LGPD)
+        db.rollback()
 
 @app.delete("/processos/{id}", dependencies=[Depends(require_vinculo()), Depends(require_role("advogado", "admin"))])
 def deletar_processo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
