@@ -34,7 +34,7 @@ ADR-0006 firma a autenticação (JWT HS256 + bcrypt). A persona exige acesso gra
 2. Middleware dedicado a **LGPD auditoria**: registra leitura/escrita a CPF/CNPJ com hora, IP, userId, role.
 3. `ValorCausa` é campo de criação/edição restrito a `advogado` e `administrador`; validado via schema e blocked in `PUT/PATCH /processos/{id}`.
 4. ArquivarProcesso (movimento com `status_novo="Arquivado"`) exige `advogado` ou `administrador`; `assistente` recebe `403`.
-5. `delete` de Processo exige `administrador` (somente) — gestão crítica.
+5. ~~`delete` de Processo exige `administrador` (somente) — gestão crítica.~~ **Emenda D3 (2026-11-16, ratificada em mvp-gaps/issues/05):** `delete` de Processo exige `advogado` ou `administrador`, conforme a matriz acima; `assistente` recebe `403`. A nota anterior divergia da matriz e foi corrigida — o código já segue a matriz (`require_role("advogado", "admin")` em `DELETE /processos/{id}`), portanto nenhuma mudança de código foi necessária.
 
 ## Trade-offs
 - Esquema RBAC estático no código vs. tabular(False): chove complexidade no MVP; escolhe-se enums `Role` em Python + decorators simples.

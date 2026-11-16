@@ -2,6 +2,12 @@
 isolada, tabelas criadas automaticamente. auth_override/admin idempotente
 pode ser mais granular sobrescrito pelos testes que exigem roles específicas
 (e.g. test_require_role.py)."""
+import os
+
+# Testes rodam em modo dev explícito: o fallback inseguro de SECRET_KEY só é
+# aceito com DEV_MODE=true (ver issue 05 / services/auth.py fail-fast).
+os.environ.setdefault("DEV_MODE", "true")
+
 import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine

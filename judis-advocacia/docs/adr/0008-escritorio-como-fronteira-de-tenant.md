@@ -44,4 +44,6 @@ Durante a entrevista (`grill-with-docs`) e revisão do modelo de domínio (`doma
 - `estrutura-pastas.md` — organização de pastas por tenant (escreve por escritório)
 
 ## Implementação
-Status de implementação (2026-11-12): modelos `Escritorio`, `VinculoEscritorio`, campos `escritorio_id` em `Cliente`, `Processo`, `Reclamado`; commit com criação de rotas `/escritorios` e `/vinculos`; `logs_acesso.escritorio_id`; `require_vinculo` como dependency; escopo na URL; testes de integração cobrindo CRUD de Escritório e Vínculo.
+Status de implementação (2026-11-12): modelos `Escritorio`, `VinculoEscritorio`, campos `escritorio_id` em `Cliente`, `Processo`, `Reclamado`; commit com criação de rotas `/escritorios` e `/vinculos`; `logs_acesso.escritorio_id`; `require_vinculo` como dependency; testes de integração cobrindo CRUD de Escritório e Vínculo.
+
+**Correção (2026-11-16, issue mvp-gaps 05):** o item "escopo na URL" declarado acima **não corresponde ao código**. As rotas de negócio são flat (`/processos`, `/clientes`, `/reclamados`, `/movimentos`); o isolamento de tenant é resolvido do vínculo do usuário logado (variante a, `require_vinculo` + `escritorio_id` do vínculo mais antigo), não do prefixo `/escritorios/{id}/...`. O escopo na URL fica para evolução futura (fora do MVP).

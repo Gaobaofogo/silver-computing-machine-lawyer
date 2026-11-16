@@ -1,11 +1,29 @@
 """Helpers de Auth: bcrypt hash/verify + JWT HS256 (ADR-0006)."""
+import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import bcrypt
 import jwt
 
-SECRET = "MVP_SECRET_KEY_FALLBACK_INSECURE_DEFAULT"  # ser overriderado via env em produção
+# Fallback inseguro APENAS para desenvolvimento local explícito (DEV_MODE=true).
+# Em qualquer outro ambiente, SECRET_KEY ausente impede a API de subir (fail-fast).
+DEV_FALLBACK_SECRET = "MVP_SECRET_KEY_FALLBACK_INSECURE_DEFAULT"
+
+
+def _load_secret_key() -> str:
+    key = os.getenv("SECRET_KEY")
+    if key:
+        return key
+    if os.getenv("DEV_MODE", "").strip().lower() in {"1", "true", "yes", "on"}:
+        return DEV_FALLBACK_SECRET
+    raise RuntimeError(
+        "SECRET_KEY não definida. Defina a variável de ambiente SECRET_KEY "
+        "ou, apenas para desenvolvimento local, DEV_MODE=true explicitamente."
+    )
+
+
+SECRET_KEY = _load_secret_key()
 ALGORITHM = "HS256"
 EXPIRES_IN_SECONDS = 8 * 3600
 
@@ -22,8 +40,7 @@ def verify_password(plain: str, digest: str) -> bool:
 
 
 def encode_token(user_id: UUID, nome: str, role: str) -> str:
-    import os
-    key = os.getenv("SECRET_KEY", SECRET)
+    key = SECRET_KEY
     payload = {
         "sub": str(user_id),
         "nome": nome,
@@ -34,8 +51,7 @@ def encode_token(user_id: UUID, nome: str, role: str) -> str:
 
 
 def decode_token(token: str) -> dict:
-    import os
-    key = os.getenv("SECRET_KEY", SECRET)
+    key = SECRET_KEY
     return jwt.decode(token, key, algorithms=[ALGORITHM])
 
 

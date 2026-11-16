@@ -8,7 +8,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      # 5432 do host já está ocupado por outro projeto; expomos em 5433
+      # 5432 do host está ocupado por outro projeto (marcenaria_db); expomos em 5433
+      # até a D4 do spec 02 (mvp-gaps) rever o mapeamento definitivo de portas.
       - "5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U judis -d judis_adv"]
@@ -22,6 +23,9 @@ services:
       DATABASE_URL: postgresql+psycopg2://judis:judisdev@db:5432/judis_adv
       # desenvolvimento local sobre http (sem TLS) — cookie HttpOnly precisa ser não-Secure
       COOKIE_SECURE: "false"
+      # fail-fast de SECRET_KEY (issue mvp-gaps 05): sem SECRET_KEY no env, só sobe
+      # com DEV_MODE=true explícito; em produção, defina SECRET_KEY e remova DEV_MODE.
+      DEV_MODE: "true"
       PYTHONPATH: /app
       PYTHONDONTWRITEBYTECODE: "1"
     ports:
@@ -44,6 +48,8 @@ services:
       # proxy do Vite aponta para o serviço api na rede do compose
       API_PROXY_TARGET: http://api:8000
     ports:
+      # 5173 é a porta padrão do Vite (dev server); mantida no host por
+      # conflito/ocupação local até a D4 do spec 02 (mvp-gaps) rever portas.
       - "5173:5173"
     volumes:
       - ./apps/web/src:/app/src

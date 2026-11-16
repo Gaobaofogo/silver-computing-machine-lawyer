@@ -17,6 +17,6 @@ class LogsAcesso(SQLModel, table=True):
     ip: str | None = Field(default=None, max_length=60)
     user_id: UUID | None = Field(default=None, index=True)
     role: str | None = Field(default=None, max_length=20)
-    op: str = Field(max_length=10)
+    op: str = Field(max_length=32)
     path: str = Field(max_length=500)
     status_code: int | None = Field(default=None)
