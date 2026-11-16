@@ -14,6 +14,8 @@ from apps.api.src.models.processo import Area, MovimentoProcessual, Processo, Ri
 from apps.api.src.infra.database import init_db, drop_db
 import apps.api.src.infra.database as database
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 
 def _engine(tmp_path, name="test.db"):
     return create_engine(f"sqlite:///{tmp_path}/{name}")
@@ -35,6 +37,7 @@ def test_round_trip_processo(monkeypatch, tmp_path):
     with Session(engine) as s:
         payload = Processo(
             id_cliente=uuid4(),
+            id_escritorio=uuid4(),
             id_reclamado=uuid4(),
             numero_processo="0001234-56.2026.8.06.0001",
             data_autua=date(2026, 11, 9),
@@ -63,6 +66,7 @@ def test_movimento_processual_round_trip(monkeypatch, tmp_path):
     with Session(engine) as s:
         p = Processo(
             id_cliente=uuid4(),
+            id_escritorio=uuid4(),
             id_reclamado=uuid4(),
             numero_processo="0009999-88.2026.8.06.0001",
             valor_causa=Decimal("100.00"),

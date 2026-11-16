@@ -4,6 +4,8 @@ import uuid
 from apps.api.src.schemas.cliente import ClienteSchema, EnderecoSchema
 from apps.api.src.models.cliente import Cliente, EstadoCivil, StatusCliente, UF, Endereco
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 
 def payload_valido():
     return dict(

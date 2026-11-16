@@ -14,11 +14,17 @@
 
 - **Estado Civil** (`EstadoCivil`): classificação do estado civil de uma pessoa física registrada no processo (solteiro, casado, divorciado, viúvo, etc.).
 
+- **Escritório**: entidade raiz do agrupamento de domínio JudisAdvocacia; **fronteira de isolamento (tenant)** para processos, clientes, reclamados e movimentações. Cada Escritório pertence a exatamente um Admin criador; somente o Admin que o criou administra e enxerga seus dados. Contém as "informações da empresa" (razão social, nome fantasia, CNPJ, endereço, telefone, e-mail e responsável). Catálogos de apoio (`Área`, `Rito`, `EstadoCivil`, `UF`) são globais e compartilhados entre escritórios.
+
+- **Vínculo** (`VinculoEscritorio`): associação N:N entre `User` e `Escritório` que carrega o papel do usuário naquele escritório (`advogado` ou `assistente`). A unicidade é `userId + escritorioId`. O papel `admin` é permissão **global** e não aparece no Vínculo. Um mesmo usuário pode ter vínculos em vários escritórios; sem vínculo, o usuário não vê nenhum dado de escritório algum. A atuação como `advogado` exige `Oab` (inscrição na OAB) no `User`, verificada no momento da criação do vínculo.
+
 ## Dados sensíveis
 
 - **CPF / CNPJ**: identificador do Cliente ou Reclamado, tratado como dado pessoal sensível sob a Lei Geral de Proteção de Dados (LGPD). No glossário, o termo "Cliente" refere-se à entidade jurídica; o campo "CPF" refere-se ao dado sensível vinculado a ela. Não confundir a entidade com o dado.
 
 - **Observação** (`Observa`): campo livre associado a Cliente, Reclamado ou Processo, utilizado para registros internos do escritório. Pode conter informações sensíveis e deve ser tratado com cautela sob LGPD.
+
+- **Oab**: inscrição profissional de advogado na Ordem dos Advogados do Brasil (`numero` + `ufSeccional`). É um dado pessoal do `User`, exigido para atuação como `advogado` (criação de vínculo `advogado` com qualquer Escritório, incluindo o Admin quando assume esse papel). Armazenada criptografada e nunca retornada em texto puro para `assistente`.
 
 ## Sistema legado
 

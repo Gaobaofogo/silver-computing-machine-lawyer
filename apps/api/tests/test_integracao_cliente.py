@@ -4,6 +4,8 @@ from apps.api.src.main import app
 from apps.api.tests._auth_stub import enable_admin_override, disable_admin_override
 import pytest
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 @pytest.fixture(autouse=True)
 def _admin_auth():
     enable_admin_override()

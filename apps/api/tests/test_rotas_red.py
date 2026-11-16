@@ -5,6 +5,8 @@ from apps.api.src.main import app
 from apps.api.src.auth.dependencies import current_user
 from apps.api.tests._auth_stub import enable_admin_override, disable_admin_override
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 CLIENTE_FULL = {
     "nome_completo": "João Silva",
     "cpf": "411.133.456-70",
@@ -61,7 +63,7 @@ class TestRotasCliente:
     def test_assistente_mascara_cpf_no_retorno(self):
         from apps.api.src.auth.dependencies import current_user
         from apps.api.src.main import app as a
-        a.dependency_overrides[current_user] = lambda: {"user_id": "x-ass", "login": "a@t", "nome": "S", "role": "assistente"}
+        a.dependency_overrides[current_user] = lambda: {"user_id": "x-ass", "login": "a@t", "nome": "S", "role": "assistente", "escritorio_id": "00000000-0000-0000-0000-000000000099"}
         try:
             client = TestClient(app)
             resp = client.post("/clientes", json=CLIENTE_FULL)
@@ -105,7 +107,7 @@ class TestRotasReclamado:
     def test_assistente_mascara_reclamado(self):
         from apps.api.src.auth.dependencies import current_user
         from apps.api.src.main import app as a
-        a.dependency_overrides[current_user] = lambda: {"user_id": "y", "login": "z", "nome": "S", "role": "assistente"}
+        a.dependency_overrides[current_user] = lambda: {"user_id": "y", "login": "z", "nome": "S", "role": "assistente", "escritorio_id": "00000000-0000-0000-0000-000000000099"}
         try:
             client = TestClient(app)
             resp = client.post("/reclamados", json={

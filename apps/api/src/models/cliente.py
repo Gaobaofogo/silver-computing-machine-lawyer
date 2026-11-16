@@ -43,6 +43,7 @@ class Cliente(SQLModel, table=True):
     __tablename__ = "clientes"
 
     cliente_id: UUID = Field(default_factory=uuid4, primary_key=True)
+    escritorio_id: UUID = Field(index=True)
     nome_completo: str = Field(min_length=2, max_length=100)
     cpf: str = Field(index=True)
     telefone: str | None = Field(default=None, min_length=8, max_length=20)

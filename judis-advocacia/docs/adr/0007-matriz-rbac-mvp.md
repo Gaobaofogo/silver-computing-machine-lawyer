@@ -1,4 +1,7 @@
 # ADR-0007 — Matriz RBAC granular do MVP
+
+**Nota de status (2026-11-11): parcialmente supersedido pelo ADR-0008.** A matriz de capacidades por role permanece como referência de negócio, mas o enforcement muda: `require_role` global cede lugar a `require_vinculo(escritorio_id, role)` nas rotas escopadas por escritório (`/escritorios/{escritorioId}/...`). O papel de negócio (`advogado`/`assistente`) passa a viver no **Vínculo** (`VinculoEscritorio`), não em `User.role` global; `admin` permanece permissão global. `logs_acesso` ganha `escritorioId`; o admin audita apenas os escritórios que criou. Decisões completas no ADR-0008.
+
 Status: decidido na sessão 2026-11-10
 
 ## Contexto

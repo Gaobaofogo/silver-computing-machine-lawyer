@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 from apps.api.src.main import app
 from apps.api.tests._auth_stub import enable_admin_override, disable_admin_override
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 CLIENTE_FULL_PF = {
     "tipo": "pf",
     "cpf": "411.133.456-70",
@@ -93,7 +95,7 @@ class TestRotasReclamado:
     def test_assistente_mascara_cpf(self):
         from apps.api.src.auth.dependencies import current_user
         from apps.api.src.main import app as a
-        a.dependency_overrides[current_user] = lambda: {"user_id": "x", "login": "y", "nome": "S", "role": "assistente"}
+        a.dependency_overrides[current_user] = lambda: {"user_id": "x", "login": "y", "nome": "S", "role": "assistente", "escritorio_id": TEST_ESCRITORIO_ID}
         try:
             client = TestClient(app)
             resp = client.post("/reclamados", json=CLIENTE_FULL_PF)

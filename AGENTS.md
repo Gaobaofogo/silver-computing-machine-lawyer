@@ -30,6 +30,9 @@ O domínio do projeto segue o vocabulário definido em `judis-advocacia/GLOSSARY
 - **Área**: especialidade do direito do processo (ex.: Trabalhista, Cível, Previdenciário).
 - **Rito**: procedimento processual aplicável (ex.: Ordinário, Sumário, Especial).
 - **EstadoCivil**: estado civil do cliente (ex.: Solteiro, Casado, Divorciado).
+- **Escritório**: entidade raiz do agrupamento de domínio; **fronteira de isolamento (tenant)** para processos, clientes, reclamados e movimentações. Cada Escritório pertence a exatamente um Admin criador; somente o Admin que o criou administra e enxerga seus dados. Contém as "informações da empresa" (razão social, nome fantasia, CNPJ, endereço, telefone, e-mail e responsável). Catálogos de apoio (`Área`, `Rito`, `EstadoCivil`, `UF`) são globais e compartilhados entre escritórios. Ver ADR-0008.
+- **Vínculo** (`VinculoEscritorio`): associação N:N entre `User` e `Escritório` que carrega o papel do usuário naquele escritório (`advogado` ou `assistente`). A unicidade é `userId + escritorioId`. O papel `admin` é permissão **global** e não aparece no Vínculo. Um mesmo usuário pode ter vínculos em vários escritórios; sem vínculo, o usuário não vê nenhum dado de escritório algum. A atuação como `advogado` exige `Oab` no `User`, verificada no momento da criação do vínculo.
+- **Oab**: inscrição profissional de advogado na Ordem dos Advogados do Brasil (`numero` + `ufSeccional`). Dado pessoal do `User`, exigido para atuação como `advogado` (criação de vínculo `advogado` com qualquer Escritório, incluindo o Admin quando assume esse papel).
 - **Dados Sensíveis**: informações protegidas pela LGPD (CPF, RG, CTPS, PIS/PASEP).
 - **LGPD**: Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
 
@@ -151,6 +154,14 @@ Fluxo típico:
 - `judis-advocacia/estrutura-pastas.md` — estrutura de pastas (`apps/` + `wayfinder/`).
 
 Não existe `GLOSSARY-MAP.md`; este é um repositório **single-context**. Se futuramente o projeto crescer para múltiplos contextos (ex.: contexto jurídico, contexto administrativo), crie `GLOSSARY-MAP.md` apontando para cada `GLOSSARY.md` específico.
+
+## Subagentes
+
+Subagentes são definidos em `.dsh/agents/` (YAML + `prompts/*.md`), versionados com o repo. Veja `docs/agents/subagents.md` para o contrato completo, gatilhos de uso e o procedimento de recriação a cada sessão (DSH 0.2.1-rc.5 não auto-carrega esses YAMLs; instâncias vivas são efêmeras).
+
+- **Usar** `test-runner` para executar testes/lint/build e devolver diagnóstico conciso; `repo-explorer` para mapear rotas/models/schemas/dependências.
+- **Nunca executar tarefas via subagente sem instrução explícita do usuário** — criar os agentes é diferente de atribuir tarefas.
+- Ao delegar, o agente principal embute o conteúdo de `prompts/<nome>.md` no prompt da chamada e aplica os limites do YAML (`max_turns`, `tools`, formato de saída).
 
 ---
 

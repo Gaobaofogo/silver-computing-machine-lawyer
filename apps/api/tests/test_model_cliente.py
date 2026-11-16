@@ -4,6 +4,8 @@ from uuid import UUID
 
 from apps.api.src.models.cliente import Cliente, EstadoCivil, StatusCliente, UF
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 
 def cliente_valido():
     """Endereço embutido como dict (mesmo formato armazenado na coluna JSON)."""

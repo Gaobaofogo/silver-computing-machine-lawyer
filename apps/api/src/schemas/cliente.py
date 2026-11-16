@@ -1,6 +1,7 @@
 """Schema Pydantic — Cliente (pessoa física, ADR-0001)."""
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 import re
+from uuid import UUID
 
 from apps.api.src.models.cliente import EstadoCivil, StatusCliente
 from apps.api.src.schemas.endereco import EnderecoSchema
@@ -17,6 +18,7 @@ class ClienteSchema(BaseModel):
     EstadoCivil por enum, extra=forbid (ADR-0001: CNPJ removido)."""
     model_config = ConfigDict(extra="forbid")
 
+    # escritorio_id resolvido do vínculo do usuário logado (spec 01 variante a)
     nome_completo: str = Field(min_length=2, max_length=100)
     cpf: str
     telefone: str | None = Field(default=None, min_length=8, max_length=20)

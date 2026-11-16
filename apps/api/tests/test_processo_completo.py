@@ -9,6 +9,8 @@ from apps.api.src.schemas.processo import ProcessoSchema
 from apps.api.src.services.processo import validar_processo
 from apps.api.src.services.processo_access import can_access, can_alter_valor_causa
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 def _payload_valido():
     return {
         "id_cliente": str(uuid4()),

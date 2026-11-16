@@ -5,6 +5,8 @@ from uuid import UUID
 
 from apps.api.src.models.reclamado import Reclamado
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 
 def payload_pf():
     return dict(

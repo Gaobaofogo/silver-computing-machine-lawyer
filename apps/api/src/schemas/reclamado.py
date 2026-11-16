@@ -2,6 +2,7 @@ from pydantic import BaseModel, field_validator, ConfigDict, Field, model_valida
 from typing import Literal
 import re
 
+
 from apps.api.src.models.cliente import EstadoCivil
 from apps.api.src.schemas.endereco import EnderecoSchema
 

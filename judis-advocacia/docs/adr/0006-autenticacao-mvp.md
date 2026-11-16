@@ -1,4 +1,7 @@
 # ADR-0006 — Autenticação MVP (JWT HS256 + bcrypt)
+
+**Nota de status (2026-11-11): parcialmente supersedido pelo ADR-0008.** O JWT permanece enxuto (sem claim de role de negócio) e o payload `{ sub, nome, role, exp }` continua válido como identidade; porém a autorização por role global (`require_role`) passou a ser resolvida por **Vínculo por escritório** (`require_vinculo(escritorio_id, role)`), com o escopo na URL (`/escritorios/{escritorioId}/...`). Decisões sobre multi-tenancy, `Oab` e vínculo estão no ADR-0008.
+
 Status: decidido na sessão 2026-11-10
 
 ## Contexto
@@ -27,3 +30,7 @@ Este ADR fixa decisões de implementação/`Autenticação MVP` para a primeira 
 - A implementação backend precisa de `./scripts/manage.py` e do endpoint `POST /auth/login` — estes são tickets 01 e 02 do MVP (ver `.scratch/feature/mvp/issues/01-*` e `02-*`).
 - Cookie `Secure` vale em HTTPS; em HTTP local o backend deve aceitar opcional `requires_secure_request=false` em ambiente de dev (controlado por `COOKIE_SECURE=false` env).
 - Senha mínimo confidencial; bcrypt cost 12 é settings de segurança/CPU.
+
+
+## Implementação
+Status de implementação (2026-11-12): JWT HS256 + bcrypt implementados; payload enxuto e cookie HttpOnly conforme decisão original. ADR-0008 adiciona escopo na URL e substitui `require_role` por `require_vinculo` nas rotas escopadas por escritório.

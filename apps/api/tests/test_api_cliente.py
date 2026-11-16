@@ -6,6 +6,9 @@ from apps.api.src.auth.dependencies import current_user
 
 
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
+
 @pytest.fixture(autouse=True)
 def _admin_auth():
     enable_admin_override()

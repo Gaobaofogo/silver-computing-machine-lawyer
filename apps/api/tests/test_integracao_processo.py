@@ -6,6 +6,8 @@ from apps.api.src.services.processo import validar_processo, validar_movimento
 from apps.api.src.schemas.processo import MovimentoProcessualSchema
 from decimal import Decimal
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 def payload_valido():
     return dict(
         id_cliente=str(uuid4()),

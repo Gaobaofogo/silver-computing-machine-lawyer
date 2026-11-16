@@ -1,3 +1,14 @@
+def _as_uuid(value):
+    """Converte str/UUID para UUID (tenant ids chegam como str do request)."""
+    from uuid import UUID
+    if isinstance(value, UUID):
+        return value
+    try:
+        return UUID(str(value))
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
 """Infra de persistência — engine, sessão e DDL baseado em SQLModel.
 
 Em produção `DATABASE_URL` (docker-compose) → Postgres.
@@ -27,13 +38,13 @@ engine = create_engine(
 
 def init_db() -> None:
     """Cria todas as tabelas registradas nos modelos SQLModel."""
-    from apps.api.src.models import auth, cliente, processo, reclamado  # noqa: F401
+    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit  # noqa: F401
 
     SQLModel.metadata.create_all(engine)
 
 
 def drop_db() -> None:
-    from apps.api.src.models import auth, cliente, processo, reclamado  # noqa: F401
+    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit  # noqa: F401
 
     SQLModel.metadata.drop_all(engine)
 
@@ -47,10 +58,11 @@ def get_db():
 # ------------------------------------------------------------------
 # Helpers de persistência (consumo por rotas FastAPI)
 # ------------------------------------------------------------------
-def create_processo(session, payload):
+def create_processo(session, payload, escritorio_id):
     from apps.api.src.models.processo import Processo
     row = Processo(
         id_cliente=payload.id_cliente,
+        id_escritorio=_as_uuid(escritorio_id),
         id_reclamado=payload.id_reclamado,
         numero_processo=payload.numero_processo,
         data_autua=payload.data_autua,
@@ -79,7 +91,7 @@ def get_processo(session, processo_id: str):
         return None
 
 
-def update_processo(session, processo_id: str, payload):
+def update_processo(session, processo_id: str, payload, escritorio_id=None):
     from apps.api.src.models.processo import Processo
     from uuid import UUID
     try:
@@ -89,7 +101,10 @@ def update_processo(session, processo_id: str, payload):
     row = session.get(Processo, pid)
     if row is None:
         return None
+    if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
+        return None
     row.id_cliente = payload.id_cliente
+    row.id_escritorio = row.id_escritorio  # tenant imutável (ADR-0008)
     row.id_reclamado = payload.id_reclamado
     row.numero_processo = payload.numero_processo
     row.data_autua = payload.data_autua
@@ -105,7 +120,7 @@ def update_processo(session, processo_id: str, payload):
     return row
 
 
-def delete_processo(session, processo_id: str) -> bool:
+def delete_processo(session, processo_id: str, escritorio_id=None) -> bool:
     from apps.api.src.models.processo import Processo
     from uuid import UUID
     try:
@@ -114,6 +129,8 @@ def delete_processo(session, processo_id: str) -> bool:
         return False
     row = session.get(Processo, pid)
     if row is None:
+        return False
+    if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
         return False
     session.delete(row)
     session.commit()
@@ -136,9 +153,26 @@ def create_movimento(session, payload):
     return row
 
 
-def list_movimentos(session, processo_id=None):
-    from apps.api.src.models.processo import MovimentoProcessual
+def list_movimentos(session, processo_id=None, escritorio_id=None):
+    from apps.api.src.models.processo import MovimentoProcessual, Processo
     from uuid import UUID
+    if escritorio_id is not None:
+        try:
+            eid = UUID(str(escritorio_id))
+        except ValueError:
+            return []
+        stmt = (
+            select(MovimentoProcessual)
+            .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+            .where(Processo.id_escritorio == eid)
+        )
+        if processo_id is not None:
+            try:
+                pid = UUID(processo_id)
+            except ValueError:
+                return []
+            stmt = stmt.where(MovimentoProcessual.processo_id == pid)
+        return list(session.exec(stmt))
     stmt = select(MovimentoProcessual)
     if processo_id is not None:
         try:
@@ -206,9 +240,10 @@ def _endereco_for_payload(payload_endereco) -> dict:
 # ------------------------------------------------------------------
 # Cliente helpers
 # ------------------------------------------------------------------
-def create_cliente(session, payload):
+def create_cliente(session, payload, escritorio_id):
     from apps.api.src.models.cliente import Cliente
     row = Cliente(
+        escritorio_id=_as_uuid(escritorio_id),
         nome_completo=payload.nome_completo,
         cpf=payload.cpf,
         telefone=payload.telefone,
@@ -234,7 +269,19 @@ def get_cliente(session, cliente_id):
     return session.get(Cliente, cid)
 
 
-def update_cliente(session, cliente_id, payload):
+def _pertence_ao_escritorio(row_escritorio_id, escritorio_id) -> bool:
+    """Isolamento cross-tenant: True se o registro pertence ao escritório dado."""
+    from uuid import UUID
+    if escritorio_id is None:
+        return True
+    try:
+        eid = UUID(str(escritorio_id))
+    except ValueError:
+        return False
+    return row_escritorio_id == eid
+
+
+def update_cliente(session, cliente_id, payload, escritorio_id=None):
     from apps.api.src.models.cliente import Cliente
     from uuid import UUID
     try:
@@ -244,8 +291,11 @@ def update_cliente(session, cliente_id, payload):
     row = session.get(Cliente, cid)
     if row is None:
         return None
+    if not _pertence_ao_escritorio(row.escritorio_id, escritorio_id):
+        return None
     row.nome_completo = payload.nome_completo
     row.cpf = payload.cpf
+    row.escritorio_id = row.escritorio_id  # tenant imutável (ADR-0008)
     row.telefone = payload.telefone
     row.email = payload.email
     row.endereco = _endereco_for_payload(payload.endereco)
@@ -259,7 +309,7 @@ def update_cliente(session, cliente_id, payload):
     return row
 
 
-def delete_cliente(session, cliente_id) -> bool:
+def delete_cliente(session, cliente_id, escritorio_id=None) -> bool:
     from apps.api.src.models.cliente import Cliente
     from uuid import UUID
     try:
@@ -268,6 +318,8 @@ def delete_cliente(session, cliente_id) -> bool:
         return False
     row = session.get(Cliente, cid)
     if row is None:
+        return False
+    if not _pertence_ao_escritorio(row.escritorio_id, escritorio_id):
         return False
     session.delete(row)
     session.commit()
@@ -294,9 +346,10 @@ def cliente_to_dict(row) -> dict:
 # ------------------------------------------------------------------
 # Reclamado helpers
 # ------------------------------------------------------------------
-def create_reclamado(session, payload):
+def create_reclamado(session, payload, escritorio_id):
     from apps.api.src.models.reclamado import Reclamado
     row = Reclamado(
+        escritorio_id=_as_uuid(escritorio_id),
         tipo=payload.tipo,
         cpf=payload.cpf,
         cnpj=payload.cnpj,
@@ -319,7 +372,7 @@ def get_reclamado(session, reclamado_id):
     return session.get(Reclamado, rid)
 
 
-def update_reclamado(session, reclamado_id, payload):
+def update_reclamado(session, reclamado_id, payload, escritorio_id=None):
     from apps.api.src.models.reclamado import Reclamado
     from uuid import UUID
     try:
@@ -328,6 +381,8 @@ def update_reclamado(session, reclamado_id, payload):
         return None
     row = session.get(Reclamado, rid)
     if row is None:
+        return None
+    if not _pertence_ao_escritorio(row.escritorio_id, escritorio_id):
         return None
     row.tipo = payload.tipo
     row.cpf = payload.cpf
@@ -341,7 +396,7 @@ def update_reclamado(session, reclamado_id, payload):
     return row
 
 
-def delete_reclamado(session, reclamado_id) -> bool:
+def delete_reclamado(session, reclamado_id, escritorio_id=None) -> bool:
     from apps.api.src.models.reclamado import Reclamado
     from uuid import UUID
     try:
@@ -350,6 +405,8 @@ def delete_reclamado(session, reclamado_id) -> bool:
         return False
     row = session.get(Reclamado, rid)
     if row is None:
+        return False
+    if not _pertence_ao_escritorio(row.escritorio_id, escritorio_id):
         return False
     session.delete(row)
     session.commit()
@@ -367,4 +424,192 @@ def reclamado_to_dict(row) -> dict:
         "endereco": endereco_dict,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+# ------------------------------------------------------------------
+# Helpers de Escritório e Vínculo (ADR-0008)
+# ------------------------------------------------------------------
+def create_escritorio(session, payload):
+    from apps.api.src.models.escritorio import Escritorio
+    row = Escritorio(
+        razao_social=payload.razao_social,
+        nome_fantasia=payload.nome_fantasia,
+        cnpj=payload.cnpj,
+        endereco=payload.endereco,
+        telefone=payload.telefone,
+        email=payload.email,
+        responsavel_id=payload.responsavel_id,
+    )
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def get_escritorio(session, escritorio_id):
+    from apps.api.src.models.escritorio import Escritorio
+    from uuid import UUID
+    try:
+        eid = UUID(str(escritorio_id))
+    except Exception:
+        return None
+    try:
+        return session.get(Escritorio, eid)
+    except Exception:
+        return None
+
+
+def update_escritorio(session, escritorio_id, payload):
+    from apps.api.src.models.escritorio import Escritorio
+    from uuid import UUID
+    try:
+        eid = UUID(str(escritorio_id))
+    except Exception:
+        return None
+    row = session.get(Escritorio, eid)
+    if row is None:
+        return None
+    row.razao_social = payload.razao_social
+    row.nome_fantasia = payload.nome_fantasia
+    row.cnpj = payload.cnpj
+    row.endereco = payload.endereco
+    row.telefone = payload.telefone
+    row.email = payload.email
+    row.responsavel_id = payload.responsavel_id
+    row.updated_at = datetime.now().astimezone()
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def delete_escritorio(session, escritorio_id) -> bool:
+    from apps.api.src.models.escritorio import Escritorio
+    from uuid import UUID
+    try:
+        eid = UUID(str(escritorio_id))
+    except Exception:
+        return False
+    row = session.get(Escritorio, eid)
+    if row is None:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def list_escritorios(session, ids=None) -> list:
+    from apps.api.src.models.escritorio import Escritorio
+    from sqlmodel import select
+    if ids is not None:
+        from uuid import UUID
+        try:
+            uuids = [UUID(str(i)) for i in ids]
+        except Exception:
+            return []
+        return list(session.exec(select(Escritorio).where(Escritorio.escritorio_id.in_(uuids))))
+    return list(session.exec(select(Escritorio)))
+
+
+def escritorio_to_dict(row) -> dict:
+    return {
+        "escritorio_id": str(row.escritorio_id),
+        "razao_social": row.razao_social,
+        "nome_fantasia": row.nome_fantasia,
+        "cnpj": row.cnpj,
+        "endereco": row.endereco,
+        "telefone": row.telefone,
+        "email": row.email,
+        "responsavel_id": str(row.responsavel_id),
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def create_vinculo(session, payload):
+    from apps.api.src.models.vinculo import VinculoEscritorio
+    row = VinculoEscritorio(
+        user_id=payload.user_id,
+        escritorio_id=payload.escritorio_id,
+        role=payload.role,
+    )
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def get_vinculo(session, vinculo_id):
+    from apps.api.src.models.vinculo import VinculoEscritorio
+    from uuid import UUID
+    try:
+        vid = UUID(str(vinculo_id))
+    except Exception:
+        return None
+    row = session.get(VinculoEscritorio, vid)
+    return row
+
+
+def list_vinculos_by_escritorio(session, escritorio_id):
+    from apps.api.src.models.vinculo import VinculoEscritorio
+    from sqlmodel import select
+    from uuid import UUID
+    try:
+        eid = UUID(str(escritorio_id))
+    except Exception:
+        return []
+    return list(session.exec(select(VinculoEscritorio).where(VinculoEscritorio.escritorio_id == eid)))
+
+
+def list_vinculos_by_user(session, user_id):
+    from apps.api.src.models.vinculo import VinculoEscritorio
+    from sqlmodel import select
+    from uuid import UUID
+    try:
+        uid = UUID(str(user_id))
+    except Exception:
+        return []
+    return list(session.exec(select(VinculoEscritorio).where(VinculoEscritorio.user_id == uid)))
+
+
+def get_vinculo_by_user_escritorio(session, user_id, escritorio_id):
+    from apps.api.src.models.vinculo import VinculoEscritorio
+    from sqlmodel import select
+    from uuid import UUID
+    try:
+        uid = UUID(str(user_id))
+        eid = UUID(str(escritorio_id))
+    except Exception:
+        return None
+    row = session.exec(
+        select(VinculoEscritorio).where(
+            VinculoEscritorio.user_id == uid,
+            VinculoEscritorio.escritorio_id == eid,
+        )
+    ).first()
+    return row
+
+
+def delete_vinculo(session, vinculo_id) -> bool:
+    from apps.api.src.models.vinculo import VinculoEscritorio
+    from uuid import UUID
+    try:
+        vid = UUID(str(vinculo_id))
+    except Exception:
+        return False
+    row = session.get(VinculoEscritorio, vid)
+    if row is None:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def vinculo_to_dict(row) -> dict:
+    return {
+        "vinculo_id": str(row.vinculo_id),
+        "user_id": str(row.user_id),
+        "escritorio_id": str(row.escritorio_id),
+        "role": row.role,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
     }

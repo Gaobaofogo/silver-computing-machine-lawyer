@@ -52,6 +52,7 @@ class Processo(SQLModel, table=True):
 
     processo_id: UUID = Field(default_factory=uuid4, primary_key=True)
     id_cliente: UUID = Field(index=True)
+    id_escritorio: UUID = Field(index=True)  # vínculo com o escritório (tenant)
     id_reclamado: UUID = Field(index=True)
     numero_processo: str = Field(min_length=2, max_length=30, index=True)
     data_autua: Optional[date] = None

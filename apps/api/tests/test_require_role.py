@@ -8,12 +8,16 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from apps.api.src.main import app
 from apps.api.src.infra import database
-from apps.api.src.models.auth import Role, User
 from apps.api.src.models.audit import LogsAcesso
+from apps.api.src.models.auth import Role, User
+from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.services.auth import create_user
 
 PW = "Admin#2026a"
 LOGIN = "admin@test"
+
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
 
 
 @pytest.fixture()
@@ -29,9 +33,19 @@ def client():
 
     app.dependency_overrides[database.get_db] = override_db
     with Session(test_engine) as s:
-        create_user(s, LOGIN, "Administrador", Role.ADMIN, PW)
-        create_user(s, "adv@test", "Advogado", Role.ADVOGADO, PW)
-        create_user(s, "ass@test", "Assistente", Role.ASSISTENTE, PW)
+        adm = create_user(s, LOGIN, "Administrador", Role.ADMIN, PW)
+        adv = create_user(s, "adv@test", "Advogado", Role.ADVOGADO, PW)
+        ass = create_user(s, "ass@test", "Assistente", Role.ASSISTENTE, PW)
+        # Escritório + vínculos (ADR-0008): admin opera com auto-vínculo advogado
+        esc = Escritorio(
+            razao_social="Escritório Teste", nome_fantasia="Teste", cnpj="11.111.111/1111-11",
+            endereco="Rua de Teste, 123", telefone="(11) 11111-1111", email="a@b.com",
+            responsavel_id=adm.user_id,
+        )
+        s.add(esc); s.flush()
+        for u, papel in ((adm, "advogado"), (adv, "advogado"), (ass, "assistente")):
+            s.add(VinculoEscritorio(user_id=u.user_id, escritorio_id=esc.escritorio_id, role=papel))
+        s.commit()
 
     try:
         yield TestClient(app)

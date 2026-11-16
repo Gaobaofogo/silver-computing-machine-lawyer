@@ -6,6 +6,8 @@ from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.schemas.endereco import EnderecoSchema
 from apps.api.src.models.cliente import EstadoCivil, UF
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 
 def payload_pf():
     return dict(

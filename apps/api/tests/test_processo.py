@@ -6,6 +6,8 @@ from apps.api.src.models.processo import Processo
 from datetime import date, datetime
 from uuid import UUID
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 
 class TestAreaEnum:
     def test_valores_validos(self):

@@ -12,6 +12,7 @@ class Reclamado(SQLModel, table=True):
     __tablename__ = "reclamados"
 
     reclamado_id: UUID = Field(default_factory=uuid4, primary_key=True)
+    escritorio_id: UUID = Field(index=True)  # vínculo com o escritório (tenant)
     tipo: str = Field(index=True)
     cpf: str | None = Field(default=None, index=True)
     cnpj: str | None = Field(default=None, index=True)

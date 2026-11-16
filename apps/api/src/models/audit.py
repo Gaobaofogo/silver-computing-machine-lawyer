@@ -12,6 +12,7 @@ class LogsAcesso(SQLModel, table=True):
     __tablename__ = "logs_acesso"
 
     log_id: UUID = Field(default_factory=uuid4, primary_key=True)
+    escritorio_id: str | None = Field(default=None, max_length=36, index=True)
     ts: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     ip: str | None = Field(default=None, max_length=60)
     user_id: UUID | None = Field(default=None, index=True)

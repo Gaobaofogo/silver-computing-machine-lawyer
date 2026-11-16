@@ -4,6 +4,8 @@ from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.services.reclamado import validar_reclamado
 from apps.api.src.utils.lgpd_mask import mascara_cnpj, mascara_reclamado
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 
 def _endereco_pf():
     return {

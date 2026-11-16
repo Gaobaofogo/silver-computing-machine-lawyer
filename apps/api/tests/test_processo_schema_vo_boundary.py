@@ -11,6 +11,8 @@ from apps.api.src.auth.dependencies import current_user
 
 from apps.api.src.infra import database
 
+TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
+
 _PAYLOAD = {
     "id_cliente": str(uuid4()),
     "id_reclamado": str(uuid4()),
@@ -35,7 +37,7 @@ def client():
             yield session
 
     app.dependency_overrides[database.get_db] = override_db
-    app.dependency_overrides[current_user] = lambda: {"user_id": "00000000-0000-0000-0000-000000000000", "login": "admin@test", "nome": "Administrador", "role": "admin"}
+    app.dependency_overrides[current_user] = lambda: {"user_id": "00000000-0000-0000-0000-000000000000", "login": "admin@test", "nome": "Administrador", "role": "admin", "escritorio_id": "00000000-0000-0000-0000-000000000099"}
     try:
         yield TestClient(app)
     finally:
