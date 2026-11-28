@@ -38,11 +38,26 @@ class TestValidarReclamado:
     def test_pj_valido(self):
         assert validar_reclamado(ReclamadoSchema(**payload_pj())) == ReclamadoSchema(**payload_pj())
 
-    def test_cross_field_fail(self):
+    def test_cross_field_valid_with_coexistencia(self):
+        """PF e PJ aceitam CPF/CNPJ coexistentes (issue 08)"""
+        # Ambos CPF+CNPJ agora são permitidos
+        s1 = ReclamadoSchema(**{**payload_pf(), "cnpj": "12.345.678/0001-90"})
+        assert s1.cpf == "411.133.456-70"
+        assert s1.cnpj == "12.345.678/0001-90"
+        s2 = ReclamadoSchema(**{**payload_pj(), "cpf": "411.133.456-70"})
+        assert s2.cpf == "411.133.456-70"
+        assert s2.cnpj == "12.345.678/0001-90"
+
+    def test_cross_field_fail_missing_requirements(self):
+        """Campos obrigatórios devem ser validados"""
+        p_pf = payload_pf()
+        p_pf.pop("cpf")
         with pytest.raises(Exception):
-            ReclamadoSchema(**{**payload_pf(), "cnpj": "12.345.678/0001-90"})
+            ReclamadoSchema(**p_pf)  # sem CPF
+        p_pj = payload_pj()
+        p_pj.pop("cnpj")
         with pytest.raises(Exception):
-            ReclamadoSchema(**{**payload_pj(), "cpf": "411.133.456-70"})
+            ReclamadoSchema(**p_pj)  # sem CNPJ
 
     def test_missing_razao_fail(self):
         p = payload_pj()

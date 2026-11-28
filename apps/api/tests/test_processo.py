@@ -90,8 +90,9 @@ class TestProcessoSchema:
     def test_numero_processo_range(self):
         p = payload_base()
         p["numero_processo"] = ""
-        with pytest.raises(Exception):
-            ProcessoSchema(**p)
+        # numero_processo agora aceita vazio (opcional - issue 01/03)
+        s = ProcessoSchema(**p)
+        assert s.numero_processo == ""
         p["numero_processo"] = "x" * 31
         with pytest.raises(Exception):
             ProcessoSchema(**p)
@@ -159,7 +160,8 @@ class TestProcessoModel:
     def test_ddl_not_null(self):
         table = Processo.__table__
         cols = {c.name: c for c in table.columns}
-        assert cols["numero_processo"].nullable is False
+        # numero_processo agora é opcional (issue 01/03)
+        assert cols["numero_processo"].nullable is True
         assert cols["id_area"].nullable is False
         assert cols["id_rito"].nullable is False
         assert cols["status"].nullable is False

@@ -8,9 +8,11 @@
 .dsh/agents/
 ├── test-runner.yaml            # config (name, description, model, max_turns, temperature, tools, system_prompt_file)
 ├── repo-explorer.yaml          # idem
+├── tdd-implementer.yaml        # idem
 └── prompts/
     ├── test-runner.md          # system prompt do test-runner
-    └── repo-explorer.md        # system prompt do repo-explorer
+    ├── repo-explorer.md        # system prompt do repo-explorer
+    └── tdd-implementer.md      # system prompt do tdd-implementer
 ```
 
 Esses arquivos são **artefatos duráveis** do repositório: sobrevivem ao fechamento do DSH e ao desligamento da máquina, e devem ser versionados com git.
@@ -21,6 +23,7 @@ Esses arquivos são **artefatos duráveis** do repositório: sobrevivem ao fecha
 |---|---|
 | `test-runner` | Rodar suítes de testes, linters ou builds isoladamente; absorver logs longos e devolver só o diagnóstico (status, erro principal, causa raiz, ação sugerida). Use antes de aceitar uma feature/bugfix, em triagem de CI vermelho ou quando a saída bruta poluiria o contexto principal. |
 | `repo-explorer` | Mapear o repositório: localizar funções, rotas, models, schemas e dependências sem ler arquivos inteiros; devolver mapa ultra-compacto. Use antes de implementar em código que você não conhece, ou para achar pontos de integração. |
+| `tdd-implementer` | Implementar UMA sub-issue TDD de `.scratch/feature/mvp-gaps/issues/` por chamada: teste primeiro (vermelho) → seam mínimo (verde) → regressão da suíte completa. Use para executar as sub-tarefas 04a–04i, uma por vez, na ordem de dependências do epic. |
 
 **Não usar quando:**
 

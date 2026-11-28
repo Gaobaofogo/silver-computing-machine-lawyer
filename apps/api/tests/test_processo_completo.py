@@ -7,7 +7,7 @@ from apps.api.src.models.processo import Area, Rito, StatusProcesso
 from apps.api.src.models.processo import Processo
 from apps.api.src.schemas.processo import ProcessoSchema
 from apps.api.src.services.processo import validar_processo
-from apps.api.src.services.processo_access import can_access, can_alter_valor_causa
+from apps.api.src.services.processo_access import can_alter_valor_causa
 
 TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
 
@@ -51,15 +51,9 @@ def test_service_validar_processo():
     assert out.numero_processo == s.numero_processo
     assert out.status.value == "Cadastrado"
 
-def test_access_role_advogado_e_admin():
-    assert can_access("advogado") is True
-    assert can_access("admin") is True
-    assert can_access("atendente") is False
-
 def test_integracao_e2e_processo_com_reclamado():
     s = ProcessoSchema(**_payload_valido())
     assert validar_processo(s).observacao == "Movimento inicial"
-    assert can_access("advogado")
 
 def test_assistente_nao_altera_valor_causa():
     # Primeiro teste red -> verde: ensures ADR-0001 persona rule

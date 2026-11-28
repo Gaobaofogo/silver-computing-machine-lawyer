@@ -83,6 +83,7 @@ def list_processos(
     escritorio_id,
     area=None,
     rito=None,
+    status=None,
     data_autuacao_de=None,
     data_autuacao_ate=None,
     id_reclamado=None,
@@ -94,6 +95,8 @@ def list_processos(
         stmt = stmt.where(Processo.id_area == area)
     if rito is not None:
         stmt = stmt.where(Processo.id_rito == rito)
+    if status is not None:
+        stmt = stmt.where(Processo.status == status)
     if data_autuacao_de is not None:
         stmt = stmt.where(Processo.data_autua >= data_autuacao_de)
     if data_autuacao_ate is not None:
@@ -663,3 +666,77 @@ def vinculo_to_dict(row) -> dict:
         "role": row.role,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
+
+
+def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_civil=None, status=None, limit=None, offset=None):
+    """Lista clientes do escritório com filtros opcionais (tenant via escritorio_id)."""
+    from apps.api.src.models.cliente import Cliente
+    from apps.api.src.services.crypto import decrypt, is_encrypted
+    stmt = select(Cliente).where(Cliente.escritorio_id == _as_uuid(escritorio_id))
+    
+    if nome_completo is not None:
+        stmt = stmt.where(Cliente.nome_completo.ilike(f"%{nome_completo}%"))
+    
+    # Aplicar filtro de CPF em Python (não no SQL) pois CPF está cifrado
+    if cpf is not None:
+        filtro = decrypt(cpf) if is_encrypted(cpf) else cpf
+        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
+        return [r for r in rows if r.cpf and filtro in (decrypt(r.cpf) if is_encrypted(r.cpf) else r.cpf)]
+    
+    if estado_civil is not None:
+        filtro = decrypt(estado_civil) if is_encrypted(estado_civil) else estado_civil
+        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
+        return [r for r in rows if r.estado_civil and r.estado_civil.value == str(filtro)]
+    
+    if status is not None:
+        filtro = decrypt(status) if is_encrypted(status) else status
+        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
+        return [r for r in rows if r.status and str(r.status) == str(filtro)]
+    
+    return list(session.exec(stmt.order_by(Cliente.created_at)))
+
+
+def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, razao=None, nome=None, estado_civil=None, telefone=None, email=None):
+    """Lista reclamados do escritório com filtros opcionais (tenant via escritorio_id)."""
+    from apps.api.src.models.reclamado import Reclamado
+    from apps.api.src.services.crypto import decrypt, is_encrypted
+    stmt = select(Reclamado).where(Reclamado.escritorio_id == _as_uuid(escritorio_id))
+    
+    # Filtrar CPF em Python pois está cifrado no banco
+    if cpf is not None:
+        filtro = decrypt(cpf) if is_encrypted(cpf) else cpf
+        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
+        return [r for r in rows if r.cpf and filtro in (decrypt(r.cpf) if is_encrypted(r.cpf) else r.cpf)]
+    
+    # Filtrar CNPJ em Python pois está cifrado no banco
+    if cnpj is not None:
+        filtro = decrypt(cnpj) if is_encrypted(cnpj) else cnpj
+        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
+        return [r for r in rows if r.cnpj and filtro in (decrypt(r.cnpj) if is_encrypted(r.cnpj) else r.cnpj)]
+    
+    if razao is not None:
+        filtro = decrypt(razao) if is_encrypted(razao) else razao
+        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
+        return [r for r in rows if r.razao and filtro in str(r.razao)]
+    
+    if nome is not None:
+        filtro = decrypt(nome) if is_encrypted(nome) else nome
+        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
+        return [r for r in rows if r.nome and filtro in str(r.nome)]
+    
+    if estado_civil is not None:
+        filtro = decrypt(estado_civil) if is_encrypted(estado_civil) else estado_civil
+        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
+        return [r for r in rows if r.estado_civil and str(r.estado_civil) == str(filtro)]
+    
+    if telefone is not None:
+        filtro = decrypt(telefone) if is_encrypted(telefone) else telefone
+        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
+        return [r for r in rows if r.telefone and filtro in str(r.telefone)]
+    
+    if email is not None:
+        filtro = decrypt(email) if is_encrypted(email) else email
+        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
+        return [r for r in rows if r.email and filtro in str(r.email)]
+    
+    return list(session.exec(stmt.order_by(Reclamado.created_at)))

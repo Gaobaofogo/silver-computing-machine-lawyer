@@ -1,7 +1,6 @@
 from pydantic import BaseModel, field_validator, ConfigDict, Field, model_validator
-from typing import Literal
 import re
-
+from typing import Literal
 
 from apps.api.src.models.cliente import EstadoCivil
 from apps.api.src.schemas.endereco import EnderecoSchema
@@ -12,7 +11,7 @@ CNPJ_REGEX = r"^\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}$"
 
 class ReclamadoSchema(BaseModel):
     """Schema Pydantic — Reclamado (PF ou PJ, ADR-0001).
-
+    
     Regra cross-field:
       - tipo="pf": cpf obrigatório e (CPF ou CNPJ ausente no payload)
       - tipo="pj": cnpj obrigatório e (CNPJ ou CPF ausente no payload)
@@ -23,6 +22,7 @@ class ReclamadoSchema(BaseModel):
     cpf: str | None = Field(default=None)
     cnpj: str | None = Field(default=None)
     razao: str | None = Field(default=None, min_length=2, max_length=100)
+    nome: str | None = Field(default=None)
     endereco: EnderecoSchema
     estado_civil: EstadoCivil | None = Field(default=None)
     telefone: str | None = Field(default=None, min_length=8, max_length=20)
@@ -32,17 +32,18 @@ class ReclamadoSchema(BaseModel):
     @model_validator(mode="after")
     def cross_field_pf_pj(self):
         if self.tipo == "pf":
+            # CPF obrigatório para tipo pf
             if not self.cpf or not re.match(CPF_REGEX, self.cpf):
                 raise ValueError("CPF obrigatorio para tipo=pf (ADR-0001)")
-            if self.cnpj:
-                raise ValueError("tipo=pf nao pode entregar CNPJ")
+            # CNPJ também é permitido (coexistência)
         if self.tipo == "pj":
+            # CNPJ obrigatório para tipo pj
             if not self.cnpj or not re.match(CNPJ_REGEX, self.cnpj):
                 raise ValueError("CNPJ obrigatorio para tipo=pj (ADR-0001)")
-            if self.cpf:
-                raise ValueError("tipo=pj nao pode entregar CPF")
+            # razao obrigatória para tipo pj
             if not self.razao:
                 raise ValueError("razao obrigatoria para tipo=pj (ADR-0001)")
+            # CPF também é permitido (coexistência)
         return self
 
     @field_validator("estado_civil")

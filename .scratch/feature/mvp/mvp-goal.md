@@ -16,8 +16,11 @@ Se a demo é finalizável, o MVP acabou.
 
 O MVP **não inclui**: relatórios/exportação, dashboard estatístico, e-mail/WhatsApp, integração com tribunais (PJe), múltiplos tenants/escritórios, auditoria de logs granular fora do necessário para o admin, dígitos verificadores CNJ (`mod-97`), deploy em nuvem, CI/CD automatizado.
 
+> **Emenda D5 (2026-11-16, issue `mvp-gaps/issues/05-higiene-seguranca-docs.md`):** ratificado que a **fundação de tenant (ADR-0008)** está **dentro** do MVP — Escritório como fronteira de isolamento, `VinculoEscritorio`, `require_vinculo`, `logs_acesso.escritorio_id`. O que está **fora** do MVP é a **UX multi-escritório** (seletor de escritório para usuário com >1 vínculo, telas de gestão de escritórios/vínculos). A frase "múltiplos tenants/escritórios" na lista de non-goals refere-se apenas a essa UX, não à fundação de tenant.
+
 ## Critério de aceite (hand-off)
-1. `docker compose up --build` em caminho limpo sobe 3 containers (postgres 5432, api 8000, web 8080); primeira migração inclui o seed `manage.py create-admin` via `ADMIN_LOGIN`/`ADMIN_PASSWORD`.
+1. `docker compose up --build` em caminho limpo sobe 3 containers (postgres 5432 interno / **5433 host**, api 8000, web **5173**); primeira migração inclui o seed `manage.py create-admin` via `ADMIN_LOGIN`/`ADMIN_PASSWORD`.
+   > **Emenda D4 (2026-11-16, sessão `/grill-with-docs`):** portas de critério originais (5432/8000/8080) substituídas por 5433/8000/5173 — o `5432` do host está ocupado pelo projeto `marcenaria_db`; 8080/5173 mantido no Vite. Justificativa registrada no spec `mvp-gaps/issues/02-aceite-mvp-seed-cobertura-portas.md`.
 2. Login por JWT: cookie `HttpOnly; SameSite=Strict` com HS256 + bcrypt; exp 8 h.
 3. Fluxo central navegável numa mesma sessão: login → criar cliente → criar processo (Área/Rito/ValorCausa) → criar `MovimentoProcessual` com `status_novo="Em Andamento"` → `ProcessoDetalhe` revela `EM_ANDAMENTO`. Funciona para todas as três personas.
 4. Testes: backend **≥ 80%** de cobertura; frontend RTL **17/17 green**; matriz RBAC **revalidada**.

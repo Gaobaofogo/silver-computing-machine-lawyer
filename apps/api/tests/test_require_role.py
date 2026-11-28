@@ -87,8 +87,10 @@ class TestRequireRole:
 
     def test_assistente_pode_criar_processo_sem_valor_novo(self, client):
         cookie = _login_as(client, "ass@test")
-        resp = client.post("/processos", json=_jogo_cpfc(client), cookies={"access_token": cookie})
-        assert resp.status_code == 201  # sem valor_novo explicitamente pedido
+        payload = _jogo_cpfc(client)
+        payload.pop("valor_causa")  # ADR-0007: criar sem valor_causa é liberado ao assistente
+        resp = client.post("/processos", json=payload, cookies={"access_token": cookie})
+        assert resp.status_code == 201
 
     def test_assistente_nao_pode_atualizar_valor_causa(self, client):
         cookie = _login_as(client, "adv@test")

@@ -27,6 +27,12 @@ class ClienteSchema(BaseModel):
     estado_civil: EstadoCivil
     status: StatusCliente = Field(default=StatusCliente.ATIVO)
     observacao: str | None = Field(default=None, min_length=2, max_length=2000)
+    profissao: str | None = Field(default=None, max_length=100)
+    ctps: str | None = Field(default=None, max_length=20)
+    serie: str | None = Field(default=None, max_length=20)
+    pis_pasep: str | None = Field(default=None, max_length=20)
+    rg: str | None = Field(default=None, max_length=20)
+    orgao: str | None = Field(default=None, max_length=20)
 
     @field_validator("cpf")
     @classmethod

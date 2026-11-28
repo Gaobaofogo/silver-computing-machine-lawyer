@@ -1,7 +1,12 @@
+from datetime import datetime, timezone
+
 import os
-from fastapi import FastAPI, HTTPException, Depends
+import secrets
+from uuid import UUID
+from fastapi import FastAPI, HTTPException, Depends, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlmodel import Session
+from sqlmodel import Session, select
+from apps.api.src.models.audit import LogsAcesso
 
 app = FastAPI(title="Judis-Advocacia API")
 
@@ -15,26 +20,34 @@ app.add_middleware(
 
 from apps.api.src.schemas.cliente import ClienteSchema
 from apps.api.src.schemas.escritorio import EscritorioSchema
+from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
     list_processos,
-    create_cliente, delete_cliente, get_cliente, update_cliente,
-    create_reclamado, delete_reclamado, get_reclamado, update_reclamado,
+    create_cliente, delete_cliente, get_cliente, update_cliente, list_clientes,
+    create_reclamado, delete_reclamado, get_reclamado, update_reclamado, list_reclamados,
     cliente_to_dict, reclamado_to_dict,
     movimento_to_dict, processo_to_dict, update_processo,
-    get_escritorio, list_vinculos_by_escritorio,
+    get_escritorio, list_vinculos_by_escritorio, list_vinculos_by_user,
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
+    list_escritorios, update_escritorio, delete_escritorio,
+    create_vinculo, delete_vinculo, get_vinculo,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import require_vinculo, current_user, require_role, middleware_log
 from apps.api.src.models.processo import Processo
 from apps.api.src.middleware.lgpd_audit import LGPDAuditMiddleware
+from apps.api.src.services.processo_access import can_alter_valor_causa
 from apps.api.src.services.auth import (
     decode_token, encode_token, get_user_by_login, hash_password, verify_password,
+    password_policy, create_user,
 )
+from apps.api.src.schemas.user import UserCreate, UserOut
+from sqlalchemy.exc import IntegrityError
+from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -116,6 +129,35 @@ def deletar_cliente(id: str, user=Depends(current_user), db: Session = Depends(g
         raise HTTPException(status_code=404, detail="cliente nao encontrado")
     return {"status": "deletado", "cliente": {"id": id}}
 
+@app.get("/clientes", dependencies=[Depends(require_vinculo())])
+def listar_clientes(
+    nome_completo: str | None = None,
+    cpf: str | None = None,
+    estado_civil: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista clientes do escritório do usuário logado com filtros opcionais."""
+    rows = list_clientes(
+        db,
+        user["escritorio_id"],
+        nome_completo=nome_completo,
+        cpf=cpf,
+        estado_civil=estado_civil,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
+    clientes = [cliente_to_dict(r) for r in rows]
+    if user["role"] == "assistente":
+        for c in clientes:
+            c["cpf"] = mascara_cpf(c["cpf"])
+    return {"status": "listado", "clientes": clientes}
+
+
 # Rotas Reclamado — tenant resolve do vínculo do usuário logado
 @app.post("/reclamados", status_code=201, dependencies=[Depends(require_vinculo())])
 def criar_reclamado(r: ReclamadoSchema, user=Depends(current_user), db: Session = Depends(get_db)):
@@ -154,9 +196,47 @@ def deletar_reclamado(id: str, user=Depends(current_user), db: Session = Depends
         raise HTTPException(status_code=404, detail="reclamado nao encontrado")
     return {"status": "deletado", "reclamado": {"id": id}}
 
+@app.get("/reclamados", dependencies=[Depends(require_vinculo())])
+def listar_reclamados(
+    tipo: str | None = None,
+    cpf: str | None = None,
+    cnpj: str | None = None,
+    razao: str | None = None,
+    nome: str | None = None,
+    estado_civil: str | None = None,
+    telefone: str | None = None,
+    email: str | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista reclamados do escritório do usuário logado com filtros opcionais."""
+    rows = list_reclamados(
+        db,
+        user["escritorio_id"],
+        tipo=tipo,
+        cpf=cpf,
+        cnpj=cnpj,
+        razao=razao,
+        nome=nome,
+        estado_civil=estado_civil,
+        telefone=telefone,
+        email=email,
+    )
+    reclamados = [reclamado_to_dict(r) for r in rows]
+    if user["role"] == "assistente":
+        for r in reclamados:
+            r["cpf"] = mascara_reclamado(r["cpf"])
+            r["cnpj"] = mascara_reclamado(r["cnpj"])
+    return {"status": "listado", "reclamados": reclamados}
+
+
 # Rotas Processo — tenant resolve do vínculo do usuário logado
 @app.post("/processos", status_code=201, dependencies=[Depends(require_vinculo())])
 def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = Depends(get_db)):
+    if p.valor_causa is not None and not can_alter_valor_causa(user["role"]):
+        raise HTTPException(status_code=403, detail="apenas advogado ou admin pode informar valor da causa")
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
@@ -224,8 +304,8 @@ def atualizar_processo(id: str, p: ProcessoSchema, request: Request, user=Depend
     current = get_processo(db, id)
     if current is None or not _tenant_matches(current.id_escritorio, user):
         raise HTTPException(status_code=404, detail="processo nao encontrado")
-    valor_alterado = Decimal(str(p.valor_causa)) != current.valor_causa
-    if user["role"] == "assistente" and valor_alterado:
+    valor_alterado = p.valor_causa is not None and Decimal(str(p.valor_causa)) != current.valor_causa
+    if valor_alterado and not can_alter_valor_causa(user["role"]):
         raise HTTPException(status_code=403, detail="assistente nao pode alterar valor da causa")
     row = update_processo(db, id, p, user["escritorio_id"])
     if row is None:
@@ -277,6 +357,8 @@ def criar_movimento(m: MovimentoProcessualSchema, user=Depends(current_user), db
     proc = get_processo(db, str(payload.processo_id))
     if proc is None or not _tenant_matches(proc.id_escritorio, user):
         raise HTTPException(status_code=404, detail="processo nao encontrado")
+    if payload.status_novo == _SP.ARQUIVADO and user["role"] not in ("advogado", "admin"):
+        raise HTTPException(status_code=403, detail="somente advogado e admin podem arquivar processo")
     if payload.status_novo is not None:
         try:
             target = transicionar_status(proc.status, payload.status_novo)
@@ -314,6 +396,73 @@ def listar_vinculos_escritorio(id: str, user=Depends(current_user), db: Session 
     rows = list_vinculos_by_escritorio(db, id)
     return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
 
+@app.get("/vinculos/me", dependencies=[Depends(current_user)])
+def listar_vinculos_me(user=Depends(current_user), db: Session = Depends(get_db)):
+    rows = list_vinculos_by_user(db, user["user_id"])
+    return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
+
+@app.get("/escritorios", dependencies=[Depends(require_role("admin"))])
+def listar_escritorios(user=Depends(current_user), db: Session = Depends(get_db)):
+    rows = list_escritorios(db)
+    return {"status": "listado", "escritorios": [escritorio_to_dict(r) for r in rows]}
+
+@app.put("/escritorios/{id}", dependencies=[Depends(require_role("admin"))])
+def atualizar_escritorio(id: str, payload: EscritorioSchema, db: Session = Depends(get_db)):
+    row = update_escritorio(db, id, payload)
+    if row is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
+
+@app.delete("/escritorios/{id}", dependencies=[Depends(require_role("admin"))])
+def deletar_escritorio(id: str, db: Session = Depends(get_db)):
+    success = delete_escritorio(db, id)
+    if not success:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    return {"status": "deletado"}
+
+@app.post("/vinculos", status_code=201, dependencies=[Depends(require_role("admin"))])
+def criar_vinculo(payload: VinculoEscritorioSchema, db: Session = Depends(get_db)):
+    from apps.api.src.services.vinculo import create_vinculo_checked
+    from uuid import UUID
+    alvo = db.get(_UserModel, payload.user_id)
+    if alvo is None:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    from apps.api.src.infra.database import get_escritorio as _get_esc
+    if _get_esc(db, str(payload.escritorio_id)) is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    try:
+        row = create_vinculo_checked(db, alvo, payload.escritorio_id, payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="vinculo ja existe")
+    return {"status": "criado", "vinculo": vinculo_to_dict(row)}
+
+@app.delete("/vinculos/{id}", dependencies=[Depends(require_role("admin"))])
+def deletar_vinculo(id: str, db: Session = Depends(get_db)):
+    success = delete_vinculo(db, id)
+    if not success:
+        raise HTTPException(status_code=404, detail="vinculo nao encontrado")
+    return {"status": "deletado"}
+
+@app.post("/escritorios/{id}/ativar", dependencies=[Depends(current_user)])
+def ativar_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Marca o escritório como ativo para a sessão (cookie HttpOnly)."""
+    from apps.api.src.infra.database import get_escritorio as _get_esc
+    if _get_esc(db, id) is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    if not _membro_ou_admin(user, id, db):
+        raise HTTPException(status_code=403, detail="sem acesso ao escritorio")
+    resp = JSONResponse({"status": "ativado", "escritorio_id": id})
+    resp.set_cookie(
+        "active_escritorio_id", id,
+        httponly=True, samesite="strict",
+        secure=(os.getenv("COOKIE_SECURE", "true").lower() != "false"),
+        max_age=28800, path="/",
+    )
+    return resp
+
 @app.post("/auth/login")
 def auth_login(payload: dict, response: JSONResponse = None, db: Session = Depends(get_db)):
     login = str(payload.get("login", "") or "")
@@ -323,6 +472,8 @@ def auth_login(payload: dict, response: JSONResponse = None, db: Session = Depen
     user = get_user_by_login(db, login)
     if user is None or not verify_password(password, user.senha_hash):
         raise HTTPException(status_code=401, detail="credenciais invalidas")
+    if not user.ativo:
+        raise HTTPException(status_code=403, detail="usuario desativado")
     token = encode_token(user.user_id, user.nome, user.role.value)
     secure = (os.getenv("COOKIE_SECURE", "true").lower() != "false")
     resp = JSONResponse({"user": {"login": user.login, "nome": user.nome, "role": user.role.value}})
@@ -331,6 +482,27 @@ def auth_login(payload: dict, response: JSONResponse = None, db: Session = Depen
         httponly=True, samesite="strict", secure=secure,
         max_age=28800, path="/",
     )
+    return resp
+
+@app.post("/auth/logout")
+def auth_logout(request: Request, db: Session = Depends(get_db), user=Depends(current_user)):
+    resp = JSONResponse({"status": "logged_out"})
+    resp.delete_cookie("access_token", path="/", httponly=True, samesite="strict")
+    try:
+        ip = request.client.host if request.client else None
+        db.add(LogsAcesso(
+            ts=datetime.now(timezone.utc),
+            ip=ip,
+            user_id=UUID(user["user_id"]),
+            role=user.get("role"),
+            escritorio_id=user.get("escritorio_id"),
+            op="LOGOUT",
+            path="/auth/logout",
+            status_code=200,
+        ))
+        db.commit()
+    except Exception:
+        db.rollback()
     return resp
 
 @app.get("/me")
@@ -342,11 +514,156 @@ def me(request: Request, db: Session = Depends(get_db)):
         payload = decode_token(cookie)
     except Exception:
         raise HTTPException(status_code=401, detail="token invalido")
-    return {"sub": payload["sub"], "nome": payload["nome"], "role": payload["role"]}
+    from apps.api.src.auth.dependencies import _resolve_escritorio_id
+    from uuid import UUID
+    u = db.get(_UserModel, UUID(payload["sub"]))
+    if not u:
+        raise HTTPException(status_code=401, detail="usuario nao encontrado")
+    escritorio_id = _resolve_escritorio_id(db, u.user_id)
+    return {
+        "sub": payload["sub"],
+        "nome": payload["nome"],
+        "role": payload["role"],
+        "escritorio_id": escritorio_id,
+    }
+
+@app.post("/users", status_code=201, dependencies=[Depends(require_role("admin"))])
+def criar_usuario(payload: UserCreate, db: Session = Depends(get_db)):
+    issues = password_policy(payload.password)
+    if issues:
+        raise HTTPException(status_code=422, detail=issues)
+    if get_user_by_login(db, payload.login) is not None:
+        raise HTTPException(status_code=409, detail="login ja existe")
+    try:
+        row = create_user(db, payload.login, payload.nome, UserRole(payload.role), payload.password)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="login ja existe")
+    return UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
+
+@app.get("/users", dependencies=[Depends(require_role("admin"))])
+def listar_usuarios(db: Session = Depends(get_db)):
+    rows = db.exec(select(_UserModel).order_by(_UserModel.login)).all()
+    return {"users": [
+        UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
+        for row in rows
+    ]}
+
+def _gerar_senha_temporaria() -> str:
+    """Senha temporária que sempre passa por password_policy (ADR-0006 §5)."""
+    while True:
+        candidata = "Tmp#" + secrets.token_urlsafe(8) + "9"
+        if not password_policy(candidata):
+            return candidata
+
+
+@app.patch("/users/{id}/desativar", dependencies=[Depends(require_role("admin"))])
+def desativar_usuario(id: str, db: Session = Depends(get_db)):
+    """Desativa usuário (ativo=false; nunca DELETE físico). Bloqueia a desativação
+    do último admin ativo (409) — inclusive auto-desativação — para evitar lockout."""
+    try:
+        uid = UUID(id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    row = db.get(_UserModel, uid)
+    if row is None:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    if row.role == UserRole.ADMIN and row.ativo:
+        outros = db.exec(
+            select(_UserModel).where(_UserModel.role == UserRole.ADMIN, _UserModel.ativo.is_(True))
+        ).all()
+        if len(outros) <= 1:
+            raise HTTPException(status_code=409, detail="ultimo admin ativo nao pode ser desativado")
+    row.ativo = False
+    db.commit()
+    db.refresh(row)
+    return UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo).model_dump()
+
+
+@app.post("/users/{id}/resetar-senha", dependencies=[Depends(require_role("admin"))])
+def resetar_senha_usuario(id: str, db: Session = Depends(get_db)):
+    """Redefine senha com temporária válida pela policy; senha retornada uma única vez."""
+    try:
+        uid = UUID(id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    row = db.get(_UserModel, uid)
+    if row is None:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    temp = _gerar_senha_temporaria()
+    row.senha_hash = hash_password(temp)
+    db.commit()
+    return {"login": row.login, "senha_temporaria": temp}
+
 
 @app.get("/health")
 def health():
     return {"status": "ok", "project": "judis-advocacia"}
+
+@app.get("/api/reports/generate", dependencies=[Depends(require_vinculo())])
+def generate_process_report(
+    area: str | None = None,
+    rito: str | None = None,
+    status: str | None = None,
+    id_reclamado: str | None = None,
+    page: int = 1,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera relatório PDF de processos com filtros via query params.
+
+    Report: /api/reports/generate?area=Trabalhista&rito=Ordinario&status=Em+Andamento&page=1
+    Cada report deve ter uma URL específica (ex.: clientes, movimentos, etc).
+    """
+    from apps.api.src.services.report import ReportService
+    from apps.api.src.models.processo import Area, Rito, StatusProcesso
+    from apps.api.src.infra.database import list_processos
+    
+    service = ReportService()
+    
+    # Converte query params para enums (se fornecidos)
+    area_enum = None
+    if area is not None:
+        try:
+            area_enum = Area(area)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"area invalida: {area}")
+    
+    rito_enum = None
+    if rito is not None:
+        try:
+            rito_enum = Rito(rito)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"rito invalida: {rito}")
+    
+    status_enum = None
+    if status is not None:
+        try:
+            status_enum = StatusProcesso(status)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"status invalido: {status}")
+    
+    # Busca processos do tenant com filtros
+    rows = list_processos(
+        db, user["escritorio_id"], area=area_enum, rito=rito_enum,
+        status=status_enum, id_reclamado=id_reclamado,
+    )
+    
+    processos = []
+    for row in rows:
+        item = {**processo_to_dict(row), "id": row.processo_id}
+        if user["role"] == "assistente":
+            item.pop("valor_causa", None)
+        processos.append(item)
+    
+    # Gera PDF
+    pdf_bytes = service.generate_process_summary(processos, [], [], [])
+    
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=relatorio_processos.pdf"}
+    )
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(db: Session = Depends(get_db)):

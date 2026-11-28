@@ -96,6 +96,10 @@ Cinco rótulos canônicos (`needs-triage`, `needs-info`, `ready-for-agent`, `rea
 
 Single-context (um `GLOSSARY.md` + `docs/adr/` na raiz). Veja `docs/agents/domain.md`.
 
+### Specs & Tickets
+
+Para o padrão de criação de specs e tickets via skills `to-spec` e `to-tickets`, veja **`docs/agents/specs-and-tickets.md`**. Specs ficam em `docs/specs/<slug>.md` e tickets locais em `.scratch/<feature-slug>/issues/<NN>-<slug>.md`.
+
 ---
 
 ## Issue Tracker

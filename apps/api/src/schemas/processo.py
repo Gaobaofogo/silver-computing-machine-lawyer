@@ -16,22 +16,29 @@ class ProcessoSchema(BaseModel):
 
     id_cliente: UUID
     id_reclamado: UUID
-    numero_processo: str = Field(min_length=25, max_length=25,
-                               pattern=(r"^\d{7}-\d{2}\.\d{4}\.\d{1}\.\d{2}\.\d{4}$"))
+    numero_processo: Optional[str] = Field(default=None, max_length=30)
     data_autua: Optional[date] = None
-    valor_causa: Decimal = Field(ge=Decimal("0.00"), le=Decimal("99999999.99"))
+    valor_causa: Optional[Decimal] = Field(default=None, ge=Decimal("0.00"), le=Decimal("99999999.99"))
 
     @field_validator("valor_causa")
     @classmethod
-    def validate_valor_causa_dp(cls, v: Decimal) -> Decimal:
+    def validate_valor_causa_dp(cls, v: Optional[Decimal]) -> Optional[Decimal]:
+        if v is None:
+            return v
         if v.as_tuple().exponent < -2:
             raise ValueError("valor_causa com mais de 2 casas decimais")
         return v.quantize(Decimal("0.01"))
 
     @field_validator("numero_processo")
     @classmethod
-    def validate_numero_cnj(cls, v: str) -> str:
-        return NumeroProcesso(v).valor
+    def validate_numero_cnj(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or (isinstance(v, str) and v.strip() == ""):
+            return v
+        import re
+        pattern = r"^\d{7}-\d{2}\.\d{4}\.\d{1}\.\d{2}\.\d{4}$"
+        if re.match(pattern, v):
+            return v
+        raise ValueError("numero_processo fora do padrao CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO)")
     id_area: Area
     id_rito: Rito
     status: StatusProcesso = Field(default=StatusProcesso.CADASTRADO)

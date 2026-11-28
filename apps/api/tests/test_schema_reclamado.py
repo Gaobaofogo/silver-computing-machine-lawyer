@@ -55,13 +55,19 @@ class TestSchemaReclamadoCompleto:
         assert s.cnpj == "12.345.678/0001-90"
         assert s.razao == "Empresa X Ltda"
 
-    def test_pf_rejeita_cnpj(self):
-        with pytest.raises(ValidationError):
-            ReclamadoSchema(**{**payload_pf(), "cnpj": "12.345.678/0001-90"})
+    def test_pf_permite_cnpj_coexistente(self):
+        """PF agora aceita cnpj coexistente (issue 08)"""
+        s = ReclamadoSchema(**{**payload_pf(), "cnpj": "12.345.678/0001-90"})
+        assert s.tipo == "pf"
+        assert s.cpf == "411.133.456-70"
+        assert s.cnpj == "12.345.678/0001-90"
 
-    def test_pj_rejeita_cpf(self):
-        with pytest.raises(ValidationError):
-            ReclamadoSchema(**{**payload_pj(), "cpf": "411.133.456-70"})
+    def test_pj_permite_cpf_coexistente(self):
+        """PJ agora aceita cpf coexistente (issue 08)"""
+        s = ReclamadoSchema(**{**payload_pj(), "cpf": "411.133.456-70"})
+        assert s.tipo == "pj"
+        assert s.cpf == "411.133.456-70"
+        assert s.cnpj == "12.345.678/0001-90"
 
     def test_pj_exige_razao(self):
         p = payload_pj()

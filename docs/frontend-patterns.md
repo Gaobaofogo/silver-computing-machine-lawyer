@@ -220,10 +220,16 @@ Referencia: `react-patterns`, `baseline-ui` (feedback patterns).
 ## 6. Padroes de Formulario (LGPD + Dados Sensiveis)
 
 - **Campos obrigatorios**: `required` + `aria-required="true"`.
-- **Regex de validacao no input** (`CPF`): pattern `^(\d{3}\.\d{3}\.\d{3}-\d{2})$`; `CNPJ` (quando PJ): `^[A-Z0-9]{2}\.[A-Z0-9]{3}\.[A-Z0-9]{3}/[A-Z0-9]{4}-\d{2}$`; nunca permitir valores fora do pattern.
-- **Mascaras**: CPF, CNPJ, telefone — nunca mostrar dados brutos sem mascara.
+- **Máscaras obrigatórias no frontend — CPF, CNPJ, Telefone e CEP**: os quatro campos abaixo DEVEM ter máscara de entrada (`input mask`) no frontend, e o valor submetido na API DEVE já estar no formato mascarado. Nunca enviar dígitos crus (ex.: `00000000000`) para a API — o backend rejeita com `422 Unprocessable Entity`. O objetivo da máscara é garantir que o valor enviado ao backend case exatamente com o regex que o backend valida.
+  - **CPF**: máscara `000.000.000-00` — regex `^\d{3}\.\d{3}\.\d{3}-\d{2}$` (mesmo `CPF_REGEX` do backend: `apps/api/src/schemas/cliente.py` / `schemas/reclamado.py`).
+  - **CNPJ** (quando Reclamado for pessoa jurídica): máscara `00.000.000/0000-00` — regex `^\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}$` (mesmo `CNPJ_REGEX` do backend: `apps/api/src/schemas/cliente.py` / `schemas/reclamado.py`).
+  - **Telefone**: máscara `(99) 9999-9999` ou `(99) 99999-9999` (formato brasileiro, fixo ou celular) — regex de input `^\(\d{2}\) \d{4,5}-\d{4}$`. Nota: o backend hoje valida apenas `min_length=8` e `max_length=20` para `telefone` (`apps/api/src/schemas/cliente.py`); a máscara no frontend é obrigatória para garantir envio consistente e legível, com o regex acima como contrato de UI, mesmo sem regex no schema Pydantic ainda.
+  - **CEP**: máscara `00000-000` — regex de input `^\d{5}-\d{3}$`. Nota: o backend hoje valida apenas `min_length=8` e `max_length=9` para `cep` (`EnderecoSchema` em `apps/api/src/schemas/endereco.py`, usado por Cliente e Reclamado); o formato mascarado (9 caracteres) satisfaz esse limite, e a máscara no frontend é obrigatória para envio consistente e legível, com o regex acima como contrato de UI.
+- **Validação no input**: os campos acima DEVEM recusar (ou normalizar na `onChange`/`onBlur` antes de submeter) qualquer valor que não case com o regex — o backend é a última barreira (`422`), não o único ponto de controle; o frontend também valida.
+- **Mensagens de erro**: usar termos do glossario (ex.: "CPF do Cliente e obrigatorio" nao "Campo CPF invalid."). Quando o backend devolver `422`, o erro de campo `detail` DEVE ser superfície de UI também (ex.: exibir `"CPF fora do pattern ^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}$"`), nunca apenas um `"Erro na API (422)."` genérico.
+- **Mask obrigatória aplica-se a todos os lugares**: formulários (`CadastroCliente`, `CadastroReclamado`), filtros, buscas e exibição de telefone/CPF/CNPJ/CEP em telas de detalhe (nunca exibir valor não mascarado para CPF/CNPJ).
+- **Detalhe da API (contrato)**: o cliente HTTP (`apiFetch`/`lib/api.ts`) DEVE preservar o `body` do erro (`ApiError.body`) para que o componente possa ler o `detail` e exibir a mensagem exata do campo inválido; o laconismo `"Erro na API (<status>)."` é insuficiente para bugs de validação como este.
 - **Confirmacoes**: ao salvar `Cliente`, confirmar que `EstadoCivil` e `CPF` foram preenchidos (ADR-0001).
-- **Mensagens de erro**: usar termos do glossario (ex.: "CPF do Cliente e obrigatorio" nao "Campo CPF invalid.").
 
 ---
 
@@ -257,3 +263,19 @@ Referencia: `frontend-skills/baseline-ui`, `baseline-ui` (design tokens, composi
 ---
 
 *Escrito com assistencia de `/grill-with-docs`, `/writing-for-agents`, alinhado a `GLOSSARY.md` e `ADR-0001`. Atualizar quando `GLOSSARY.md` ou ADRs mudarem.*
+
+---
+
+## 9. Data layer (react-query v5, RHF)
+
+Convenções para a camada de dados do frontend (spec §2.4 / ADR-0009):
+
+- **Wrapper único**: toda chamada HTTP passa por `apiFetch<T>(path, init)` em `src/lib/api.ts`. Proibido `fetch` direto em componentes/hooks.
+- **Credenciais**: `credentials: 'include'` sempre (cookie HttpOnly, ADR-0006). Token nunca em localStorage.
+- **Erros tipados**: respostas não-ok lançam `ApiError` com `status` + `body` parseado. 401 limpa auth storage e redireciona para `/login`.
+- **DTOs**: tipos e enums em `src/types/api.ts` (`User`, `Cliente`, `Reclamado`, `Processo`, `Movimento`, `LogAcesso`, `UserOut`, `Area`, `Rito`, `EstadoCivil`, `UF`, `StatusProcesso`). Respostas seguem `{ status, ... }`.
+- **react-query v5** (consolidação em F9): queries por recurso (`['processos']`, `['processo', id]`, `['movimentos', id]`); `queryFn` = `apiFetch`; mutações invalidam as chaves afetadas; sem fetch manual em `useEffect` para dados de servidor. **QueryClient compartilhado** em `src/lib/queryClient.ts` (`staleTime: 0`, `retry: false` em queries e mutations); **sem persistência de cache** (LGPD — dados sensíveis só em memória); React Query Devtools apenas em `DEV`.
+- **React Hook Form**: formulários de cadastro/edição usam RHF + validação declarativa; sem `useState` por campo; erros exibidos via `formState.errors` com `role="alert"`/`aria-describedby`. Migrados para RHF: `CadastroCliente` e `CadastroReclamado` (F3); demais formulários devem seguir o mesmo padrão.
+- **Tailwind / PostCSS**: `tailwind.config.js` + `postcss.config.js` presentes em `apps/web/` (ESM, F1); `src/index.css` com `@tailwind base/components/utilities`; import de `./index.css` em `src/main.tsx`. Não usar CSS-in-JS ad-hoc; utilitários Tailwind + tokens do §6.5.
+- **Rotas / Data-layer**: rotas em `src/App.tsx` (ou router declarativo) com páginas em `src/pages/` (`/processos`, `/processos/novo`, `/processos/:id`, `/admin/auditoria`, `/admin/usuarios`, `/login`); NavBar por role (F8); camada de dados = `apiFetch` + react-query (sem fetch direto); 401 → redirect `/login` via `apiFetch`.
+- **Testes**: mockar `fetch` via `vi.stubGlobal`/`vi.fn`; validar `credentials: 'include'`, parse JSON, `ApiError` em não-ok e redirect em 401 (ver `src/lib/api.test.ts`).

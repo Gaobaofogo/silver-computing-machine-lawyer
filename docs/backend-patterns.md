@@ -73,6 +73,22 @@ Referencia: `GLOSSARY.md` (Dados Sensiveis: CPF, RG, CTPS, PIS/PASEP sob LGPD).
 Implementacao: criar `utils/lgpd_mask.py` com `mask_cpf()`, `mask_cnpj()`, `mask_observacoes()`; importar no service/dependency; nunca no router direto.
 
 ---
+## 3.4 Contrato de entrada: máscaras obrigatórias no frontend (CPF / CNPJ / Telefone / CEP)
+
+> Esta seção registra um **contrato de interface** entre frontend e backend: o frontend DEVE aplicar máscara de entrada nos campos CPF, CNPJ, Telefone e CEP e submeter à API o valor **já no formato mascarado**, de forma que ele case com o regex validado pelo backend.
+
+| Campo | Máscara (frontend) | Regex esperado pelo backend | Regra do schema/backend |
+|-------|--------------------|-----------------------------|-------------------------|
+| CPF | `000.000.000-00` | `^\d{3}\.\d{3}\.\d{3}-\d{2}$` | `CPF_REGEX` em `schemas/cliente.py` e `schemas/reclamado.py`; `cpf` obrigatório para PF. |
+| CNPJ | `00.000.000/0000-00` | `^\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}$` | `CNPJ_REGEX`; obrigatório para `tipo=pj` do Reclamado; ADR-0001: Cliente não tem CNPJ. |
+| Telefone | `(99) 9999-9999` ou `(99) 99999-9999` | `^\(\d{2}\) \d{4,5}-\d{4}$` (contrato de UI) | `telefone: str \| None` com `min_length=8`, `max_length=20` (Pydantic). Sem regex ainda no schema; a máscara do frontend é obrigatória para envio consistente. |
+| CEP | `00000-000` | `^\d{5}-\d{3}$` (contrato de UI) | `cep: str` com `min_length=8`, `max_length=9` em `EnderecoSchema` (`schemas/endereco.py`, usado por Cliente e Reclamado); o formato mascarado (9 caracteres) satisfaz o limite, e a máscara do frontend é obrigatória para envio consistente. |
+
+- **Consequência de descumprir o contrato**: se o frontend enviar dígitos crus (ex.: CPF `00000000000` sem pontos/traço), o Pydantic levanta `422 Unprocessable Entity` com `detail` apontando para o campo inválido. O backend **não** aplica máscara nem normalização automática — o valor deve chegar exatamente no padrão do regex.
+- **Resposta de erro**: quando o backend rejeitar com `422`, o JSON `detail` contém `loc` (caminho do campo, ex.: `["body","cpf"]`) e `msg` com o regex violado; o frontend deve exibir esse `msg` ao usuário, não um erro genérico (ver `apiFetch`/`lib/api.ts` do frontend).
+- **Retorno ao cliente**: CPF/CNPJ nunca voltam em texto puro para `assistente`; usar `mask_cpf()`/`mask_cnpj()` no serviço (LGPD). Ver `§3.3 Error/Response Contract (LGPD — Mascaramento)`.
+
+---
 
 ## 4. Separacao de Validacao
 
@@ -129,8 +145,9 @@ Objetivo: evitar `if`s de regra de negocio dentro da funcao da rota.
 
 ```python
 # Schema (validacao de ENTRADA — Pydantic automatico)
-# Pattern regex obrigatorio para CPF (ADR-0001): ^(\d{3}\.\d{3}\.\d{3}-\d{2})$
-# CNPJ (quando aplicável a Reclamado PJ): ^[A-Z0-9]{2}\.[A-Z0-9]{3}\.[A-Z0-9]{3}/[A-Z0-9]{4}-\d{2}$
+# Pattern regex obrigatorio para CPF (ADR-0001): ^\d{3}\.\d{3}\.\d{3}-\d{2}$
+# CNPJ (quando aplicável a Reclamado PJ): ^\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}$
+# Telefone/CEP: frontend DEVE enviar `(99) 99999-9999` / `00000-000` (ver §3.4 máscaras obrigatórias)
 class ClienteSchema(BaseModel):
     cpf: str = Field(..., min_length=11, max_length=11)
     nome: str
@@ -272,3 +289,65 @@ Quando implementar, usar `/tdd` + `/code-review` com dois eixos:
 ---
 
 *Escrito com assistencia de `/grill-with-docs`, `/writing-for-agents`, alinhado a `GLOSSARY.md` e `ADR-0001`. Atualizar quando schema, glossario ou ADRs mudarem.*
+
+## 13. Geração de Relatórios PDF
+
+Esta seção documenta o endpoint para geração de relatórios PDF via backend FastAPI, usando a biblioteca **ReportLab**.
+
+### 13.1 Endpoint
+
+```
+GET /api/reports/generate
+```
+
+### 13.2 Parâmetros de Query
+
+| Parâmetro | Tipo | Descrição |
+|-----------|------|-----------|
+| `area` | `str` | Filtro por área jurídica (ex.: `Trabalhista`, `Civel`, `Previdenciario`). |
+| `rito` | `str` | Filtro por rito processual (ex.: `Ordinario`, `Sumario`, `Especial`). |
+| `status` | `str` | Filtro por status do processo (`Cadastrado`, `Em Andamento`, `Concluido`, `Arquivado`). |
+| `id_reclamado` | `str` | Filtro por ID do reclamado. |
+| `page` | `int` (padrão: `1`) | Número da página para paginação (suportado para futuras expansões). |
+
+### 13.3 Resposta
+
+- **Content-Type**: `application/pdf`
+- **Headers**: `Content-Disposition: attachment; filename=relatorio_processos.pdf`
+- **Body**: Bytes do arquivo PDF formatado com:
+  - Cabeçalho com título e período
+  - Tabela com colunas: ID Processo, Número, Cliente, Reclamado, Escritório, Área, Rito, Status, Valor (R$), Data Autuação, Último Movimento, Observação
+  - Rodapé com data/hora de geração
+  - FONTES: DejaVuSans / DejaVuSerif (Unicode compatível com português)
+
+### 13.4 Bibliotecas Utilizadas
+
+- **ReportLab** (pure Python, alta controle, sem deps externas)
+- Fontes DejaVuSans/DejaVuSerif (disponíveis em imagens Docker/Linux, suportam acentos e caracteres especiais do português)
+
+### 13.5 Exemplos de Uso
+
+```bash
+# Relatório completo de todos os processos
+curl -O http://localhost:8000/api/reports/generate
+
+# Relatório filtrado por área e status
+curl "http://localhost:8000/api/reports/generate?area=Trabalhista&status=Em+Andamento"
+
+# Relatório com paginação (exemplo - ainda retorna todo conjunto para simplicity)
+curl "http://localhost:8000/api/reports/generate?page=1"
+```
+
+### 13.6 Tarefas Futuras
+
+- Implementar repositórios reais para busca de clientes, reclamados e movimentos.
+- Adicionar suporte a filtros de data (`data_autuacao_de`, `data_autuacao_ate`).
+- Implementar paginação real no PDF (múltiplas páginas para grandes conjuntos).
+- Adicionar relatórios adicionais: lista de clientes, movimentações processuais individuais.
+- Permitir download via S3 ou armazenamento de arquivos gerados.
+
+### 13.7 Referências
+
+- `docs/backend-patterns.md` — padrões gerais de backend (FastAPI, SQLModel, testes).
+- `GLOSSARY.md` — vocabulário de domínio para campos do relatório.
+- `ReportLab Documentation` — https://libreportlab.readthedocs.io/

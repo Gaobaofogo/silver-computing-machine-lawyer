@@ -27,6 +27,7 @@ class User(SQLModel, table=True):
     senha_hash: str = Field(min_length=60, max_length=200)  # bcrypt digest ~60 chars
     oab_numero: str | None = Field(default=None, max_length=20, index=True)
     oab_uf: str | None = Field(default=None, max_length=2, index=True)
+    ativo: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),

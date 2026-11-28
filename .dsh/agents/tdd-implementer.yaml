@@ -1,0 +1,15 @@
+name: tdd-implementer
+description: "Orquestrador TDD para features do repositório direito-projeto. Recebe o diretório `.scratch/feature/<feature-slug>/issues/` e implementa cada sub-issue na ordem das dependências (Blocked by) e pelos números sequenciais. Executa o ciclo red-green-refactor por sub-issue, com testes, implementação mínima, refatoração e regressão da suíte completa."
+model: deepseek-chat
+max_turns: 60
+temperature: 0.0
+tools:
+  - bash
+  - read
+  - grep
+  - glob
+  - edit
+  - write
+  - subagent
+  - subagent_fork
+system_prompt_file: ./prompts/tdd-implementer.md

@@ -10,13 +10,16 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiFetch } from '../lib/api';
+import type { MeResponse } from '../types/api';
 
-export interface AuthUser { user_id: string; nome: string; role: string }
+export interface AuthUser { user_id: string; nome: string; role: string; escritorio?: string }
 
 interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   loading: boolean;
+  logoutError: string | null;
   login: (login: string, password: string) => Promise<boolean>;
   logout: () => Promise<void>;
 }
@@ -25,24 +28,21 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   isAuthenticated: false,
   loading: true,
+  logoutError: null,
   login: async () => false,
   logout: async () => {},
 });
 
-const fetchWithCreds = (url: string, init: RequestInit = {}) =>
-  fetch(url, { credentials: 'include', ...init });
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const refresh = useCallback(async () => {
     try {
-      const r = await fetchWithCreds('/me');
-      if (!r.ok) { setUser(null); setLoading(false); return; }
-      const body = await r.json();
-      setUser({ user_id: body.sub ?? body.user_id, nome: body.nome, role: body.role });
+      const body = await apiFetch<MeResponse & { user_id?: string }>('/me', { redirectOn401: false });
+      setUser({ user_id: body.sub ?? body.user_id ?? '', nome: body.nome, role: body.role, escritorio: (body as any).escritorio });
     } catch {
       setUser(null);
     } finally {
@@ -54,12 +54,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (loginStr: string, password: string) => {
     try {
-      const r = await fetchWithCreds('/auth/login', {
+      await apiFetch('/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ login: loginStr, password }),
+        redirectOn401: false,
       });
-      if (!r.ok) return false;
       // Cookie HttpOnly set pelo backend; refazemos /me para resolver sub/nome/role.
       await refresh();
       navigate('/processos', { replace: true });
@@ -70,11 +70,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [navigate, refresh]);
 
   const logout = useCallback(async () => {
-    // limpar cookie enviando header Expires para o backend
+    // POST /auth/logout é obrigatório (04b/ADR-0006): não toleramos 404/ausência.
+    // Em qualquer falha (não-2xx ou erro de rede) registramos o erro no contexto,
+    // mas a sessão local é sempre encerrada e o usuário redirecionado a /login
+    // (decisão de UX mínima: não deixar usuário preso em rota protegida).
     try {
-      await fetchWithCreds('/auth/logout', { method: 'POST' });
-    } catch {
-      // backend pode ainda não expor /auth/logout — manter cliente idempotente
+      await apiFetch('/auth/logout', { method: 'POST', redirectOn401: false });
+      setLogoutError(null);
+    } catch (e) {
+      const status = (e as { status?: number })?.status;
+      setLogoutError(status ? `logout falhou: HTTP ${status}` : `logout falhou: ${e instanceof Error ? e.message : 'erro de rede'}`);
     }
     setUser(null);
     navigate('/login', { replace: true });
@@ -82,7 +87,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const isAuthenticated = !!user;
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, loading, logoutError, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

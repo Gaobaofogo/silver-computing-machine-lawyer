@@ -1,5 +1,5 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useAuth, AuthProvider } from './useAuth';
 import { vi, beforeEach, afterEach } from 'vitest';
 
@@ -60,5 +60,63 @@ describe('useAuth (RBAC)', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     await act(async () => { await result.current.logout(); });
     expect(result.current.isAuthenticated).toBe(false);
+  });
+});
+
+describe('useAuth logout (04b)', () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <MemoryRouter initialEntries={['/processos']}>
+      <AuthProvider>{children}</AuthProvider>
+    </MemoryRouter>
+  );
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  test.each([
+    ['200', () => Promise.resolve(okJson({ status: 'ok' }))],
+    ['404', () => Promise.resolve(okJson({ status: 'error' }, 404))],
+    ['500', () => Promise.resolve(okJson({ status: 'error' }, 500))],
+    ['erro de rede', () => Promise.reject(new Error('network down'))],
+  ] as const)('logout com %s limpa sessão local, registra erro tratado e vai para /login', async (_label, logoutResp) => {
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/me')) return Promise.resolve(okJson({ sub: 'u1', nome: 'Dra Ana', role: 'advogado' }));
+      if (url.includes('/auth/logout')) return logoutResp() as any;
+      return Promise.resolve(okJson({ status: 'ok' }));
+    }) as any;
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    await act(async () => { await result.current.logout(); });
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.user).toBeNull();
+    // erro tratado: não tolerado silenciosamente (null só no 200)
+    if (_label === '200') {
+      expect(result.current.logoutError).toBeNull();
+    } else {
+      expect(result.current.logoutError).not.toBeNull();
+    }
+  });
+
+  test('logout redireciona para /login (RequireRole não renderiza protegida)', async () => {
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/me')) return Promise.resolve(okJson({ sub: 'u1', nome: 'Dra Ana', role: 'advogado' }));
+      if (url.includes('/auth/logout')) return Promise.resolve(okJson({ status: 'ok' }));
+      return Promise.resolve(okJson({ status: 'ok' }));
+    }) as any;
+    let pathname = '';
+    const Probe = () => { pathname = useLocation().pathname; return null; };
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <MemoryRouter initialEntries={['/processos']}>
+          <AuthProvider>
+            <Probe />
+            {children}
+          </AuthProvider>
+        </MemoryRouter>
+      ),
+    });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    await act(async () => { await result.current.logout(); });
+    await waitFor(() => expect(pathname).toBe('/login'));
   });
 });

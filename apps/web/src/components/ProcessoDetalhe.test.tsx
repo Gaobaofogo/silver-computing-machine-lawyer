@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, beforeEach, afterEach } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoDetalhe } from './ProcessoDetalhe';
 import { useAuth } from '../hooks/useAuth';
 
@@ -26,7 +27,8 @@ const renderWithRole = (role: string, ui: React.ReactElement) => {
     user: { user_id: 'u', nome: 'Test', role }, isAuthenticated: true, loading: false,
     login: async () => true, logout: async () => {},
   } as any);
-  return render(<MemoryRouter initialEntries={['/processos/p1']}>{ui}</MemoryRouter>);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={['/processos/p1']}>{ui}</MemoryRouter></QueryClientProvider>);
 };
 
 describe('ProcessoDetalhe — timeline + RBAC', () => {
@@ -106,5 +108,93 @@ describe('ProcessoDetalhe — timeline + RBAC', () => {
                        idArea="Trabalhista" idRito="Ordinario" valorCausa={1000} />);
     await screen.findByRole('list', { name: /linha do tempo/i });
     expect(screen.queryByRole('link', { name: /gerenciar usuários|gerenciar usuarios/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('ProcessoDetalhe — ações F6', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/processos/p1' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        if (body.status === 'Arquivado' && body.__force409) {
+          return Promise.resolve(okJson({ detail: 'transicao invalida: Em Andamento -> Arquivado' }, 409));
+        }
+        return Promise.resolve(okJson({ status: 'atualizado', processo: { ...body, id: 'p1' } }));
+      }
+      if (url.startsWith('/movimentos') && url.includes('processo_id=')) {
+        return Promise.resolve(okJson({ status: 'listado', movimentos: MOCK_MOVS }));
+      }
+      if (url.startsWith('/processos/') && init?.method === 'DELETE') {
+        return Promise.resolve(okJson({ status: 'deletado', processo: { id: 'p1' } }));
+      }
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  const baseProps = { id: 'p1', numeroProcesso: '0001234-56.2026.8.06.0001',
+    idArea: 'Trabalhista' as const, idRito: 'Ordinario' as const, status: 'Em Andamento' as const,
+    valorCausa: 15000.5, idCliente: 'c1', idReclamado: 'r1', dataAutua: '2026-01-10', observacao: 'obs' };
+
+  test('editar: abre formulário, PUT com body certo', async () => {
+    renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
+    await screen.findByRole('list', { name: /linha do tempo/i });
+    fireEvent.click(screen.getByRole('button', { name: /^editar$/i }));
+    const form = await screen.findByLabelText(/editar processo/i);
+    fireEvent.change(within(form).getByLabelText(/numero_processo/i), { target: { value: '0009999-88.2026.8.06.0001' } });
+    fireEvent.change(within(form).getByLabelText(/valor_causa/i), { target: { value: '2000' } });
+    fireEvent.click(within(form).getByRole('button', { name: /salvar/i }));
+    await waitFor(() => {
+      const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]) === '/processos/p1' && c[1]?.method === 'PUT');
+      expect(call).toBeTruthy();
+      const body = JSON.parse(call[1].body);
+      expect(body.numero_processo).toBe('0009999-88.2026.8.06.0001');
+      expect(body.id_area).toBe('Trabalhista');
+      expect(body.id_rito).toBe('Ordinario');
+      expect(body.status).toBe('Em Andamento');
+      expect(body.id_cliente).toBe('c1');
+      expect(body.id_reclamado).toBe('r1');
+      expect(Number(body.valor_causa)).toBe(2000);
+    });
+  });
+
+  test('arquivar: PUT com status Arquivado', async () => {
+    renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
+    await screen.findByRole('list', { name: /linha do tempo/i });
+    fireEvent.click(screen.getByRole('button', { name: /arquivar/i }));
+    await waitFor(() => {
+      const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]) === '/processos/p1' && c[1]?.method === 'PUT');
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body).status).toBe('Arquivado');
+    });
+  });
+
+  test('advogado vê botão excluir (não só admin)', async () => {
+    renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
+    await screen.findByRole('list', { name: /linha do tempo/i });
+    expect(screen.getByRole('button', { name: /excluir/i })).toBeInTheDocument();
+  });
+
+  test('assistente não vê valor_causa', async () => {
+    renderWithRole('assistente', <ProcessoDetalhe {...baseProps} />);
+    await screen.findByRole('list', { name: /linha do tempo/i });
+    expect(screen.queryByLabelText('valor_causa')).not.toBeInTheDocument();
+    expect(screen.queryByText(/15\.000/)).not.toBeInTheDocument();
+  });
+
+  test('erro 409 no arquivar → role=alert visível', async () => {
+    global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/processos/p1' && init?.method === 'PUT') {
+        return Promise.resolve(okJson({ detail: 'transicao invalida' }, 409));
+      }
+      if (url.startsWith('/movimentos')) return Promise.resolve(okJson({ status: 'listado', movimentos: [] }));
+      return Promise.resolve(okJson({}, 404));
+    }) as any;
+    renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
+    await screen.findByRole('list', { name: /linha do tempo/i });
+    fireEvent.click(screen.getByRole('button', { name: /arquivar/i }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
   });
 });

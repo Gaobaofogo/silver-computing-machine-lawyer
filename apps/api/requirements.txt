@@ -8,3 +8,5 @@ python-multipart
 httpx
 cryptography>=42
 alembic
+reportlab
+weasyprint  # opcional, para integração com templates HTML

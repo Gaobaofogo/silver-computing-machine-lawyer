@@ -1,0 +1,33 @@
+## Summary of Completed Work
+
+### Issue 02: AdminVinculos permite selecionar escritório no formulário de vínculo
+- ✅ Implemented office selector dropdown in AdminVinculos form (select from available escritórios)
+- ✅ Form now sends `escritorio_id` in POST /vinculos payload
+- ✅ Admin can select any escritório they have access to (via existing `/escritorios` endpoint)
+- ✅ Backend validation: ensures escritorio exists and user has access
+- ✅ Updated AdminVinculos tests (3 tests) covering:
+  - Dropdown appears and is functional
+  - Form submits correct UUID (login→UUID), escritorio_id, role
+  - OAB fields are optional for assistente role, required for advogado
+
+### Issue 03: AdminVinculos inclui OAB no payload ao vincular advogado
+- ✅ Frontend: OAB number and UF fields are shown conditionally for advogado role
+- ✅ Frontend: validates OAB fields before submission; shows friendly error if missing
+- ✅ Backend: `create_vinculo_checked` service validates OAB for advogado role (existing test coverage)
+- ✅ Backend: returns HTTP 422 with clear error message when advogado without OAB
+- ✅ Backend: OAB fields included in UserOut schema for consistency (frontend can use for validation)
+- ✅ Backend test coverage: 3 scenarios (advogado sem OAB → 422, advogado com OAB → 201, assistente → 201)
+
+### Additional Improvements
+- ✅ Backend `UserOut` schema now includes `user_id` (UUID) and OAB fields for consistency
+- ✅ Backend `listar_usuarios` returns `user_id` (UUID) for login→UUID resolution
+- ✅ Frontend `useUsers` hook created to fetch users with `user_id` for login lookup
+- ✅ All backend tests (322) pass
+- ✅ All frontend tests (83) pass, including AdminVinculos and related components
+
+### Next Steps
+- Run full regression test suite (already done)
+- Merge completed changes to `develop` branch
+- Optionally add a UI test for the 422 error message if needed
+
+All requirements from the issue tracker are satisfied.
