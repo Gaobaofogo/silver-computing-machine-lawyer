@@ -26,6 +26,7 @@ import { ClienteList } from './components/ClienteList';
 import { ReclamadoList } from './components/ReclamadoList';
 import { WelcomePage } from './components/WelcomePage';
 import { NoVinculoRedirect } from './components/NoVinculoRedirect';
+import Dashboard from './components/Dashboard';
 import type { ProcessoResponse } from './types/api';
 
 interface ProcessoDTO {
@@ -132,8 +133,9 @@ function App() {
                 <Route path="/admin/escritorios/new" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/escritorios/:id/edit" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/vinculos" element={<RequireRole roles={['admin']}><AdminVinculos /></RequireRole>} />
-                <Route path="/" element={<Navigate to="/processos" replace />} />
-                <Route path="*" element={<Navigate to="/processos" replace />} />
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
             </NoVinculoRedirect>
           </AppLayout>
