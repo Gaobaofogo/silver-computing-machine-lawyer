@@ -34,3 +34,11 @@
 
 - Este arquivo é um glossário, não uma especificação técnica nem um modelo de dados. Detalhes de implementação (ex.: React, Tailwind CSS, FastAPI, PostgreSQL, Docker) pertencem ao ADR e à documentação técnica, não a este glossário.
 - Termos novos só entram quando o domínio resolve uma ambiguidade ou quando uma nova entidade é introduzida.
+
+## Design de interface (referência)
+
+> Este glossário cobre o **domínio jurídico**. O vocabulário de interface do produto (design tokens, breakpoints, padrões de tela, biblioteca de componentes) está registrado em:
+> - **ADR-0011** — `judis-advocacia/docs/adr/0011-design-interface-mvp.md`
+> - **Spec** — `docs/specs/ui-design.md`
+>
+> **Paleta primária**: azul marinho (`#1e3a5f`), cinza neutro, branco; tipografia **Inter**; **mobile-first**; acessibilidade **WCAG 2.2 AA**.
