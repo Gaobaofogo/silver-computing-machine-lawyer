@@ -5,6 +5,7 @@
  *   - Envia POST /auth/login (cookie Set-Cookie SameSite=Strict) via useAuth.
  *   - Em caso de sucesso, `useAuth.login()` navega para `/processos`.
  *   - Em caso de 401, exibe `Credenciais inválidas` (rotulado `role="alert"`).
+ *   - Interface atualizada com design tokens (ADR-0011).
  */
 import React, { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
@@ -32,8 +33,8 @@ export const LoginForm: React.FC = () => {
 
   return (
     <div className="p-6 max-w-md mx-auto bg-white rounded-2xl shadow" aria-label="LoginForm">
-      <h2 className="text-2xl font-bold text-blue-900 mb-4">Entrar no Judis</h2>
-      {error && <div role="alert" className="text-rose-700 text-sm p-2 bg-rose-50 border border-rose-300 rounded">{error}</div>}
+      <h2 className="text-2xl font-bold text-primary mb-4">Entrar no Judis</h2>
+      {error && <div role="alert" className="text-error text-sm p-2 bg-error/50 border border-error/25 rounded">{error}</div>}
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label className="text-sm font-semibold" htmlFor="login-input">Identificador</label>
         <input
@@ -56,7 +57,7 @@ export const LoginForm: React.FC = () => {
           className="border rounded px-3 py-2"
         />
         <button type="submit" disabled={loading}
-                className="rounded bg-blue-700 text-white py-2 disabled:opacity-60">
+                className="rounded-md bg-primary text-white py-2 disabled:opacity-60">
           {loading ? 'Entrando…' : 'Entrar'}
         </button>
       </form>
