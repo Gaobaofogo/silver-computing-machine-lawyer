@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './hooks/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './components/RequireRole';
 import { NavBar } from './components/NavBar';
+import { Sidebar } from './components/Sidebar';
 import { LoginForm } from './components/LoginForm';
 import { ProcessoDetalhe, AreaProcesso, RitoProcesso, StatusProcesso } from './components/ProcessoDetalhe';
 import { CadastroCliente } from './components/CadastroCliente';
@@ -90,26 +91,41 @@ const ProcessoDetalhePage: React.FC = () => {
   );
 };
 
+function AppLayout({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) return <>{children}</>;
+  return (
+    <div className="min-h-screen flex bg-background">
+      <Sidebar />
+      <div className="flex-1 flex flex-col min-w-0 lg:ml-0">
+        <main className="flex-1 p-4 md:p-6 lg:p-8 pt-20 lg:pt-8">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <OfficeProvider>
           <NavBar />
-          <main className="min-h-screen bg-slate-50">
+          <AppLayout>
             <NoVinculoRedirect>
               <Routes>
                 <Route path="/login" element={<LoginForm />} />
-                <Route path="/welcome" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><WelcomePage /></RequireRole>} />
-                <Route path="/processos" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><ProcessoList /></RequireRole>} />
-                <Route path="/clientes" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><ClienteList /></RequireRole>} />
-                <Route path="/clientes/novo" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><CadastroClientePage /></RequireRole>} />
-                <Route path="/clientes/:id" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><ClienteDetalhePage /></RequireRole>} />
-                <Route path="/reclamados" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><ReclamadoList /></RequireRole>} />
-                <Route path="/reclamados/novo" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><CadastroReclamadoPage /></RequireRole>} />
-                <Route path="/reclamados/:id" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><ReclamadoDetalhePage /></RequireRole>} />
-                <Route path="/processos/novo" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><CriarProcesso /></RequireRole>} />
-                <Route path="/processos/:id" element={<RequireRole roles={['advogado', 'assistente', 'admin']}><ProcessoDetalhePage /></RequireRole>} />
+                <Route path="/welcome" element={<WelcomePage />} />
+                <Route path="/processos" element={<ProcessoList />} />
+                <Route path="/processos/novo" element={<RequireRole roles={['admin', 'advogado']}><CriarProcesso /></RequireRole>} />
+                <Route path="/processos/:id" element={<ProcessoDetalhePage />} />
+                <Route path="/clientes" element={<ClienteList />} />
+                <Route path="/clientes/novo" element={<RequireRole roles={['admin', 'advogado']}><CadastroClientePage /></RequireRole>} />
+                <Route path="/clientes/:id" element={<ClienteDetalhePage />} />
+                <Route path="/reclamados" element={<ReclamadoList />} />
+                <Route path="/reclamados/novo" element={<RequireRole roles={['admin', 'advogado']}><CadastroReclamadoPage /></RequireRole>} />
+                <Route path="/reclamados/:id" element={<ReclamadoDetalhePage />} />
                 <Route path="/admin/auditoria" element={<RequireRole roles={['admin']}><AdminAuditoria /></RequireRole>} />
                 <Route path="/admin/usuarios" element={<RequireRole roles={['admin']}><AdminUsuarios /></RequireRole>} />
                 <Route path="/admin/escritorios" element={<RequireRole roles={['admin']}><AdminEscritorios /></RequireRole>} />
@@ -120,12 +136,12 @@ function App() {
                 <Route path="*" element={<Navigate to="/processos" replace />} />
               </Routes>
             </NoVinculoRedirect>
-          </main>
-          </OfficeProvider>
-        </AuthProvider>
-        {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
-      </QueryClientProvider>
-    );
+          </AppLayout>
+        </OfficeProvider>
+      </AuthProvider>
+      {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
+    </QueryClientProvider>
+  );
 }
 
 export default App;
