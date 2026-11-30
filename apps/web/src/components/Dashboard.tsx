@@ -71,6 +71,24 @@ export const Dashboard: React.FC = () => {
     );
   };
 
+  const countsDataResolved = countsData ?? {
+    totalProcessos: 0,
+    totalClientes: 0,
+    totalReclamados: 0,
+    totalMovimentos: 0,
+    byArea: [],
+    recent: [],
+  };
+
+  const {
+    totalProcessos,
+    totalClientes,
+    totalReclamados,
+    totalMovimentos,
+    byArea,
+    recent,
+  } = countsDataResolved;
+
   const hasData =
     totalProcessos > 0 ||
     totalClientes > 0 ||
