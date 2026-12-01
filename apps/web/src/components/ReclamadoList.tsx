@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
+import { ExportButtons } from './ExportButtons';
 
 interface ReclamadoListItem {
   id: string;
@@ -27,6 +28,7 @@ interface Filtros {
 }
 
 const VAZIO: Filtros = { tipo: '', nome: '', razao: '', cpf: '', cnpj: '' };
+const EXPORT_COLUMNS = ['tipo', 'nome', 'razao', 'cpf', 'cnpj'];
 
 const buildQuery = (f: Filtros) => {
   const p = new URLSearchParams();
@@ -56,6 +58,13 @@ export const ReclamadoList: React.FC = () => {
   };
 
   const reclamados = data?.reclamados ?? [];
+  const exportRows = reclamados.map((r) => ({
+    tipo: r.tipo,
+    nome: r.nome ?? '',
+    razao: r.razao ?? '',
+    cpf: r.cpf ?? '',
+    cnpj: r.cnpj ?? '',
+  }));
   const apiError = error as (Error & { status?: number }) | null;
 
   return (
@@ -89,6 +98,10 @@ export const ReclamadoList: React.FC = () => {
         </label>
         <button type="submit" className="bg-blue-600 text-white px-4 py-1 rounded text-sm">Filtrar</button>
       </form>
+
+      <div className="flex justify-end">
+        <ExportButtons entityType="reclamados" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
+      </div>
 
       {apiError && <p className="text-red-600 text-sm">Erro: {apiError.status ? `HTTP ${apiError.status}` : 'Erro ao carregar reclamados'}</p>}
 

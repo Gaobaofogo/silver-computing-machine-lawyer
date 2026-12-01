@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { Area, Rito } from '../types/api';
+import { ExportButtons } from './ExportButtons';
 
 export interface ProcessoListItem {
   processo_id?: string;
@@ -46,6 +47,8 @@ const STATUS_BADGE: Record<string, string> = {
   'Arquivado': 'bg-rose-100 text-rose-900 border-rose-400',
 };
 
+const EXPORT_COLUMNS = ['numero_processo', 'id_area', 'id_rito', 'data_autuacao', 'valor_causa', 'status'];
+
 export const ProcessoList: React.FC = () => {
   const navigate = useNavigate();
   const [form, setForm] = useState<Filtros>(VAZIO);
@@ -63,6 +66,14 @@ export const ProcessoList: React.FC = () => {
   };
 
   const processos = data?.processos ?? [];
+  const exportRows = processos.map((p) => ({
+    numero_processo: p.numero_processo,
+    id_area: p.id_area,
+    id_rito: p.id_rito,
+    data_autuacao: p.data_autuacao ?? p.data_autua ?? '',
+    valor_causa: p.valor_causa == null ? '' : p.valor_causa,
+    status: p.status,
+  }));
   const apiError = error as (Error & { status?: number }) | null;
 
   return (
@@ -102,6 +113,10 @@ export const ProcessoList: React.FC = () => {
         </label>
         <button type="submit" className="px-3 py-1.5 rounded bg-blue-800 text-white text-sm">Filtrar</button>
       </form>
+
+      <div className="flex justify-end">
+        <ExportButtons entityType="processos" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
+      </div>
 
       {apiError && <p role="alert" className="text-rose-700 text-sm">Erro ao carregar processos (verifique os filtros).</p>}
       {isLoading && <p className="text-slate-500 text-sm">Carregando…</p>}

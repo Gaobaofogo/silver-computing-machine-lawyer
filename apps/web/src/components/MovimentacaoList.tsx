@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
-import { SearchInput } from '../ui/SearchInput';
-import { FilterChip } from '../ui/FilterChip';
-import { ListToolbar } from '../ui/ListToolbar';
-import { Skeleton } from '../ui/Skeleton';
-import { EmptyState } from '../ui/EmptyState';
+import { SearchInput } from './ui/SearchInput';
+import { FilterChip } from './ui/FilterChip';
+import { ListToolbar } from './ui/ListToolbar';
+import { Skeleton } from './ui/Skeleton';
+import { EmptyState } from './ui/EmptyState';
+import { ExportButtons } from './ExportButtons';
 
 export interface MovimentacaoListItem {
   id: string;
@@ -20,6 +21,7 @@ export interface MovimentacoesListResponse { status: string; movimentacoes: Movi
 
 interface Filtros { tipo: string; data_de: string; data_ate: string }
 const VAZIO: Filtros = { tipo: '', data_de: '', data_ate: '' };
+const EXPORT_COLUMNS = ['descricao', 'data_movimento', 'tipo', 'usuario'];
 
 const buildQuery = (f: Filtros) => {
   const p = new URLSearchParams();
@@ -42,6 +44,12 @@ export const MovimentacaoList: React.FC = () => {
   });
 
   const movimentacoes = data?.movimentacoes ?? [];
+  const exportRows = movimentacoes.map((m) => ({
+    descricao: m.descricao,
+    data_movimento: m.data_movimento,
+    tipo: m.tipo,
+    usuario: m.usuario ?? '',
+  }));
 
   return (
     <section className="p-6 space-y-4">
@@ -53,6 +61,10 @@ export const MovimentacaoList: React.FC = () => {
         activeFilters={[{ label: 'Tipo: ' + (VAZIO.tipo || ''), onRemove: () => { setFiltros(VAZIO); setSearchValue(''); } }]}
         onClearFilters={() => { setFiltros(VAZIO); setSearchValue(''); }}
       />
+
+      <div className="flex justify-end">
+        <ExportButtons entityType="movimentacoes" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
+      </div>
 
       <section className="space-y-4">
         {isLoading ? (

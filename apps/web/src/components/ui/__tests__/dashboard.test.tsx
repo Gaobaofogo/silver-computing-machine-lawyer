@@ -33,11 +33,12 @@ beforeEach(() => {
     refresh: async () => {},
   } as any);
   global.fetch = vi.fn((input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.startsWith('/processos')) return Promise.resolve(okJson({ status: 'listado', processos: PROCESSOS }));
-    if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: CLIENTES }));
-    if (url.startsWith('/reclamados')) return Promise.resolve(okJson({ status: 'listado', reclamados: RECLAMADOS }));
-    if (url.startsWith('/movimentos')) return Promise.resolve(okJson({ status: 'listado', movimentos: MOVIMENTOS }));
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.startsWith('/dashboard-counts')) return Promise.resolve(okJson({ status: 'listado', processos: [], clientes: [], reclamados: [], movimentos: [] }));
+    if (url.pathname.startsWith('/processos')) return Promise.resolve(okJson({ status: 'listado', processos: PROCESSOS }));
+    if (url.pathname.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: CLIENTES }));
+    if (url.pathname.startsWith('/reclamados')) return Promise.resolve(okJson({ status: 'listado', reclamados: RECLAMADOS }));
+    if (url.pathname.startsWith('/movimentos')) return Promise.resolve(okJson({ status: 'listado', movimentos: MOVIMENTOS }));
     return Promise.resolve(okJson({ status: 'error' }, 404));
   }) as any;
 });
@@ -73,11 +74,11 @@ describe('Dashboard', () => {
     expect(link).toHaveAttribute('href', '/processos/p1');
   });
 
-  test.skip('exibe EmptyState quando não há dados', async () => {
+  test('exibe EmptyState quando não há dados', async () => {
     global.fetch = vi.fn(() =>
       Promise.resolve(okJson({ status: 'listado', processos: [], clientes: [], reclamados: [], movimentos: [] }))
     ) as any;
-    const { findByText } = renderDash();
-    await waitFor(() => expect(findByText(/Nenhum/)).toBeInTheDocument());
+    renderDash();
+    await waitFor(() => expect(screen.getByText(/Nenhum/)).toBeInTheDocument());
   });
 });

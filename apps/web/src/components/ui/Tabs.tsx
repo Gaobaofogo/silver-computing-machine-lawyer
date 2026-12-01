@@ -9,10 +9,15 @@ export interface TabsProps {
   className?: string;
 }
 
-export const Tabs: React.FC<TabsProps> = ({
-  tabs = [],
-  className = '',
-}) => {
+export interface TabsExtendedProps {
+  panels?: Array<{
+    id: string;
+    label: string;
+    content: React.ReactNode;
+  }>;
+}
+
+export const Tabs = React.forwardRef<TabsProps & TabsExtendedProps>(({ tabs = [], className = '', panels }, ref) => {
   const [active, setActive] = useState(tabs[0]?.id);
 
   return (
@@ -32,9 +37,13 @@ export const Tabs: React.FC<TabsProps> = ({
           </button>
         ))}
       </div>
-      <div className="mt-4" role="tabpanel">
-        {tabs.find((t) => t.id === active)?.content}
-      </div>
+      {panels?.map((panel) => (
+        <div key={panel.id} role="tabpanel" aria-selected={active === panel.id}>
+          {panel.content}
+        </div>
+      ))}
     </div>
   );
-};
+});
+
+Tabs.displayName = 'Tabs';

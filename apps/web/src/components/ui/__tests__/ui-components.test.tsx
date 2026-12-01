@@ -53,6 +53,10 @@ describe('UI base components', () => {
     render(
       <Tabs
         tabs={[
+          { id: 'a', label: 'Aba A' },
+          { id: 'b', label: 'Aba B' },
+        ]}
+        panels={[
           { id: 'a', label: 'Aba A', content: <p>Painel A</p> },
           { id: 'b', label: 'Aba B', content: <p>Painel B</p> },
         ]}

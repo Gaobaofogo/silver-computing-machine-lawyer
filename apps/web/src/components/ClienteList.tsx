@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { Area } from '../types/api';
+import { ExportButtons } from './ExportButtons';
 
 interface ClienteListItem {
   id: string;
@@ -27,6 +28,7 @@ interface Filtros {
 }
 
 const VAZIO: Filtros = { nome_completo: '', cpf: '', estado_civil: '', status: '', area: '' };
+const EXPORT_COLUMNS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'];
 
 const buildQuery = (f: Filtros) => {
   const p = new URLSearchParams();
@@ -56,6 +58,13 @@ export const ClienteList: React.FC = () => {
   };
 
   const clientes = data?.clientes ?? [];
+  const exportRows = clientes.map((c) => ({
+    nome_completo: c.nome_completo,
+    cpf: c.cpf,
+    estado_civil: c.estado_civil,
+    status: c.status,
+    area: c.area ?? '',
+  }));
   const apiError = error as (Error & { status?: number }) | null;
 
   return (
@@ -100,6 +109,10 @@ export const ClienteList: React.FC = () => {
         </label>
         <button type="submit" className="bg-blue-600 text-white px-4 py-1 rounded text-sm">Filtrar</button>
       </form>
+
+      <div className="flex justify-end">
+        <ExportButtons entityType="clientes" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
+      </div>
 
       {apiError && <p className="text-red-600 text-sm">Erro: {apiError.status ? `HTTP ${apiError.status}` : 'Erro ao carregar clientes'}</p>}
 
