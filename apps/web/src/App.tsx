@@ -5,6 +5,7 @@ import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './components/RequireRole';
 import { NavBar } from './components/NavBar';
 import { Sidebar } from './components/Sidebar';
+import { PrototypeSidebar } from './components/prototype/PrototypeSidebar';
 import { LoginForm } from './components/LoginForm';
 import { ProcessoDetalhe, AreaProcesso, RitoProcesso, StatusProcesso } from './components/ProcessoDetalhe';
 import { CadastroCliente } from './components/CadastroCliente';
@@ -138,6 +139,9 @@ function App() {
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
             </NoVinculoRedirect>
+            <Routes>
+              <Route path="/prototype/sidebar" element={<PrototypeSidebar />} />
+            </Routes>
           </AppLayout>
         </OfficeProvider>
       </AuthProvider>
