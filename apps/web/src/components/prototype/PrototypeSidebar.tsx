@@ -3,7 +3,7 @@
 // na URL e barra flutuante inferior.
 import React from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useCurrentOffice } from '../contexts/OfficeContext';
+import { useCurrentOffice } from '../../contexts/OfficeContext';
 import { PrototypeSwitcher } from './PrototypeSwitcher';
 
 const VARIANTS = ['A', 'B', 'C'] as const;
