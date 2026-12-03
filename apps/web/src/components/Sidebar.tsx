@@ -11,6 +11,7 @@ interface SidebarProps {
 }
 
 const NAV_LINKS = [
+  { path: '/dashboard', label: 'Dashboard' },
   { path: '/processos', label: 'Processos' },
   { path: '/clientes', label: 'Clientes' },
   { path: '/reclamados', label: 'Reclamados' },
@@ -46,13 +47,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             Escritorio
           </div>
           <select
-            value={currentOffice?.id ?? ''}
+            value={currentOffice?.id ?? (offices.length > 0 ? offices[0].id : '')}
             onChange={(e) => setCurrentOffice(e.target.value)}
             className="w-full rounded-lg border border-gray border-gray-light px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
           >
-            {currentOffice ? null : (
+            {offices.length === 0 ? (
               <option value="">Escolho o escritorio</option>
-            )}
+            ) : null}
             {offices.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.nome_fantasia || o.id}

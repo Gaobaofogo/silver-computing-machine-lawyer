@@ -14,7 +14,7 @@ interface CepFieldProps {
 export const CepField: React.FC<CepFieldProps> = ({ name, control, label = 'CEP', error, required = false }) => {
   return (
     <div className="space-y-2">
-      <label htmlFor={name}>{label} {required && <span className="text-red-500 ml-1">*</span>}</label>
+      <label htmlFor={name}>{label} {required && <span className="text-error ml-1">*</span>}</label>
       <Controller
         control={control}
         name={name}
@@ -29,7 +29,7 @@ export const CepField: React.FC<CepFieldProps> = ({ name, control, label = 'CEP'
               type="text"
               aria-label="CEP do Cliente"
               placeholder="00000-000"
-              className="w-full px-3 py-2 border rounded"
+              className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
               value={formatted}
               maxLength={9}
               onChange={(e) => {
@@ -39,7 +39,7 @@ export const CepField: React.FC<CepFieldProps> = ({ name, control, label = 'CEP'
           );
         }}
       />
-      {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
+      {error && <p role="alert" className="text-error text-sm">{error}</p>}
     </div>
   );
 };

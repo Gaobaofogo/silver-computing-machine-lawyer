@@ -10,7 +10,7 @@ export const Card: React.FC<CardProps> = ({
   className = '',
 }) => {
   return (
-    <div className={`bg-card rounded-lg shadow-sm border border-border ${className}`}>
+    <div className={`bg-card rounded-xl border border-border shadow-sm ${className}`}>
       {children}
     </div>
   );

@@ -66,7 +66,7 @@ export const AdminEscritorios: React.FC = () => {
 
   return (
     <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-bold text-blue-900">Escritórios</h1>
+      <h1 className="text-2xl font-bold text-primary">Escritórios</h1>
       <div className="flex gap-2">
         <input
           aria-label="Filtrar escritórios"
@@ -76,11 +76,11 @@ export const AdminEscritorios: React.FC = () => {
             setFiltro(e.target.value);
             setPage(1);
           }}
-          className="border rounded px-3 py-2 flex-1"
+          className="rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary flex-1"
         />
         <Link
           to="/admin/escritorios/new"
-          className="rounded bg-blue-700 text-white px-4 py-2 hover:bg-blue-600"
+          className="rounded bg-primary text-white px-4 py-2 hover:bg-primary"
         >
           Novo escritório
         </Link>
@@ -95,7 +95,7 @@ export const AdminEscritorios: React.FC = () => {
         </thead>
         <tbody>
           {paged.length === 0 ? (
-            <tr><td colSpan={7} className="border px-2 py-1 text-center text-slate-500">Nenhum escritório encontrado.</td></tr>
+            <tr><td colSpan={7} className="border px-2 py-1 text-center text-muted">Nenhum escritório encontrado.</td></tr>
           ) : (
             paged.map((e) => (
               <tr key={e.escritorio_id}>
@@ -106,7 +106,7 @@ export const AdminEscritorios: React.FC = () => {
                 <td className="border px-2 py-1">{e.telefone ?? '—'}</td>
                 <td className="border px-2 py-1">{e.email ?? '—'}</td>
                 <td className="border px-2 py-1 space-x-2">
-                  <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className="underline text-blue-600">Editar</Link>
+                  <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className="underline text-primary">Editar</Link>
                   <button
                     onClick={() => {
                       if (window.confirm(`Excluir escritório "${e.nome_fantasia}"?`)) {

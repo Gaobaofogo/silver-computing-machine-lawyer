@@ -53,6 +53,8 @@ export const typography = {
   title1: '1.75rem',
   title2: '1.5rem',
   title3: '1.3125rem',
+  // Base (alias para body)
+  base: '1rem',
   // Corpo (SF Body ~17px)
   body: '1rem',
   bodySemibold: '1rem',
@@ -106,7 +108,7 @@ export const radius = {
 // --- Componentes (Radix UI + Tailwind) ---
 export const components = {
   button: {
-    base: 'rounded-xl px-4 py-2 text-sm font-medium transition-colors',
+    base: 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
     primary: 'bg-primary text-white hover:bg-primary/90 disabled:opacity-50',
     secondary: 'bg-secondary text-primary hover:bg-secondary/90',
     outline: 'border border-border text-primary hover:bg-primary/5',

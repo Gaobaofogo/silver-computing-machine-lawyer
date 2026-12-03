@@ -63,6 +63,22 @@ describe('OfficeContext — fluxo de troca de escritório', () => {
     });
   });
 
+  test('currentOffice is null when no cookie or vinculos exist (error case)', async () => {
+    // Mock API to return empty vinculos and no cookie
+    mockApiFetch.mockImplementation(async (path: string) => {
+      if (path === '/vinculos/me') return { status: 'ok', vinculos: [] } as never;
+      return { status: 'ok' } as never;
+    });
+    // Clear cookie
+    document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    
+    renderProvider();
+    await waitFor(() => {
+      // Loading should complete but no office selected
+      expect(screen.getByTestId('office-name').textContent).toBe('none');
+    });
+  });
+
   test('switch posts /ativar, updates currentOffice and role', async () => {
     renderProvider();
 

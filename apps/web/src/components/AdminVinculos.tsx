@@ -151,8 +151,8 @@ export const AdminVinculos: React.FC = () => {
 
   return (
     <section className="p-6 space-y-6">
-      <h1 className="text-2xl font-bold text-blue-900">Gestão de Vínculos</h1>
-      <p className="text-slate-600 text-sm">
+      <h1 className="text-2xl font-bold text-primary">Gestão de Vínculos</h1>
+      <p className="text-muted text-sm">
         Vincule usuários ao escritório atual. O papel determina as permissões dentro deste escritório.
       </p>
 
@@ -174,7 +174,7 @@ export const AdminVinculos: React.FC = () => {
             value={formValues.login}
             onChange={(e) => setFormValues({ ...formValues, login: e.target.value })}
             required
-            className="block border rounded px-2 py-1 mt-1 w-48"
+            className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-48"
           />
         </label>
 
@@ -185,7 +185,7 @@ export const AdminVinculos: React.FC = () => {
             onChange={(e) =>
               setFormValues({ ...formValues, role: e.target.value as RoleOption })
             }
-            className="block border rounded px-2 py-1 mt-1 w-32"
+            className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-32"
           >
             <option value="advogado">advogado</option>
             <option value="assistente">assistente</option>
@@ -199,7 +199,7 @@ export const AdminVinculos: React.FC = () => {
             onChange={(e) =>
               setFormValues({ ...formValues, escritorio_id: e.target.value })
             }
-            className="block border rounded px-2 py-1 mt-1 w-48"
+            className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-48"
             disabled={escritorios.length === 0}
           >
             <option value="">Selecione um escritório</option>
@@ -220,7 +220,7 @@ export const AdminVinculos: React.FC = () => {
                 onChange={(e) =>
                   setFormValues({ ...formValues, oab_numero: e.target.value })
                 }
-                className="block border rounded px-2 py-1 mt-1 w-32"
+                className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-32"
               />
             </label>
             <label className="text-sm font-semibold block">
@@ -230,7 +230,7 @@ export const AdminVinculos: React.FC = () => {
                 onChange={(e) =>
                   setFormValues({ ...formValues, oab_uf: e.target.value })
                 }
-                className="block border rounded px-2 py-1 mt-1 w-20 text-uppercase"
+                className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-20 text-uppercase"
               />
             </label>
           </>
@@ -239,7 +239,7 @@ export const AdminVinculos: React.FC = () => {
         <button
           type="submit"
           disabled={carregando}
-          className="rounded bg-blue-700 text-white py-2 px-4 disabled:opacity-60"
+          className="rounded bg-primary text-white py-2 px-4 disabled:opacity-60"
         >
           {carregando ? 'Vinculando…' : 'Vincular'}
         </button>

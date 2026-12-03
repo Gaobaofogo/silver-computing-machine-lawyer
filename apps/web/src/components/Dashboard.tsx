@@ -148,10 +148,10 @@ export const Dashboard: React.FC = () => {
           {recent.length > 0 ? (
             <ul className="space-y-3">
               {recent.map((p: Processo) => (
-                <li key={p.id} className="border-b border-slate-100 py-3">
+                <li key={p.id} className="border-b border-border hover:bg-surface/5 py-3 transition-colors">
                   <div className="flex items-center justify-between">
                     <div className="flex-1">
-                      <p className="text-sm text-slate-600">{p.numero_processo}</p>
+                      <p className="text-sm text-muted">{p.numero_processo}</p>
                       <p className="text-sm text-muted">{p.data_autua || '—'}</p>
                     </div>
                     <Link to={`/processos/${p.id}`} className="text-primary hover:underline">

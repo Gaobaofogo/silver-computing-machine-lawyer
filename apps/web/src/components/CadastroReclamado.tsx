@@ -76,9 +76,9 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
     <form aria-label="Cadastro de Reclamado" onSubmit={handleSubmit(onSubmit)}>
       <div className="space-y-4">
         <label htmlFor="tipo">
-          Tipo <span className="text-red-500 ml-1">*</span>
+          Tipo <span className="text-error ml-1">*</span>
         </label>
-        <select id="tipo" required aria-label="Tipo de Reclamado" className="w-full px-3 py-2 border rounded"
+        <select id="tipo" required aria-label="Tipo de Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                 {...register('tipo', { required: true })}>
           <option value="">Selecione</option>
           <option value="pf">PF</option>
@@ -107,18 +107,18 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
 
         {tipo === 'pj' && (
           <>
-            <label htmlFor="razao">Razão Social <span className="text-red-500 ml-1">*</span></label>
-            <input id="razao" maxLength={100} aria-label="Razão social do Reclamado" className="w-full px-3 py-2 border rounded"
+            <label htmlFor="razao">Razão Social <span className="text-error ml-1">*</span></label>
+            <input id="razao" maxLength={100} aria-label="Razão social do Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                    {...register('razao', { required: true })} />
             {errors.razao && <p role="alert">Razão Social é obrigatória.</p>}
           </>
         )}
 
         <label htmlFor="nome" className="block">Nome</label>
-        <input id="nome" type="text" maxLength={200} aria-label="Nome do Reclamado" className="w-full px-3 py-2 border rounded" {...register('nome')} />
+        <input id="nome" type="text" maxLength={200} aria-label="Nome do Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('nome')} />
 
         <label htmlFor="observacao" className="block">Observações</label>
-        <textarea id="observacao" maxLength={2000} aria-label="Observações do Reclamado" className="w-full px-3 py-2 border rounded" {...register('observacao')} />
+        <textarea id="observacao" maxLength={2000} aria-label="Observações do Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('observacao')} />
 
         <TelefoneField
           name="telefone"
@@ -137,23 +137,23 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
         <fieldset>
           <legend>Endereço</legend>
           <label htmlFor="logradouro">Logradouro</label>
-          <input id="logradouro" minLength={3} maxLength={200} className="w-full px-3 py-2 border rounded"
+          <input id="logradouro" minLength={3} maxLength={200} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('logradouro', { required: true, minLength: 3 })} />
 
           <label htmlFor="numero">Número</label>
-          <input id="numero" minLength={1} maxLength={10} className="w-full px-3 py-2 border rounded"
+          <input id="numero" minLength={1} maxLength={10} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('numero', { required: true })} />
 
           <label htmlFor="bairro">Bairro</label>
-          <input id="bairro" minLength={2} maxLength={100} className="w-full px-3 py-2 border rounded"
+          <input id="bairro" minLength={2} maxLength={100} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('bairro', { required: true, minLength: 2 })} />
 
           <label htmlFor="cidade">Cidade</label>
-          <input id="cidade" minLength={2} maxLength={100} className="w-full px-3 py-2 border rounded"
+          <input id="cidade" minLength={2} maxLength={100} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('cidade', { required: true, minLength: 2 })} />
 
-          <label htmlFor="uf">UF <span className="text-red-500 ml-1">*</span></label>
-          <select id="uf" className="w-full px-3 py-2 border rounded" {...register('uf', { required: true })}>
+          <label htmlFor="uf">UF <span className="text-error ml-1">*</span></label>
+          <select id="uf" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('uf', { required: true })}>
             <option value="">Selecione</option>
             {UF_VALIDAS.map((u) => (
               <option key={u} value={u}>{u}</option>
@@ -168,11 +168,11 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
           />
         </fieldset>
 
-        {erro && <p role="alert" className="text-red-600 text-sm">{erro}</p>}
+        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
-        <button type="submit" disabled={isSubmitting} className="bg-blue-600 text-white px-4 py-2 rounded">Cadastrar Reclamado</button>
+        <button type="submit" disabled={isSubmitting} className="bg-primary text-white px-4 py-2 rounded">Cadastrar Reclamado</button>
 
-        <p className="text-xs text-gray-500 mt-2">* Campos obrigatórios <span className="underline">azul</span>; PF exige CPF, PJ exige CNPJ e Razão Social. CPF/CNPJ registrados sob LGPD. CPF e CNPJ podem coexistir (issue 08/09).</p>
+        <p className="text-xs text-muted mt-2">* Campos obrigatórios <span className="underline">azul</span>; PF exige CPF, PJ exige CNPJ e Razão Social. CPF/CNPJ registrados sob LGPD. CPF e CNPJ podem coexistir (issue 08/09).</p>
       </div>
     </form>
   );

@@ -54,15 +54,15 @@ export const AdminUsuarios: React.FC = () => {
         </div>
       )}
       <form onSubmit={handleSubmit((v) => criar.mutate(v))} className="flex flex-wrap gap-2 items-end">
-        <label className="text-sm">Login<input aria-label="login" {...register('login', { required: true })} className="block border rounded px-2 py-1" /></label>
-        <label className="text-sm">Nome<input aria-label="nome" {...register('nome', { required: true })} className="block border rounded px-2 py-1" /></label>
+        <label className="text-sm">Login<input aria-label="login" {...register('login', { required: true })} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" /></label>
+        <label className="text-sm">Nome<input aria-label="nome" {...register('nome', { required: true })} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" /></label>
         <label className="text-sm">Role
-          <select aria-label="role" {...register('role')} className="block border rounded px-2 py-1">
+          <select aria-label="role" {...register('role')} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
             <option value="advogado">advogado</option><option value="assistente">assistente</option><option value="admin">admin</option>
           </select>
         </label>
-        <label className="text-sm">Senha<input aria-label="senha" type="password" {...register('password', { required: true })} className="block border rounded px-2 py-1" /></label>
-        <button type="submit" className="bg-blue-800 text-white px-3 py-1 rounded">Criar</button>
+        <label className="text-sm">Senha<input aria-label="senha" type="password" {...register('password', { required: true })} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" /></label>
+        <button type="submit" className="bg-primary text-white px-3 py-1 rounded">Criar</button>
       </form>
       {isLoading ? <p>Carregando…</p> : (
         <table className="min-w-full text-sm border">

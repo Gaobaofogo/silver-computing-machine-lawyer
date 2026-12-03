@@ -58,7 +58,7 @@ const STATUS_BADGE: Record<string, string> = {
 
 const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) => {
   if (!value) return null;
-  const cls = STATUS_BADGE[value] ?? 'bg-slate-100 text-slate-800 border-slate-300';
+  const cls = STATUS_BADGE[value] ?? 'bg-surface/10 text-muted border-border';
   return (
     <span data-testid="status-badge"
           className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-semibold ${cls}`}>
@@ -228,8 +228,8 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
     <div className="p-6 space-y-6" aria-label="Detalhe do Processo">
       <header className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-blue-900">Processo</h1>
-          <p className="text-xs text-slate-500">detalhe do agregado</p>
+          <h1 className="text-2xl font-bold text-primary">Processo</h1>
+          <p className="text-xs text-muted">detalhe do agregado</p>
         </div>
         <StatusBadge value={dados.status} />
       </header>
@@ -237,31 +237,31 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
       {erroAcao && <div role="alert" className="border border-rose-400 bg-rose-50 text-rose-800 rounded px-4 py-2 text-sm">{erroAcao}</div>}
 
       <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
-        <div><dt className="text-slate-500">IdProcesso</dt><dd aria-label="IdProcesso">{id ?? '—'}</dd></div>
-        <div className="col-span-2 md:col-span-3"><dt className="text-slate-500">numero_processo</dt><dd aria-label="numero_processo">{dados.numeroProcesso ?? '—'}</dd></div>
-        <div><dt className="text-slate-500">id_area</dt><dd aria-label="id_area">{dados.idArea ?? '—'}</dd></div>
-        <div><dt className="text-slate-500">id_rito</dt><dd aria-label="id_rito">{dados.idRito ?? '—'}</dd></div>
-        <div><dt className="text-slate-500">status</dt><dd aria-label="status">{dados.status}</dd></div>
+        <div><dt className="text-muted">IdProcesso</dt><dd aria-label="IdProcesso">{id ?? '—'}</dd></div>
+        <div className="col-span-2 md:col-span-3"><dt className="text-muted">numero_processo</dt><dd aria-label="numero_processo">{dados.numeroProcesso ?? '—'}</dd></div>
+        <div><dt className="text-muted">id_area</dt><dd aria-label="id_area">{dados.idArea ?? '—'}</dd></div>
+        <div><dt className="text-muted">id_rito</dt><dd aria-label="id_rito">{dados.idRito ?? '—'}</dd></div>
+        <div><dt className="text-muted">status</dt><dd aria-label="status">{dados.status}</dd></div>
         {podeVerValorCausa && (
-          <div><dt className="text-slate-500">valor_causa</dt><dd aria-label="valor_causa">{money(dados.valorCausa)}</dd></div>
+          <div><dt className="text-muted">valor_causa</dt><dd aria-label="valor_causa">{money(dados.valorCausa)}</dd></div>
         )}
       </dl>
 
       <section aria-label="Ações" className="flex flex-wrap gap-2">
         {isEditPriv && (
           <button type="button" onClick={() => (editarAberto ? setEditarAberto(false) : openEdit())}
-                  className="rounded border border-blue-700 text-blue-800 px-3 py-2">
+                  className="rounded border border-blue-700 text-primary px-3 py-2">
             Editar
           </button>
         )}
         {podeRegistrar && (
           <button type="button" onClick={() => setRegistrarAberto((s) => !s)}
-                  className="rounded bg-blue-700 text-white px-3 py-2">
+                  className="rounded bg-primary text-white px-3 py-2">
             Registrar movimento
           </button>
         )}
         {podeArquivar && (
-          <button type="button" onClick={handleArquivar} className="rounded border border-slate-300 px-3 py-2">
+          <button type="button" onClick={handleArquivar} className="rounded border border-border px-3 py-2">
             Arquivar administrativamente
           </button>
         )}
@@ -283,20 +283,20 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
         <form
           aria-label="Editar processo"
           onSubmit={handleSalvar}
-          className="border border-slate-200 rounded-2xl p-4 space-y-3 max-w-xl"
+          className="border border-border rounded-2xl p-4 space-y-3 max-w-xl"
         >
           <h2 className="font-semibold">Editar processo</h2>
           <div>
             <label htmlFor="edit-numero" className="block text-sm font-semibold">numero_processo</label>
             <input id="edit-numero" aria-label="numero_processo" required value={editNumero}
                    onChange={(e) => setEditNumero(e.target.value)}
-                   className="border rounded px-3 py-2 w-full" />
+                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="edit-area" className="block text-sm font-semibold">id_area</label>
               <select id="edit-area" aria-label="id_area" value={editArea} onChange={(e) => setEditArea(e.target.value as AreaProcesso)}
-                      className="border rounded px-3 py-2 w-full">
+                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
                 <option value="Trabalhista">Trabalhista</option>
                 <option value="Civel">Civel</option>
                 <option value="Previdenciario">Previdenciario</option>
@@ -307,7 +307,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
             <div>
               <label htmlFor="edit-rito" className="block text-sm font-semibold">id_rito</label>
               <select id="edit-rito" aria-label="id_rito" value={editRito} onChange={(e) => setEditRito(e.target.value as RitoProcesso)}
-                      className="border rounded px-3 py-2 w-full">
+                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
                 <option value="Ordinario">Ordinario</option>
                 <option value="Sumario">Sumario</option>
                 <option value="Especial">Especial</option>
@@ -318,24 +318,24 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
             <label htmlFor="edit-data" className="block text-sm font-semibold">data_autua</label>
             <input id="edit-data" aria-label="data_autua" type="date" value={editDataAutua}
                    onChange={(e) => setEditDataAutua(e.target.value)}
-                   className="border rounded px-3 py-2 w-full" />
+                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
           </div>
           {podeVerValorCausa && (
             <div>
               <label htmlFor="edit-valor" className="block text-sm font-semibold">valor_causa</label>
               <input id="edit-valor" aria-label="valor_causa" type="number" min="0" step="0.01" value={editValorCausa}
                      onChange={(e) => setEditValorCausa(e.target.value)}
-                     className="border rounded px-3 py-2 w-full" />
+                     className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
             </div>
           )}
           <div>
             <label htmlFor="edit-obs" className="block text-sm font-semibold">observacao</label>
             <textarea id="edit-obs" aria-label="observacao" value={editObservacao}
                       onChange={(e) => setEditObservacao(e.target.value)}
-                      className="border rounded px-3 py-2 w-full" />
+                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
           </div>
           <div className="flex gap-2">
-            <button type="submit" className="rounded bg-blue-700 text-white px-3 py-2">Salvar</button>
+            <button type="submit" className="rounded bg-primary text-white px-3 py-2">Salvar</button>
             <button type="button" onClick={() => setEditarAberto(false)} className="rounded border px-3 py-2">Cancelar</button>
           </div>
         </form>
@@ -345,42 +345,42 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
         <form
           aria-label="Registrar movimento"
           onSubmit={handleRegistrar}
-          className="border border-slate-200 rounded-2xl p-4 space-y-3 max-w-xl"
+          className="border border-border rounded-2xl p-4 space-y-3 max-w-xl"
         >
           <h2 className="font-semibold">Registrar movimento</h2>
           <div>
             <label htmlFor="tipo-mov" className="block text-sm font-semibold">Tipo</label>
             <input id="tipo-mov" aria-label="Tipo" required value={tipoMovimento}
                    onChange={(e) => setTipoMovimento(e.target.value)}
-                   className="border rounded px-3 py-2 w-full" />
+                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
           </div>
           <div>
             <label htmlFor="descricao-mov" className="block text-sm font-semibold">Descrição</label>
             <textarea id="descricao-mov" aria-label="Descrição"
                       value={descricaoMovimento}
                       onChange={(e) => setDescricaoMovimento(e.target.value)}
-                      className="border rounded px-3 py-2 w-full" />
+                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
           </div>
-          <button type="submit" className="rounded bg-blue-700 text-white px-3 py-2">Salvar movimento</button>
+          <button type="submit" className="rounded bg-primary text-white px-3 py-2">Salvar movimento</button>
         </form>
       )}
 
       <section>
         <h2 className="text-lg font-semibold mb-2">Linha do tempo</h2>
         <ol aria-label="Linha do tempo de movimentos" role="list"
-            className="space-y-3 border-l-2 border-slate-300 pl-4">
+            className="space-y-3 border-l-2 border-border pl-4">
           {movimentosOrdenados.map((m) => (
             <li key={m.movimento_id} data-testid="mov-item"
                 className="relative pl-2">
               <span aria-hidden className="absolute -left-[1.1rem] top-1 h-3 w-3 rounded-full bg-slate-500" />
-              <div className="text-xs text-slate-500">{m.data_movimento}</div>
+              <div className="text-xs text-muted">{m.data_movimento}</div>
               <div className="font-semibold">{m.tipo}</div>
-              {m.descricao && <p className="text-sm text-slate-700">{m.descricao}</p>}
+              {m.descricao && <p className="text-sm text-secondary">{m.descricao}</p>}
               {m.status_novo && <div><StatusBadge value={m.status_novo} /></div>}
             </li>
           ))}
           {movimentosOrdenados.length === 0 && (
-            <li className="text-sm text-slate-500">Sem movimentos registrados ainda.</li>
+            <li className="text-sm text-muted">Sem movimentos registrados ainda.</li>
           )}
         </ol>
       </section>

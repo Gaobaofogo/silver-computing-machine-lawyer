@@ -20,7 +20,7 @@ export const Input: React.FC<InputProps> = ({
   return (
     <div className="space-y-1">
       {label && (
-        <label className="block text-sm font-medium text-muted mb-1" htmlFor="input-basic">
+        <label className="block text-sm font-medium text-secondary mb-1" htmlFor="input-basic">
           {label}
         </label>
       )}

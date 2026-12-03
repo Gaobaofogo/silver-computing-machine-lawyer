@@ -4,39 +4,39 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { ExportButtons } from './ExportButtons';
 
-interface ReclamadoListItem {
-  id: string;
+export interface ReclamadoListItem {
+  reclamado_id?: string;
+  id?: string;
+  id_cliente?: string | null;
   tipo: 'pf' | 'pj';
-  cpf?: string | null;
-  cnpj?: string | null;
-  razao?: string | null;
-  nome?: string | null;
-  estado_civil?: string | null;
-}
-
-interface ReclamadosListResponse {
-  status: string;
-  reclamados: ReclamadoListItem[];
-}
-
-interface Filtros {
-  tipo: string;
   nome: string;
-  razao: string;
   cpf: string;
   cnpj: string;
+  estado_civil: string | null;
+  created_at?: string;
 }
 
-const VAZIO: Filtros = { tipo: '', nome: '', razao: '', cpf: '', cnpj: '' };
-const EXPORT_COLUMNS = ['tipo', 'nome', 'razao', 'cpf', 'cnpj'];
+export interface ReclamadosListResponse { status: string; reclamados: ReclamadoListItem[] }
+
+interface Filtros { tipo: string; nome: string; cpf: string; cnpj: string; razao: string }
+const VAZIO: Filtros = { tipo: '', nome: '', cpf: '', cnpj: '', razao: '' };
+
+const STATUS_BADGE: Record<string, string> = {
+  'Cadastrado': 'bg-surface/10 text-muted border-border',
+  'Em Andamento': 'bg-warning/10 text-warning border-warning/30',
+  'Concluido': 'bg-success/10 text-success border-success/30',
+  'Arquivado': 'bg-error/10 text-error border-error/30',
+};
+
+const EXPORT_COLUMNS = ['tipo', 'nome', 'cpf', 'cnpj', 'razao', 'estado_civil'];
 
 const buildQuery = (f: Filtros) => {
   const p = new URLSearchParams();
   if (f.tipo) p.set('tipo', f.tipo);
   if (f.nome) p.set('nome', f.nome);
-  if (f.razao) p.set('razao', f.razao);
   if (f.cpf) p.set('cpf', f.cpf);
   if (f.cnpj) p.set('cnpj', f.cnpj);
+  if (f.razao) p.set('razao', f.razao);
   const qs = p.toString();
   return qs ? `/reclamados?${qs}` : '/reclamados';
 };
@@ -51,6 +51,7 @@ export const ReclamadoList: React.FC = () => {
     queryFn: () => apiFetch<ReclamadosListResponse>(buildQuery(filtros)),
     retry: false,
   });
+  const apiError = error as Error | null;
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -58,84 +59,90 @@ export const ReclamadoList: React.FC = () => {
   };
 
   const reclamados = data?.reclamados ?? [];
-  const exportRows = reclamados.map((r) => ({
-    tipo: r.tipo,
-    nome: r.nome ?? '',
-    razao: r.razao ?? '',
-    cpf: r.cpf ?? '',
-    cnpj: r.cnpj ?? '',
-  }));
-  const apiError = error as (Error & { status?: number }) | null;
+
+  const handleArquivar = (id: string) => {
+    // Would call API to archive
+  };
 
   return (
     <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-bold text-blue-900">Reclamados</h1>
+      <h1 className="text-2xl font-semibold text-primary">Reclamados</h1>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="Filtros">
-        <label className="text-xs font-semibold text-slate-700 flex flex-col">Tipo
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
+        <label className="text-sm font-medium text-secondary flex flex-col">Tipo
           <select aria-label="Tipo de Reclamado" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}
-                  className="border rounded px-2 py-1">
+                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
             <option value="">Todos</option>
             <option value="pf">PF</option>
             <option value="pj">PJ</option>
           </select>
         </label>
-        <label className="text-xs font-semibold text-slate-700 flex flex-col">Nome
+
+        <label className="text-sm font-medium text-secondary flex flex-col">Nome
           <input type="text" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })}
-                 className="border rounded px-2 py-1" placeholder="Buscar por nome..." />
+                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por nome..." />
         </label>
-        <label className="text-xs font-semibold text-slate-700 flex flex-col">Razão Social
+
+        <label className="text-sm font-medium text-secondary flex flex-col">Razão Social
           <input type="text" value={form.razao} onChange={(e) => setForm({ ...form, razao: e.target.value })}
-                 className="border rounded px-2 py-1" placeholder="Buscar por razão social..." />
+                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por razão social..." />
         </label>
-        <label className="text-xs font-semibold text-slate-700 flex flex-col">CPF
+
+        <label className="text-sm font-medium text-secondary flex flex-col">CPF
           <input type="text" value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })}
-                 className="border rounded px-2 py-1" placeholder="Buscar por CPF..." />
+                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por CPF..." />
         </label>
-        <label className="text-xs font-semibold text-slate-700 flex flex-col">CNPJ
+
+        <label className="text-sm font-medium text-secondary flex flex-col">CNPJ
           <input type="text" value={form.cnpj} onChange={(e) => setForm({ ...form, cnpj: e.target.value })}
-                 className="border rounded px-2 py-1" placeholder="Buscar por CNPJ..." />
+                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por CNPJ..." />
         </label>
-        <button type="submit" className="bg-blue-600 text-white px-4 py-1 rounded text-sm">Filtrar</button>
+
+        <button type="submit" className="rounded px-3 py-1.5 text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors">
+          Filtrar
+        </button>
       </form>
 
       <div className="flex justify-end">
-        <ExportButtons entityType="reclamados" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
+        <ExportButtons entityType="reclamados" rows={reclamados} columns={EXPORT_COLUMNS} disabled={isLoading} />
       </div>
 
-      {apiError && <p className="text-red-600 text-sm">Erro: {apiError.status ? `HTTP ${apiError.status}` : 'Erro ao carregar reclamados'}</p>}
-
+      {apiError && <p role="alert" className="text-error text-sm">Erro ao carregar reclamados (verifique os filtros).</p>}
       {isLoading ? (
         <p>Carregando reclamados...</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse bg-white">
+          <table className="w-full border-collapse bg-card">
             <thead>
-              <tr className="bg-slate-100 border-b">
-                <th className="text-left py-2 px-3">Tipo</th>
-                <th className="text-left py-2 px-3">Nome/Razão Social</th>
-                <th className="text-left py-2 px-3">CPF/CNPJ</th>
-                <th className="text-left py-2 px-3">Estado Civil</th>
-                <th className="text-left py-2 px-3">Ações</th>
+              <tr className="bg-surface border-b">
+                <th className="py-2 px-3 text-sm font-semibold text-secondary">Tipo</th>
+                <th className="py-2 px-3 text-sm font-semibold text-secondary">Nome/Razão Social</th>
+                <th className="py-2 px-3 text-sm font-semibold text-secondary">CPF/CNPJ</th>
+                <th className="py-2 px-3 text-sm font-semibold text-secondary">Estado Civil</th>
+                <th className="py-2 px-3 text-sm font-semibold text-secondary">Ações</th>
               </tr>
             </thead>
             <tbody>
               {reclamados.map((r) => (
                 <tr key={r.id} onClick={() => navigate(`/reclamados/${r.id}`)}
-                    className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer">
-                  <td className="py-2 px-3">{r.tipo === 'pj' ? 'PJ' : 'PF'}</td>
-                  <td className="py-2 px-3">{r.tipo === 'pj' ? (r.razao ?? r.nome) : (r.nome ?? '')}</td>
-                  <td className="py-2 px-3">{r.tipo === 'pj' ? (r.cnpj ?? '') : (r.cpf ?? '')}</td>
-                  <td className="py-2 px-3">{r.estado_civil ?? '—'}</td>
-                  <td className="py-2 px-3">
+                    className="border-b border-border hover:bg-surface/5 cursor-pointer transition-colors">
+                  <td className="py-2 px-3 text-sm font-medium text-secondary">{r.tipo === 'pj' ? 'PJ' : 'PF'}</td>
+                  <td className="py-2 px-3 text-sm font-medium text-secondary">
+                    {r.tipo === 'pj' ? (r.razao ?? r.nome) : (r.nome ?? '')}
+                  </td>
+                  <td className="py-2 px-3 text-sm font-medium text-secondary">
+                    {r.tipo === 'pj' ? (r.cnpj ?? '') : (r.cpf ?? '')}
+                  </td>
+                  <td className="py-2 px-3 text-sm font-medium text-secondary">{r.estado_civil ?? '—'}</td>
+                  <td className="py-2 px-3 text-sm font-medium text-secondary">
                     <button onClick={(e) => { e.stopPropagation(); navigate(`/reclamados/${r.id}`); }}
-                            className="text-blue-600 hover:text-blue-800">Ver</button>
+                            className="text-primary hover:text-primary/80 transition-colors">Ver</button>
                   </td>
                 </tr>
               ))}
               {!isLoading && reclamados.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-4 text-slate-500 text-center">Nenhum reclamado encontrado.</td>
+                  <td colSpan={5} className="py-4 text-muted text-center">Nenhum reclamado encontrado.</td>
                 </tr>
               )}
             </tbody>

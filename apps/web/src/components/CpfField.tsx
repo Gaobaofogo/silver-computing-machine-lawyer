@@ -19,7 +19,7 @@ export const CpfField: React.FC<CpfFieldProps> = ({ name, control, label = 'CPF'
 
   return (
     <div className="space-y-2">
-      <label htmlFor={name}>{label} {required && <span className="text-red-500 ml-1">*</span>}</label>
+      <label htmlFor={name}>{label} {required && <span className="text-error ml-1">*</span>}</label>
       <Controller
         control={control}
         name={name}
@@ -34,7 +34,7 @@ export const CpfField: React.FC<CpfFieldProps> = ({ name, control, label = 'CPF'
               type="text"
               aria-label={`${label} do cliente`}
               placeholder="000.000.000-XX"
-              className="w-full px-3 py-2 border rounded"
+              className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
               value={masked}
               onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, '');
@@ -46,7 +46,7 @@ export const CpfField: React.FC<CpfFieldProps> = ({ name, control, label = 'CPF'
           );
         }}
       />
-      {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
+      {error && <p role="alert" className="text-error text-sm">{error}</p>}
     </div>
   );
 };

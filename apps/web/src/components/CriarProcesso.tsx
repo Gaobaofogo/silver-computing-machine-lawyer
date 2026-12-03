@@ -70,7 +70,7 @@ export const CriarProcesso: React.FC = () => {
     mutation.mutate(body);
   };
 
-  const inputCls = 'w-full px-3 py-2 border rounded';
+  const inputCls = 'w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary';
 
   return (
     <form aria-label="Criar Processo" onSubmit={onSubmit} className="p-6 space-y-4 max-w-2xl">
@@ -93,26 +93,26 @@ export const CriarProcesso: React.FC = () => {
         </>
       )}
 
-      <label htmlFor="id_area">Área <span className="text-red-500">*</span></label>
+      <label htmlFor="id_area">Área <span className="text-error">*</span></label>
       <select id="id_area" aria-label="Área" className={inputCls} value={idArea}
               onChange={(e) => setIdArea(e.target.value)} required>
         <option value="">Selecione…</option>
         {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
       </select>
 
-      <label htmlFor="id_rito">Rito <span className="text-red-500">*</span></label>
+      <label htmlFor="id_rito">Rito <span className="text-error">*</span></label>
       <select id="id_rito" aria-label="Rito" className={inputCls} value={idRito}
               onChange={(e) => setIdRito(e.target.value)} required>
         <option value="">Selecione…</option>
         {Object.values(Rito).map((r) => <option key={r} value={r}>{r}</option>)}
       </select>
 
-      <label htmlFor="id_cliente">ID do Cliente <span className="text-red-500">*</span></label>
+      <label htmlFor="id_cliente">ID do Cliente <span className="text-error">*</span></label>
       <input id="id_cliente" aria-label="id_cliente" className={inputCls} placeholder="UUID"
              value={idCliente} onChange={(e) => setIdCliente(e.target.value)} required />
       <Link to="/clientes/novo" className="text-sm underline">Cadastrar novo cliente</Link>
 
-      <label htmlFor="id_reclamado">ID do Reclamado <span className="text-red-500">*</span></label>
+      <label htmlFor="id_reclamado">ID do Reclamado <span className="text-error">*</span></label>
       <input id="id_reclamado" aria-label="id_reclamado" className={inputCls} placeholder="UUID"
              value={idReclamado} onChange={(e) => setIdReclamado(e.target.value)} required />
       <Link to="/reclamados/novo" className="text-sm underline">Cadastrar novo reclamado</Link>

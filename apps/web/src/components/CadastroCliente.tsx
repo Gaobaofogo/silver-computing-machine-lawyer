@@ -85,9 +85,9 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
     <form aria-label="Cadastro de Cliente" onSubmit={handleSubmit(onSubmit)}>
       <div className="space-y-4">
         <label htmlFor="nome_completo">
-          Nome Completo <span className="text-red-500 ml-1">*</span>
+          Nome Completo <span className="text-error ml-1">*</span>
         </label>
-        <input id="nome_completo" className="w-full px-3 py-2 border rounded"
+        <input id="nome_completo" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                {...register('nome_completo', { required: true })} />
         {errors.nome_completo && <p role="alert">Nome Completo é obrigatório.</p>}
 
@@ -116,7 +116,7 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
         />
 
         <label htmlFor="profissao">Profissão</label>
-        <input id="profissao" className="w-full px-3 py-2 border rounded"
+        <input id="profissao" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                {...register('profissao', { required: false })}/>
         {errors.profissao && <p role="alert">Profissão.</p>}
 
@@ -153,34 +153,34 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
         />
 
         <label htmlFor="orgao">Órgão</label>
-        <input id="orgao" className="w-full px-3 py-2 border rounded"
+        <input id="orgao" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                {...register('orgao', { required: false })}/>
         {errors.orgao && <p role="alert">Órgão.</p>}
 
         <fieldset>
           <legend>Endereço</legend>
-          <label htmlFor="logradouro">Logradouro <span className="text-red-500 ml-1">*</span></label>
-          <input id="logradouro" className="w-full px-3 py-2 border rounded"
+          <label htmlFor="logradouro">Logradouro <span className="text-error ml-1">*</span></label>
+          <input id="logradouro" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('logradouro', { required: true })} />
           {errors.logradouro && <p role="alert">Logradouro é obrigatório.</p>}
 
-          <label htmlFor="numero">Numero <span className="text-red-500 ml-1">*</span></label>
-          <input id="numero" className="w-full px-3 py-2 border rounded"
+          <label htmlFor="numero">Numero <span className="text-error ml-1">*</span></label>
+          <input id="numero" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('numero', { required: true })} />
           {errors.numero && <p role="alert">Número é obrigatório.</p>}
 
-          <label htmlFor="bairro">Bairro <span className="text-red-500 ml-1">*</span></label>
-          <input id="bairro" className="w-full px-3 py-2 border rounded"
+          <label htmlFor="bairro">Bairro <span className="text-error ml-1">*</span></label>
+          <input id="bairro" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('bairro', { required: true })} />
           {errors.bairro && <p role="alert">Bairro é obrigatório.</p>}
 
-          <label htmlFor="cidade">Cidade <span className="text-red-500 ml-1">*</span></label>
-          <input id="cidade" className="w-full px-3 py-2 border rounded"
+          <label htmlFor="cidade">Cidade <span className="text-error ml-1">*</span></label>
+          <input id="cidade" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                  {...register('cidade', { required: true })} />
           {errors.cidade && <p role="alert">Cidade é obrigatório.</p>}
 
-          <label htmlFor="uf">UF <span className="text-red-500 ml-1">*</span></label>
-          <select id="uf" className="w-full px-3 py-2 border rounded" {...register('uf', { required: true })}>
+          <label htmlFor="uf">UF <span className="text-error ml-1">*</span></label>
+          <select id="uf" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('uf', { required: true })}>
             <option value="">Selecione</option>
             {UF_VALIDAS.map((v) => (
               <option key={v} value={v}>{v}</option>
@@ -197,8 +197,8 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
           />
         </fieldset>
 
-        <label htmlFor="estado_civil">Estado Civil <span className="text-red-500 ml-1">*</span></label>
-        <select id="estado_civil" className="w-full px-3 py-2 border rounded" {...register('estado_civil', { required: true })}>
+        <label htmlFor="estado_civil">Estado Civil <span className="text-error ml-1">*</span></label>
+        <select id="estado_civil" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('estado_civil', { required: true })}>
           <option value="">Selecione</option>
           {ESTADO_CIVIS.map((v) => (
             <option key={v} value={v}>{v}</option>
@@ -207,12 +207,12 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
         {errors.estado_civil && <p role="alert">Estado Civil é obrigatório.</p>}
 
         <label htmlFor="observacao">Observações</label>
-        <textarea id="observacao" maxLength={2000} aria-label="Observações do Cliente" className="w-full px-3 py-2 border rounded"
+        <textarea id="observacao" maxLength={2000} aria-label="Observações do Cliente" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
                   {...register('observacao')} />
 
-        {erro && <p role="alert" className="text-red-600 text-sm">{erro}</p>}
-        <button type="submit" disabled={isSubmitting} className="bg-blue-600 text-white px-4 py-2 rounded">Cadastrar Cliente</button>
-        <p className="text-xs text-gray-500 mt-2">* Campos obrigatórios <span className="underline">azul</span>; CPF registrado sob LGPD. Email/Telefone opcionais. Profissão, CTPS, Série, PIS/PASEP, RG e Órgão são opcionais.</p>
+        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
+        <button type="submit" disabled={isSubmitting} className="bg-primary text-white px-4 py-2 rounded">Cadastrar Cliente</button>
+        <p className="text-xs text-muted mt-2">* Campos obrigatórios <span className="underline">azul</span>; CPF registrado sob LGPD. Email/Telefone opcionais. Profissão, CTPS, Série, PIS/PASEP, RG e Órgão são opcionais.</p>
       </div>
     </form>
   );

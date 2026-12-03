@@ -19,7 +19,7 @@ export const AdminAuditoria: React.FC = () => {
       <h1 className="text-2xl font-bold text-blue-900">Auditoria LGPD</h1>
       <label className="block text-sm">Buscar (op ou path)
         <input aria-label="Buscar" value={filtro} onChange={(e) => setFiltro(e.target.value)}
-               className="ml-2 border rounded px-2 py-1" placeholder="GET, /clientes…" />
+               className="ml-2 rounded-md border border-border px-2 py-1 text-sm focus:ring-2 focus:ring-primary" placeholder="GET, /clientes…" />
       </label>
       {isLoading && <p>Carregando…</p>}
       {error && <p role="alert">Erro ao carregar logs.</p>}

@@ -44,7 +44,7 @@ export const LoginForm: React.FC = () => {
           value={login}
           onChange={(e) => setLogin(e.target.value)}
           required
-          className="border rounded px-3 py-2"
+          className="rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
         />
         <label className="text-sm font-semibold" htmlFor="senha-input">Senha</label>
         <input
@@ -54,7 +54,7 @@ export const LoginForm: React.FC = () => {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
-          className="border rounded px-3 py-2"
+          className="rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
         />
         <button type="submit" disabled={loading}
                 className="rounded-md bg-primary text-white py-2 disabled:opacity-60">

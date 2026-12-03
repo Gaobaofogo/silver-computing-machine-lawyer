@@ -22,15 +22,15 @@ export const Tabs = React.forwardRef<TabsProps & TabsExtendedProps>(({ tabs = []
 
   return (
     <div className={className}>
-      <div className="flex border-b border-border" role="tablist">
+      <div className="flex gap-2 border-b border-border" role="tablist">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             role="tab"
             aria-selected={active === tab.id}
             onClick={() => setActive(tab.id)}
-            className={`px-3 py-2 text-sm font-medium border-b-2 border-transparent hover:text-primary ${
-              active === tab.id ? 'text-primary border-primary' : 'text-muted'
+            className={`px-3 py-2 text-sm font-medium border-b-2 border-transparent transition-colors ${
+              active === tab.id ? 'text-primary border-primary' : 'text-muted hover:text-primary'
             }`}
           >
             {tab.label}
@@ -38,7 +38,7 @@ export const Tabs = React.forwardRef<TabsProps & TabsExtendedProps>(({ tabs = []
         ))}
       </div>
       {panels?.map((panel) => (
-        <div key={panel.id} role="tabpanel" aria-selected={active === panel.id}>
+        <div key={panel.id} role="tabpanel" aria-selected={active === panel.id} className="mt-4">
           {panel.content}
         </div>
       ))}

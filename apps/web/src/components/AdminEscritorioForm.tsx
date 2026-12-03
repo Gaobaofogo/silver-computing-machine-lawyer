@@ -105,7 +105,7 @@ export const AdminEscritorioForm: React.FC = () => {
   return (
     <FormProvider {...{ control, handleSubmit: onSubmit }}>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <label>Razão Social <span className="text-red-500 ml-1">*</span></label>
+        <label>Razão Social <span className="text-error ml-1">*</span></label>
         <Controller
           name="razao_social"
           control={control}
@@ -113,13 +113,13 @@ export const AdminEscritorioForm: React.FC = () => {
             <input
               value={field.value}
               onChange={(e) => field.onChange(e.target.value)}
-              className="w-full px-3 py-2 border rounded"
+              className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
             />
           )}
         />
-        {errors.razao_social && <p role="alert" className="text-red-600 text-sm">Razão Social é obrigatória.</p>}
+        {errors.razao_social && <p role="alert" className="text-error text-sm">Razão Social é obrigatória.</p>}
 
-        <label>Nome Fantasia <span className="text-red-500 ml-1">*</span></label>
+        <label>Nome Fantasia <span className="text-error ml-1">*</span></label>
         <Controller
           name="nome_fantasia"
           control={control}
@@ -127,11 +127,11 @@ export const AdminEscritorioForm: React.FC = () => {
             <input
               value={field.value}
               onChange={(e) => field.onChange(e.target.value)}
-              className="w-full px-3 py-2 border rounded"
+              className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
             />
           )}
         />
-        {errors.nome_fantasia && <p role="alert" className="text-red-600 text-sm">Nome Fantasia é obrigatório.</p>}
+        {errors.nome_fantasia && <p role="alert" className="text-error text-sm">Nome Fantasia é obrigatório.</p>}
 
         <CnpjField
           name="cnpj"
@@ -141,7 +141,7 @@ export const AdminEscritorioForm: React.FC = () => {
           error={errors.cnpj?.message ?? undefined}
         />
 
-        <label>Endereço <span className="text-red-500 ml-1">*</span></label>
+        <label>Endereço <span className="text-error ml-1">*</span></label>
         <Controller
           name="endereco"
           control={control}
@@ -149,11 +149,11 @@ export const AdminEscritorioForm: React.FC = () => {
             <input
               value={field.value}
               onChange={(e) => field.onChange(e.target.value)}
-              className="w-full px-3 py-2 border rounded"
+              className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
             />
           )}
         />
-        {errors.endereco && <p role="alert" className="text-red-600 text-sm">Endereço é obrigatório.</p>}
+        {errors.endereco && <p role="alert" className="text-error text-sm">Endereço é obrigatório.</p>}
 
         <TelefoneField
           name="telefone"
@@ -177,9 +177,9 @@ export const AdminEscritorioForm: React.FC = () => {
           error={errors.cep?.message ?? undefined}
         />
 
-        {erro && <p role="alert" className="text-red-600 text-sm">{erro}</p>}
+        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
-        <button type="submit" disabled={carregando} className="bg-blue-600 text-white px-4 py-2 rounded">
+        <button type="submit" disabled={carregando} className="bg-primary text-white px-4 py-2 rounded">
           {carregando ? 'Salvando...' : 'Salvar'}
         </button>
       </form>

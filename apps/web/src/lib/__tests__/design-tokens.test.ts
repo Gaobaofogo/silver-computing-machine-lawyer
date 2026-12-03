@@ -8,11 +8,11 @@ describe('Design Tokens', () => {
     });
 
     test('success color is defined', () => {
-      expect(colors.success).toBe('#38a169');
+      expect(colors.success).toBe('#00CC66');
     });
 
     test('error color is defined', () => {
-      expect(colors.error).toBe('#e53e3e');
+      expect(colors.error).toBe('#EF5350');
     });
   });
 
