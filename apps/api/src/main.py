@@ -694,12 +694,12 @@ def relatorio_hipossufencia(
 
     # Gera PDF da declaração de hipossuficiência (existe método que já contém o cabeçalho da firma)
     service = ReportService()
-    pdf_bytes = service.generate_hipossuficia_Declaration(row)
+    pdf_bytes = service.generate_hipossufencia_declaration(row)
 
     if not pdf_bytes:
         raise HTTPException(status_code=404, detail="cliente nao encontrado")
 
-    filename = f"declaração_hipossufencia_{id_cliente}.pdf"
+    filename = f"declaração_hipossuficiencia_{id_cliente}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
