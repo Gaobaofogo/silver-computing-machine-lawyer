@@ -46,11 +46,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             Escritorio
           </div>
           <select
-            defaultValue={currentOffice?.id ?? ''}
+            value={currentOffice?.id ?? ''}
             onChange={(e) => setCurrentOffice(e.target.value)}
             className="w-full rounded-lg border border-gray border-gray-light px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
           >
-            <option value="">Escolho o escritorio</option>
+            {currentOffice ? null : (
+              <option value="">Escolho o escritorio</option>
+            )}
             {offices.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.nome_fantasia || o.id}
