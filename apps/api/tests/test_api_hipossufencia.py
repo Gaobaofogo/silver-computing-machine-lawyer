@@ -107,7 +107,7 @@ def test_hipossufencia_declaration_valid_client(client):
     assert response.status_code == 200, f"esperado 200, obteve {response.status_code}: {response.text}"
     assert response.headers["Content-Type"] == "application/pdf"
     assert response.headers["Content-Disposition"].startswith(
-        f"attachment; filename=declaracao_hipossuficencia_{cliente_id}.pdf"
+        f"attachment; filename=declaracao_hipossufencia_{cliente_id}.pdf"
     )
     assert len(response.content) > 0
 

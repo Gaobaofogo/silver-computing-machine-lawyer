@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 import os
 import secrets
+import urllib.parse
 from uuid import UUID
 from fastapi import FastAPI, HTTPException, Depends, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -701,7 +702,7 @@ def relatorio_hipossufencia(
 
     # Usa apenas filename= (sem filename=*) para compatibilidade com o test client;
     # o filename*= pode ser adicionado futuramente quando o client for corrigido.
-    filename = f"declaracao_hipossuficencia_{id_cliente}.pdf"
+    filename = f"declaracao_hipossufencia_{id_cliente}.pdf"
     headers = {
         "Content-Disposition": f"attachment; filename={filename}"
     }
