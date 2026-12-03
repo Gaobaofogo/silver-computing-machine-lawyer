@@ -665,6 +665,47 @@ def generate_process_report(
         headers={"Content-Disposition": "attachment; filename=relatorio_processos.pdf"}
     )
 
+@app.get("/api/reports/hipossufencia/{id_cliente}", dependencies=[Depends(require_vinculo())])
+def relatorio_hipossufencia(
+    id_cliente: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera Declaração de Hipossuficiência em PDF para um cliente específico.
+
+    Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
+    """
+    from apps.api.src.services.report import ReportService
+
+    # Valida formato do UUID do cliente
+    try:
+        cliente_uuid = UUID(id_cliente)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
+
+    # Busca cliente com isolamento de tenant
+    row = get_cliente(db, str(id_cliente))
+    if row is None:
+        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+
+    # Isolamento cross-tenant: 404 se registro pertencer a outro escritório
+    if not _tenant_matches(row.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+
+    # Gera PDF da declaração de hipossuficiência (existe método que já contém o cabeçalho da firma)
+    service = ReportService()
+    pdf_bytes = service.generate_hipossuficia_Declaration(row)
+
+    if not pdf_bytes:
+        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+
+    filename = f"declaração_hipossufencia_{id_cliente}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(db: Session = Depends(get_db)):
     """LogsAcesso — somente Administrador (ADR-0007)."""
