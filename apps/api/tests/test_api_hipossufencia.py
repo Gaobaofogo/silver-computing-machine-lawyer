@@ -101,7 +101,7 @@ def test_hipossufencia_declaration_valid_client(client):
     """Ticket 01: cliente válido do mesmo escritório gera PDF com cabeçalho e identificação"""
     test_client, cliente_id = client
     response = test_client.get(
-        f"/api/reports/hipossufencia/{cliente_id}",
+        f"/reports/hipossufencia/{cliente_id}",
     )
 
     assert response.status_code == 200, f"esperado 200, obteve {response.status_code}: {response.text}"
@@ -116,7 +116,7 @@ def test_hipossufencia_declaration_invalid_client_id(client):
     """Ticket 01: ID de cliente inválido retorna 422"""
     test_client, _ = client
     response = test_client.get(
-        "/api/reports/hipossufencia/uuid-invalido",
+        "/reports/hipossufencia/uuid-invalido",
     )
 
     assert response.status_code == 422
@@ -128,7 +128,7 @@ def test_hipossufencia_declaration_client_not_found(client):
     test_client, _ = client
     cliente_id = str(UUID("00000000-0000-0000-0000-000000000099"))
     response = test_client.get(
-        f"/api/reports/hipossufencia/{cliente_id}",
+        f"/reports/hipossufencia/{cliente_id}",
     )
 
     assert response.status_code == 404
@@ -195,7 +195,7 @@ def test_hipossufencia_declaration_different_escritorio():
     try:
         test_client = TestClient(app)
         response = test_client.get(
-            f"/api/reports/hipossufencia/{UUID('00000000-0000-0000-0000-000000000077')}",
+            f"/reports/hipossufencia/{UUID('00000000-0000-0000-0000-000000000077')}",
         )
         assert response.status_code == 404
         assert "pertence ao seu escritório" in response.json().get("detail", "")

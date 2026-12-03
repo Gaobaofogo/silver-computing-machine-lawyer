@@ -65,7 +65,7 @@ export const ClienteList: React.FC = () => {
     setDownloadError(null);
     setDownloadingId(clienteId);
     try {
-      const response = await fetch(`/api/reports/hipossufencia/${clienteId}`, {
+      const response = await fetch(`/reports/hipossufencia/${clienteId}`, {
         credentials: 'include',
       });
       if (!response.ok) {

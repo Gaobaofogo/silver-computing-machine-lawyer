@@ -666,7 +666,7 @@ def generate_process_report(
         headers={"Content-Disposition": "attachment; filename=relatorio_processos.pdf"}
     )
 
-@app.get("/api/reports/hipossufencia/{id_cliente}", dependencies=[Depends(require_vinculo())])
+@app.get("/reports/hipossufencia/{id_cliente}", dependencies=[Depends(require_vinculo())])
 def relatorio_hipossufencia(
     id_cliente: str,
     user=Depends(current_user),
