@@ -1,13 +1,9 @@
 // PROTOTYPE - codigo descartavel para avaliar layouts da barra lateral esquerda.
-// Nenhuma dessas versoes deve ir direto pra main. Variantes trocadas via ?variant=
-// na URL e barra flutuante inferior.
-import React from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useCurrentOffice } from '../../contexts/OfficeContext';
-import { PrototypeSwitcher } from './PrototypeSwitcher';
+// Nenhuma dessas versoes deve ir direto pra main. Apenas a variante A está presente.
 
-const VARIANTS = ['A', 'B', 'C'] as const;
-type Variant = (typeof VARIANTS)[number];
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { useCurrentOffice } from '../../contexts/OfficeContext';
 
 const NAV_LINKS = [
   { path: '/processos', label: 'Processos' },
@@ -18,12 +14,10 @@ const NAV_LINKS = [
   { path: '/admin/vinculos', label: 'Vinculos', admin: true },
 ] as const;
 
-// ---------------- Variantes ----------------
-
 interface VariantProps {
-  offices: import('../contexts/OfficeContext').Office[];
-  currentOffice: import('../contexts/OfficeContext').Office | null;
-  currentVinculo: import('../contexts/OfficeContext').Vinculo | null;
+  offices: import('../../contexts/OfficeContext').Office[];
+  currentOffice: import('../../contexts/OfficeContext').Office | null;
+  currentVinculo: import('../../contexts/OfficeContext').Vinculo | null;
   setCurrentOffice: (id: string) => Promise<void>;
 }
 
@@ -32,9 +26,9 @@ function OfficeDropdown({ offices, currentOffice, setCurrentOffice }: VariantPro
     <select
       defaultValue={currentOffice?.id ?? ''}
       onChange={(e) => setCurrentOffice(e.target.value)}
-      className="w-full rounded border border-border px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+      className="w-full rounded-lg border border-gray border-gray-light px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
     >
-      <option value="">Escolha o escritorio</option>
+      <option value="">Escolho o escritorio</option>
       {offices.map((o) => (
         <option key={o.id} value={o.id}>
           {o.nome_fantasia || o.id}
@@ -53,10 +47,10 @@ function RoleBadge({ currentVinculo }: VariantProps) {
   );
 }
 
-// VARIANTE A: barra lateral fixa e larga, dropdown do escritorio no topo,
-// area dedicada ao role abaixo. Navegacao empilhada verticalmente.
-// Estilo Apple HIG (glass effect, rounded corners, inset-grouped list, shadow-sm)
-function VariantA(props: VariantProps) {
+function SidebarVariantA(props: VariantProps) {
+  const { offices, currentOffice, currentVinculo, setCurrentOffice } = props;
+  const role = currentVinculo?.role ?? 'sem vinculo';
+
   return (
     <div className="flex h-screen overflow-hidden">
       <aside className="w-64 flex flex-col bg-white/80 backdrop-blur-sm border-r border-gray shadow-sm p-4">
@@ -68,30 +62,34 @@ function VariantA(props: VariantProps) {
           <div className="text-xs font-semibold text-uppercase tracking-wider text-muted mb-2">
             Escritorio
           </div>
-          <OfficeDropdown {...props} />
+          <OfficeDropdown
+            offices={offices}
+            currentOffice={currentOffice}
+            setCurrentOffice={setCurrentOffice}
+          />
         </div>
 
         <div className="mb-6">
           <div className="text-xs font-semibold text-uppercase text-muted mb-2">
             Role no escritorio
           </div>
-          <RoleBadge {...props} />
+          <div className="bg-primary/10 border border-primary/20 px-2 py-1 rounded text-primary text-xs text-center">
+            Role: {role}
+          </div>
         </div>
 
         <nav className="space-y-2">
-          {NAV_LINKS.map((link) => {
-            return (
-              <Link
-                key={link.path}
-                to={link.path}
-                className={`block px-3 py-2 rounded-lg hover:bg-primary/5 hover:text-primary transition-colors ${
-                  link.admin ? 'text-muted' : 'text-primary font-medium'
-                }`}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
+          {NAV_LINKS.map((link) => (
+            <Link
+              key={link.path}
+              to={link.path}
+              className={`block px-3 py-2 rounded-lg hover:bg-primary/5 hover:text-primary transition-colors ${
+                link.admin ? 'text-muted' : 'text-primary font-medium'
+              }`}
+            >
+              {link.label}
+            </Link>
+          ))}
         </nav>
       </aside>
 
@@ -103,88 +101,8 @@ function VariantA(props: VariantProps) {
   );
 }
 
-// VARIANTE B: rail estreita de icones so (sem texto ate passar o mouse),
-// dropdown de escritorio como botao compacto dentro do proprio rail,
-// role como pequena badge fixa na base.
-function VariantB(props: VariantProps) {
-  return (
-    <div className="flex h-screen overflow-hidden">
-      <aside className="w-16 flex flex-col bg-card border-r border-border p-2 relative">
-        <div className="flex flex-col items-center gap-4 py-2 mb-auto">
-          <span className="text-lg">J</span>
-          {NAV_LINKS.map((link) => (
-            <button
-              key={link.path}
-              className="w-8 h-8 rounded flex items-center justify-center hover:bg-primary/5"
-            >
-              {link.label.charAt(0)}
-            </button>
-          ))}
-        </div>
-
-        <div className="absolute bottom-0 left-0 right-0 p-2 bg-card border-t border-border">
-          <OfficeDropdown {...props} />
-          <div className="mt-2">
-            <RoleBadge {...props} />
-          </div>
-        </div>
-      </aside>
-
-      <main className="flex-1 overflow-y-auto bg-background p-6">
-        <h1 className="text-2xl font-bold text-primary mb-4">Conteudo principal</h1>
-        <p className="text-muted">
-          Variante B: rail estreita de icones, controles no canto inferior da aba, navegacao na lateral.
-        </p>
-      </main>
-    </div>
-  );
-}
-
-// VARIANTE C: sem aba lateral. Navegacao como barra inferior (bottom nav),
-// dropdown de escritorio no canto superior direito, role como pill ao lado.
-function VariantC(props: VariantProps) {
-  return (
-    <div className="flex flex-col h-screen overflow-hidden">
-      <header className="h-16 border-b border-border bg-background flex items-center justify-between px-6 z-10">
-        <span className="text-xl font-bold text-primary">Judis</span>
-        <div className="flex items-center gap-4">
-          <OfficeDropdown {...props} />
-          <div className="text-sm font-medium text-muted">Role: {props.currentVinculo?.role ?? '-'}</div>
-        </div>
-      </header>
-
-      <main className="flex-1 overflow-y-auto bg-background p-6">
-        <h1 className="text-2xl font-bold text-primary mb-4">Conteudo principal</h1>
-        <p className="text-muted">
-          Variante C: nenhuma aba lateral. Navegacao inferior, escritorio e role no topo direito.
-        </p>
-      </main>
-
-      <nav className="h-14 border-t border-border bg-card flex items-center justify-center gap-8 p-2 z-10">
-        {NAV_LINKS.map((link) => (
-          <button
-            key={link.path}
-            className="flex flex-col items-center gap-1 px-2 py-1 text-xs text-muted hover:text-primary"
-          >
-            <span className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center border border-primary/20">
-              {link.label.charAt(0)}
-            </span>
-            {link.label.charAt(0)}
-          </button>
-        ))}
-      </nav>
-    </div>
-  );
-}
-
 export const PrototypeSidebar: React.FC = () => {
-  const [searchParams] = useSearchParams();
-  const variant = (searchParams.get('variant') as Variant | null) ?? 'A';
-  const navigate = useNavigate();
-
   const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } = useCurrentOffice();
-
-  const setVariant = (next: Variant) => navigate(`/prototype/sidebar?variant=${next}`);
 
   if (officeLoading) {
     return <div className="min-h-screen p-6 text-muted text-center">Carregando escritorios...</div>;
@@ -200,14 +118,10 @@ export const PrototypeSidebar: React.FC = () => {
   return (
     <div className="relative">
       <div className="absolute top-4 left-4 z-50 px-3 py-1 rounded bg-background border border-border shadow-sm">
-        <span className="text-sm text-muted">Prototipo - barra lateral esquerda</span>
+        <span className="text-sm text-muted">Prototipo - barra lateral esquerda (Variante A)</span>
       </div>
 
-      {variant === 'A' && <VariantA {...props} />}
-      {variant === 'B' && <VariantB {...props} />}
-      {variant === 'C' && <VariantC {...props} />}
-
-      <PrototypeSwitcher variants={VARIANTS} current={variant} onChange={setVariant} />
+      <SidebarVariantA {...props} />
     </div>
   );
 };
