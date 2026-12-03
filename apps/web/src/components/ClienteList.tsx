@@ -52,9 +52,46 @@ export const ClienteList: React.FC = () => {
     retry: false,
   });
 
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFiltros(form);
+  };
+
+  const handleHipossuficiencia = async (e: React.MouseEvent, clienteId: string) => {
+    e.stopPropagation();
+    setDownloadError(null);
+    setDownloadingId(clienteId);
+    try {
+      const response = await fetch(`/api/reports/hipossufencia/${clienteId}`, {
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        let detail = 'Erro ao gerar declaração de hipossuficiência';
+        try {
+          const body = await response.json();
+          if (body?.detail) detail = body.detail;
+        } catch {
+          // corpo não-JSON — mantém mensagem padrão
+        }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `declaração_hipossuficiencia_${clienteId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Erro ao gerar declaração de hipossuficiência');
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const clientes = data?.clientes ?? [];
@@ -117,6 +154,7 @@ export const ClienteList: React.FC = () => {
         <ExportButtons entityType="clientes" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
       </div>
 
+      {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
       {apiError && <p className="text-error text-sm">Erro: {apiError.status ? `HTTP ${apiError.status}` : 'Erro ao carregar clientes'}</p>}
 
       {isLoading ? (
@@ -152,6 +190,9 @@ export const ClienteList: React.FC = () => {
                   <td className="py-2 px-3">
                     <button onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.id}`); }}
                             className="text-primary hover:text-primary/80 transition-colors">Ver</button>
+                    <button onClick={(e) => handleHipossuficiencia(e, c.id)} disabled={downloadingId !== null}>
+                          {downloadingId === c.id ? 'Gerando...' : 'Declaração de Hipossuficiência'}
+                        </button>
                   </td>
                 </tr>
               ))}
