@@ -1,51 +1,89 @@
+// Sidebar — layout lateral fixo com estilo Apple HIG (glass effect, rounded corners, shadow).
+// Substitui o antigo Sidebar e o NavBar (desktop + mobile sidebar unificado).
+// Recebe children (conteúdo das rotas) e os renderiza dentro da área principal.
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useCurrentOffice } from '../contexts/OfficeContext';
 
-export const Sidebar: React.FC = () => {
-  const { user, logout } = useAuth();
-  if (!user) return null;
-  const { currentOffice, currentVinculo, offices, loading: officeLoading } = useCurrentOffice();
-  const isAdmin = user.role === 'admin';
-  const linkClass = 'hover:underline underline-offset-2';
+interface SidebarProps {
+  children: React.ReactNode;
+}
 
-  // Use office from context; fallback to user.escritorio from /me
-  const officeName = currentOffice?.nome_fantasia ?? user.escritorio ?? '-';
-  const officeRole = currentVinculo?.role ?? user.role;
+const NAV_LINKS = [
+  { path: '/processos', label: 'Processos' },
+  { path: '/clientes', label: 'Clientes' },
+  { path: '/reclamados', label: 'Reclamados' },
+  { path: '/admin/auditoria', label: 'Auditoria', admin: true },
+  { path: '/admin/usuarios', label: 'Usuarios', admin: true },
+  { path: '/admin/vinculos', label: 'Vinculos', admin: true },
+] as const;
+
+export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
+  const { user } = useAuth();
+  if (!user) return <>{children}</>;
+
+  const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } =
+    useCurrentOffice();
+  const role = currentVinculo?.role ?? 'sem vinculo';
+  const isAdmin = user.role === 'admin';
+
+  if (officeLoading) {
+    return (
+      <div className="min-h-screen p-6 text-muted text-center">Carregando escritorios...</div>
+    );
+  }
 
   return (
-    <aside className="w-64 flex flex-col bg-card border border-border p-4">
-      <nav className="flex items-center gap-3 text-sm font-medium">
-        <span>Judis</span>
-        <div className="flex items-center gap-3">
-          <Link to="/processos" className={linkClass}>Processos</Link>
-          <Link to="/clientes" className={linkClass}>Clientes</Link>
-          <Link to="/reclamados" className={linkClass}>Reclamados</Link>
-          {isAdmin && <Link to="/admin/auditoria" className={linkClass}>Auditoria</Link>}
-          {isAdmin && <Link to="/admin/usuarios" className={linkClass}>Usuarios</Link>}
-          {isAdmin && <Link to="/admin/vinculos" className={linkClass}>Vinculos</Link>}
+    <div className="flex h-screen overflow-hidden">
+      <aside className="w-64 flex flex-col bg-white/80 backdrop-blur-sm border-r border-gray shadow-sm p-4">
+        <div className="flex items-center gap-2 mb-6">
+          <span className="text-xl font-bold text-primary">Judis</span>
         </div>
-      </nav>
 
-      <main className="flex-1 overflow-y-auto space-y-4 pt-6">
-        {officeLoading ? (
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-muted uppercase tracking-wider">Carregando...</p>
+        <div className="mb-6 space-y-3">
+          <div className="text-xs font-semibold text-uppercase tracking-wider text-muted mb-2">
+            Escritorio
           </div>
-        ) : (
-          <div>
-            <h3 className="font-semibold">{officeName} - {officeRole}</h3>
-            {offices.length > 0 && (
-              <ul className="list-disc pl-5 space-y-1">
-                {offices.map((o) => (
-                  <li key={o.id}>{o.nome_fantasia || o.id}</li>
-                ))}
-              </ul>
-            )}
+          <select
+            defaultValue={currentOffice?.id ?? ''}
+            onChange={(e) => setCurrentOffice(e.target.value)}
+            className="w-full rounded-lg border border-gray border-gray-light px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            <option value="">Escolho o escritorio</option>
+            {offices.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.nome_fantasia || o.id}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="mb-6">
+          <div className="text-xs font-semibold text-uppercase text-muted mb-2">
+            Role no escritorio
           </div>
-        )}
+          <div className="bg-primary/10 border border-primary/20 px-2 py-1 rounded text-primary text-xs text-center">
+            Role: {role}
+          </div>
+        </div>
+
+        <nav className="space-y-2">
+          {NAV_LINKS.filter((l) => !l.admin || isAdmin).map((link) => (
+            <Link
+              key={link.path}
+              to={link.path}
+              className="block px-3 py-2 rounded-lg hover:bg-primary/5 hover:text-primary transition-colors text-primary font-medium"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
+      </aside>
+
+      <main className="flex-1 overflow-y-auto bg-background p-6">
+        {children}
       </main>
-    </aside>
+    </div>
   );
 };

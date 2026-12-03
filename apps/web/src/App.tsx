@@ -3,9 +3,7 @@ import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-do
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './components/RequireRole';
-import { NavBar } from './components/NavBar';
 import { Sidebar } from './components/Sidebar';
-import { PrototypeSidebar } from './components/prototype/PrototypeSidebar';
 import { LoginForm } from './components/LoginForm';
 import { ProcessoDetalhe, AreaProcesso, RitoProcesso, StatusProcesso } from './components/ProcessoDetalhe';
 import { CadastroCliente } from './components/CadastroCliente';
@@ -97,14 +95,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (!user) return <>{children}</>;
   return (
-    <div className="min-h-screen flex bg-background">
-      <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0 lg:ml-0">
-        <main className="flex-1 p-4 md:p-6 lg:p-8 pt-20 lg:pt-8">
-          {children}
-        </main>
-      </div>
-    </div>
+    <Sidebar>{children}</Sidebar>
   );
 }
 
@@ -113,7 +104,6 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <OfficeProvider>
-          <NavBar />
           <AppLayout>
             <NoVinculoRedirect>
               <Routes>
@@ -135,7 +125,6 @@ function App() {
                 <Route path="/admin/escritorios/:id/edit" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/vinculos" element={<RequireRole roles={['admin']}><AdminVinculos /></RequireRole>} />
                 <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/prototype/sidebar" element={<PrototypeSidebar />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
