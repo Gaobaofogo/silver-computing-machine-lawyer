@@ -55,23 +55,24 @@ function RoleBadge({ currentVinculo }: VariantProps) {
 
 // VARIANTE A: barra lateral fixa e larga, dropdown do escritorio no topo,
 // area dedicada ao role abaixo. Navegacao empilhada verticalmente.
+// Estilo Apple HIG (glass effect, rounded corners, inset-grouped list, shadow-sm)
 function VariantA(props: VariantProps) {
   return (
     <div className="flex h-screen overflow-hidden">
-      <aside className="w-64 flex flex-col bg-card border-r border-border p-4">
+      <aside className="w-64 flex flex-col bg-white/80 backdrop-blur-sm border-r border-gray shadow-sm p-4">
         <div className="flex items-center gap-2 mb-6">
           <span className="text-xl font-bold text-primary">Judis</span>
         </div>
 
         <div className="mb-6 space-y-3">
-          <div className="text-xs font-semibold text-muted uppercase tracking-wider">
+          <div className="text-xs font-semibold text-uppercase tracking-wider text-muted mb-2">
             Escritorio
           </div>
           <OfficeDropdown {...props} />
         </div>
 
         <div className="mb-6">
-          <div className="text-xs font-semibold text-muted uppercase tracking-wider mb-2">
+          <div className="text-xs font-semibold text-uppercase text-muted mb-2">
             Role no escritorio
           </div>
           <RoleBadge {...props} />
@@ -79,15 +80,12 @@ function VariantA(props: VariantProps) {
 
         <nav className="space-y-2">
           {NAV_LINKS.map((link) => {
-            if (link.admin && !(typeof window !== 'undefined' && false)) {
-              // admin links render in all variants for layout purposes
-            }
             return (
               <Link
                 key={link.path}
                 to={link.path}
-                className={`block px-3 py-2 rounded ${
-                  link.admin ? 'text-muted' : 'text-primary font-medium hover:bg-primary/5 hover:text-primary'
+                className={`block px-3 py-2 rounded-lg hover:bg-primary/5 hover:text-primary transition-colors ${
+                  link.admin ? 'text-muted' : 'text-primary font-medium'
                 }`}
               >
                 {link.label}
@@ -99,7 +97,7 @@ function VariantA(props: VariantProps) {
 
       <main className="flex-1 overflow-y-auto bg-background p-6">
         <h1 className="text-2xl font-bold text-primary mb-4">Conteudo principal</h1>
-        <p className="text-muted">Variante A: sidebar larga fixa, escritorio em dropdown, role dedicado.</p>
+        <p className="text-muted">Variante A: sidebar larga fixa, escritorio em dropdown, role dedicado, estilo Apple HIG.</p>
       </main>
     </div>
   );

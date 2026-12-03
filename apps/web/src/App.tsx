@@ -135,13 +135,11 @@ function App() {
                 <Route path="/admin/escritorios/:id/edit" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/vinculos" element={<RequireRole roles={['admin']}><AdminVinculos /></RequireRole>} />
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/prototype/sidebar" element={<PrototypeSidebar />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
             </NoVinculoRedirect>
-            <Routes>
-              <Route path="/prototype/sidebar" element={<PrototypeSidebar />} />
-            </Routes>
           </AppLayout>
         </OfficeProvider>
       </AuthProvider>
