@@ -172,6 +172,7 @@ backups/
 *.accdr
 *.accde
 *.mdbx
+postgres_data/
 
 # SQLite (used in tests / local dev)
 *.db
@@ -253,6 +254,8 @@ rascunho/
 # General
 # -----------------------------------------------------------------------------
 
+.scratch/*
+
 # Backup
 *.bak
 *.backup
@@ -278,3 +281,5 @@ temp/
 *.tar.gz
 *.tar.bz2
 *.tar.xz
+.vendor/
+.npm-cache/

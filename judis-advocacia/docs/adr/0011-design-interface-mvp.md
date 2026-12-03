@@ -1,0 +1,80 @@
+# ADR-0011: Design de Interface — Dashboard Jurídico (MVP)
+
+## Status
+Accepted
+
+## Context
+
+- O frontend (React 18/19 + TypeScript) do JudisAdvocacia precisa de uma interface **profissional, moderna, funcional e mobile-first** que sirva desktop e celular.
+- Até então não havia decisão formal sobre identidade visual, padrão de telas, navegação, formulários, estados de UI e acessibilidade.
+- O domínio impõe restrições relevantes: dados sensíveis (LGPD), controle de acesso por papel (Admin / Advogado / Assistente) e **isolamento por Escritório (tenant)** — ver ADR-0007 e ADR-0008.
+- Uma rodada de *grilling* (entrevista por design tree, skill `grilling`) consolidou 20 decisões em 5 rodadas. Este ADR registra o resultado.
+
+## Decision
+
+### 1. Identidade visual e tokens
+- **Paleta**: azul marinho (`#1e3a5f`) como primária, cinza neutro e branco de fundo; verde = sucesso, vermelho = erro, âmbar = atenção. Transmite confiança e profissionalismo (domínio jurídico).
+- **Tipografia**: fonte **Inter** com escala modular (`12 / 14 / 16 / 20 / 24 / 32 / 48`).
+- **Dark mode**: **fora da v1**; design tokens preparados (CSS variables) para permitir ativação futura.
+
+### 2. Stack de UI
+- **Radix UI** (primitivas acessíveis) + **Tailwind CSS** + tokens próprios — sem bibliotecas opinativas (MUI/AntD).
+- **Recharts** para os gráficos/indicadores do Dashboard.
+- **React Router framework mode**: `loaders` para leitura, `actions` para criação/edição (sem client-side fetch concorrente).
+
+### 3. Arquitetura de telas
+- **Navegação**: sidebar fixa no desktop; **bottom nav** no mobile.
+- **Telas**: Login, Dashboard, Processos, Clientes, Reclamados, Movimentações, Escritórios, Admin.
+- **Padrão de telas por entidade**: lista por entidade + **modal/bottom-sheet** para criar/editar; **Processo** ganha **página de detalhe dedicada com abas** (Dados gerais, Partes, Movimentações, Histórico).
+- **Formulários**: **wizard multi-etapas** para Processo (dados básicos → partes → movimentações); modal simples para as demais entidades.
+
+### 4. Dashboard
+- Cards de resumo (totais de processos, clientes, reclamados, movimentações).
+- Lista de processos recentes/atualizados.
+- Gráficos/indicadores (Recharts).
+- **Fora**: atalhos de cadastro rápido.
+
+### 5. Busca, filtros e relatórios
+- Busca textual + **filtros com chips** (área, rito, status, período).
+- Relatórios: exportação **PDF + CSV** (listas e detalhe do processo; movimentações em CSV).
+
+### 6. Estados e acessibilidade
+- **Skeletons** de carregamento, **empty states** ilustrados com CTA, **erros inline** nos campos + toast.
+- **WCAG 2.2 AA**: contraste, navegação por teclado, foco visível, rótulos ARIA, leitores de tela.
+
+## Consequences
+
+### Positive
+- Interface consistente e moderna, com linguagem visual coerente em desktop e mobile (mobile-first).
+- Acessibilidade desde o início (componentes Radix + meta WCAG 2.2 AA).
+- Base escalável: tokens + componentes reutilizáveis (DRY) e alinhamento com skills do repo (`baseline-ui`, `react-patterns`, `react-router-framework-mode`).
+- Padrão previsível de tela por entidade, reduzindo decisões repetidas nos tickets.
+
+### Negative
+- Custo inicial de setup de tokens e componentes base.
+- Curva de aprendizado para Radix/Tailwind na equipe.
+- O wizard de Processo adiciona complexidade em relação a um formulário único.
+- Ausência de dark mode na v1 pode frustrar expectativa de usuários.
+
+## Implementation Plan
+
+Tickets verticais (ordem sugerida, com blockers):
+
+1. Definir design tokens (CSS vars + `tailwind.config`) e tipografia Inter.
+2. Shell de navegação responsivo: sidebar desktop + bottom nav mobile.
+3. Componentes base: `Button`, `Input`, `Card`, `Modal`/`BottomSheet`, `Tabs`, `Chip`, `Toast`, `Skeleton`, `EmptyState`.
+4. Páginas de lista + busca/filtros (Processos, Clientes, Reclamados, Movimentações, Escritórios).
+5. Página de detalhe do Processo com abas.
+6. Wizard de Processo + formulários modais das demais entidades.
+7. Dashboard (cards, lista recente, gráficos Recharts).
+8. Relatórios PDF/CSV.
+9. Acessibilidade (WCAG 2.2 AA) + testes RTL.
+10. Migrar as telas e componentes existentes (`apps/web/src/components/*`) para o novo design system, sem perda de funcionalidade.
+
+## Related
+- ADR-0007: Matriz RBAC MVP
+- ADR-0008: Escritório como fronteira de tenant
+- ADR-0010: Componentes de campo com máscara
+- `AGENTS.md` — stack, gitflow, skills e convenções
+- Skills: `baseline-ui`, `react-patterns`, `react-router-framework-mode`, `grilling`
+- Spec: `docs/specs/ui-design.md`

@@ -24,12 +24,15 @@
 
 O domínio do projeto segue o vocabulário definido em `judis-advocacia/GLOSSARY.md`:
 
-- **Cliente**: parte autora do processo (pessoa física ou jurídica).
+- **Cliente**: parte autora do processo. Per ADR-0001: **sempre pessoa física** (`Cpf` obrigatório, `EstadoCivil` obrigatório, `CNPJ` removido do cadastro). `Reclamado` pode ser pessoa física (`Cpf`) ou pessoa jurídica (`CNPJ`).
 - **Reclamado**: parte ré do processo (pessoa física ou jurídica).
 - **Processo**: registro judicial com número, data de autuação, valor da causa, área, rito.
 - **Área**: especialidade do direito do processo (ex.: Trabalhista, Cível, Previdenciário).
 - **Rito**: procedimento processual aplicável (ex.: Ordinário, Sumário, Especial).
 - **EstadoCivil**: estado civil do cliente (ex.: Solteiro, Casado, Divorciado).
+- **Escritório**: entidade raiz do agrupamento de domínio; **fronteira de isolamento (tenant)** para processos, clientes, reclamados e movimentações. Cada Escritório pertence a exatamente um Admin criador; somente o Admin que o criou administra e enxerga seus dados. Contém as "informações da empresa" (razão social, nome fantasia, CNPJ, endereço, telefone, e-mail e responsável). Catálogos de apoio (`Área`, `Rito`, `EstadoCivil`, `UF`) são globais e compartilhados entre escritórios. Ver ADR-0008.
+- **Vínculo** (`VinculoEscritorio`): associação N:N entre `User` e `Escritório` que carrega o papel do usuário naquele escritório (`advogado` ou `assistente`). A unicidade é `userId + escritorioId`. O papel `admin` é permissão **global** e não aparece no Vínculo. Um mesmo usuário pode ter vínculos em vários escritórios; sem vínculo, o usuário não vê nenhum dado de escritório algum. A atuação como `advogado` exige `Oab` no `User`, verificada no momento da criação do vínculo.
+- **Oab**: inscrição profissional de advogado na Ordem dos Advogados do Brasil (`numero` + `ufSeccional`). Dado pessoal do `User`, exigido para atuação como `advogado` (criação de vínculo `advogado` com qualquer Escritório, incluindo o Admin quando assume esse papel).
 - **Dados Sensíveis**: informações protegidas pela LGPD (CPF, RG, CTPS, PIS/PASEP).
 - **LGPD**: Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
 
@@ -80,6 +83,22 @@ Essas são as skills base, extraídas do repositório `mattpocock/skills`. Elas 
 - `python-testing-patterns` — testes com pytest (AAA, fixtures, mocking, TDD, propriedade, CI/CD).
 - `docker-project-foundations` — Dockerização de projeto (Dockerfile, compose.yaml, .dockerignore).
 - `docker-best-practices` — boas práticas de Docker.
+
+### Issue tracker
+
+GitHub Issues no repositório `Gaobaofogo/silver-computing-machine-lawyer`. Veja `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Cinco rótulos canônicos (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). Veja `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (um `GLOSSARY.md` + `docs/adr/` na raiz). Veja `docs/agents/domain.md`.
+
+### Specs & Tickets
+
+Para o padrão de criação de specs e tickets via skills `to-spec` e `to-tickets`, veja **`docs/agents/specs-and-tickets.md`**. Specs ficam em `docs/specs/<slug>.md` e tickets locais em `.scratch/<feature-slug>/issues/<NN>-<slug>.md`.
 
 ---
 
@@ -140,6 +159,64 @@ Fluxo típico:
 
 Não existe `GLOSSARY-MAP.md`; este é um repositório **single-context**. Se futuramente o projeto crescer para múltiplos contextos (ex.: contexto jurídico, contexto administrativo), crie `GLOSSARY-MAP.md` apontando para cada `GLOSSARY.md` específico.
 
+## Subagentes
+
+Subagentes são definidos em `.dsh/agents/` (YAML + `prompts/*.md`), versionados com o repo. Veja `docs/agents/subagents.md` para o contrato completo, gatilhos de uso e o procedimento de recriação a cada sessão (DSH 0.2.1-rc.5 não auto-carrega esses YAMLs; instâncias vivas são efêmeras).
+
+- **Usar** `test-runner` para executar testes/lint/build e devolver diagnóstico conciso; `repo-explorer` para mapear rotas/models/schemas/dependências.
+- **Nunca executar tarefas via subagente sem instrução explícita do usuário** — criar os agentes é diferente de atribuir tarefas.
+- Ao delegar, o agente principal embute o conteúdo de `prompts/<nome>.md` no prompt da chamada e aplica os limites do YAML (`max_turns`, `tools`, formato de saída).
+
+---
+
+## Modelagem e Documentação
+
+Este repositório utiliza **templates de modelagem** para produzir definições de negócio consistentes e reutilizáveis. O principal template é o **UML Template** em `templates/uml-template.md`.
+
+### Uso do UML Template
+
+1. **Copiar**: `cp templates/uml-template.md modelos/<sistema>-uml.md`
+2. **Personalizar**: substituir marcadores (`{Sistema}`, `{sistemaCore}`) e nomes de classes (`{RaizA}`, `{EntidadeA1}`) pelos nomes reais do domínio jurídico.
+3. **Preencher**: substituir cada bloco `[...]` pelo conteúdo real e apagar a orientação.
+4. **Seções opcionais**: as marcadas como (opcional) podem ser removidas; renumerar seções subsequentes e referências cruzadas.
+5. **Checklist**: antes de publicar, percorrer o checklist no final do arquivo e apagar.
+
+O modelo produz **definições UML completas** para cada sistema jurídico:
+
+- **Conceitos de domínio**: Entidades (`Cliente`, `Processo`, `Reclamado`, etc.) e Agregados (`CadastroProcesso`, `MovimentoProcessual`)
+- **Value Objects**: como `NumeroProcesso`, `Cpf`, `Cnpj` e outros tipos de dados jurídicos
+- **Associações**: com multiplicidades (`1` → `0..*`, `0..*` → `1`) e regras de cardinalidade
+- **MÁquinas de estado**: para fluxos de processo como `EstadoProcesso`, `StatusAndamento`
+- **Regras de negócio**: invariantes e condições obrigatórias condicionais
+
+#### Fluxo de trabalho com o template
+
+Use estas skills para construir sistemas a partir do template:
+
+- **`grill-with-docs`**: entrevista para acostar o template no contexto jurídico
+- **`domain-modeling`**: construir o modelo de domínio (glossário + ADRs) usando o template como base
+- **`to-spec`**: sintetizar a entrevista em um spec que referencia o `modelo/<sistema>-uml.md`
+- **`to-tickets`**: dividir o spec em tickets verticais; cada ticket declara suas bordas (ex.: "Definir atributo `cpf` de Cliente")
+- **`implement`**/**`implement-spec`**: preencher o template com testes e código (usando `tdd` nos seams)
+
+#### Como usar a pasta `modelos/`
+
+- `modelos/` contém **templates de documentos de negócio** que descrevem o modelo de domínio
+- `direito-projeto/` contém **artefatos de implementação** (código, testes)
+- `judis-advocacia/` contém **material de referência** (GLOSSARY.md, ADRs)
+
+#### Contexto de negócio ↔ UML
+
+Cada arquivo UML gerado se torna um **contexto de negócio** em execução:
+
+1. **Raiz de agregado** → entidade `Customer` / `Processo`
+2. **Entidades** → tabelas `processo`, `cliente`, `reclamado`
+3. **Value Objects** → campos complexos (ex.: `cpf`, `endereco`, `movimentos`)
+4. **Associações** → relações `Foreign Key` / relacionamentos `One-to-Many`
+5. **MÁquinas de estado** → colunas `status` com restrições `CHECK`
+
+Todos os atributos modelados no UML viram **colunas na tabela** (UUID, String, Integer, Currency, Date, DateTime) com as mesmas obrigatórias (`1`) e opcionais (`[0..1]`) que o template define.
+
 ---
 
 ## Testes
@@ -160,6 +237,7 @@ Cobertura mínima esperada: 80% nos módulos de domínio backend.
 **Todas as features devem ser validadas por testes antes do código ser aceito.**
 
 - **Antes de implementar**: a feature deve ter testes criados que definam o comportamento esperado (red-green-refactor).
+- **Proibido `assert True` vazio**: testes devem validar comportamento real (status_code, json, valor, erro esperado); `assert True` sem verificação é considerado falha.
 - **O código gerado só é considerado completo** quando os testes passam e validam o requisito.
 - **Se o código for refatorado** (refatoração de estrutura, otimização, limpeza de código): os testes devem ser atualizados imediatamente para garantir que continuam refletindo o pleno funcionamento do sistema. Nenhuma refatoração pode ser considerada concluída sem a verificação dos testes correspondentes.
 - **Em caso de falha de testes após refatoração**: reverta a alteração até que os testes estejam alinhados e passando novamente.
