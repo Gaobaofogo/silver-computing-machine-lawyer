@@ -686,11 +686,11 @@ def relatorio_hipossufencia(
     # Busca cliente com isolamento de tenant
     row = get_cliente(db, str(id_cliente))
     if row is None:
-        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
 
     # Isolamento cross-tenant: 404 se registro pertencer a outro escritório
     if not _tenant_matches(row.escritorio_id, user):
-        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
 
     # Gera PDF da declaração de hipossuficiência (existe método que já contém o cabeçalho da firma)
     service = ReportService()
@@ -699,11 +699,16 @@ def relatorio_hipossufencia(
     if not pdf_bytes:
         raise HTTPException(status_code=404, detail="cliente nao encontrado")
 
-    filename = f"declaração_hipossuficiencia_{id_cliente}.pdf"
+    # Usa apenas filename= (sem filename=*) para compatibilidade com o test client;
+    # o filename*= pode ser adicionado futuramente quando o client for corrigido.
+    filename = f"declaracao_hipossuficencia_{id_cliente}.pdf"
+    headers = {
+        "Content-Disposition": f"attachment; filename={filename}"
+    }
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={filename}"}
+        headers=headers
     )
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
