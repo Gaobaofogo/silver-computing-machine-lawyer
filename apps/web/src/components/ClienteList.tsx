@@ -6,7 +6,7 @@ import { Area } from '../types/api';
 import { ExportButtons } from './ExportButtons';
 
 interface ClienteListItem {
-  id: string;
+  cliente_id: string;
   nome_completo: string;
   cpf: string;
   estado_civil: string;
@@ -173,7 +173,7 @@ export const ClienteList: React.FC = () => {
             </thead>
             <tbody>
               {clientes.map((c) => (
-                <tr key={c.id} onClick={() => navigate(`/clientes/${c.id}`)}
+                <tr key={c.cliente_id} onClick={() => navigate(`/clientes/${c.cliente_id}`)}
                     className="border-b border-border hover:bg-surface cursor-pointer transition-colors">
                   <td className="py-2 px-3">{c.nome_completo}</td>
                   <td className="py-2 px-3">{c.cpf}</td>
@@ -188,10 +188,10 @@ export const ClienteList: React.FC = () => {
                     </span>
                   </td>
                   <td className="py-2 px-3">
-                    <button onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.id}`); }}
+                    <button onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}
                             className="text-primary hover:text-primary/80 transition-colors">Ver</button>
-                    <button onClick={(e) => handleHipossuficiencia(e, c.id)} disabled={downloadingId !== null}>
-                          {downloadingId === c.id ? 'Gerando...' : 'Declaração de Hipossuficiência'}
+                    <button onClick={(e) => handleHipossuficiencia(e, c.cliente_id)} disabled={downloadingId !== null}>
+                          {downloadingId === c.cliente_id ? 'Gerando...' : 'Declaração de Hipossuficiência'}
                         </button>
                   </td>
                 </tr>
