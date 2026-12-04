@@ -48,6 +48,16 @@ def _ensure_fonts():
         if os.path.exists(path):
             pdfmetrics.registerFont(TTFont(name, path))
     
+    # Registra também o family mapping para que o ReportLab consiga
+    # determinar family/bold/italic ao renderizar parágrafos.
+    pdfmetrics.registerFontFamily(
+        "DejaVuSans",
+        normal="DejaVuSans",
+        bold="DejaVuSans-Bold",
+        italic="DejaVuSans-Oblique",
+        boldItalic="DejaVuSans-BoldOblique",
+    )
+    
     _FONT_REGISTERED = True
 
 
