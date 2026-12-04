@@ -31,34 +31,71 @@ import os
 _FONT_REGISTERED = False
 
 def _ensure_fonts():
-    """Registra fontes DejaVu se ainda não registradas."""
-    global _FONT_REGISTERED
+    """Registra fontes para suporte a português (DejaVu / Vera / Helvetica)."""
+    global _FONT_REGISTERED, _FONT_FAMILY
     if _FONT_REGISTERED:
         return
-    
-    FONT_DIR = "/usr/share/fonts/truetype/dejavu/"
-    font_files = {
-        "DejaVuSans": os.path.join(FONT_DIR, "DejaVuSans.ttf"),
-        "DejaVuSans-Bold": os.path.join(FONT_DIR, "DejaVuSans-Bold.ttf"),
-        "DejaVuSans-Oblique": os.path.join(FONT_DIR, "DejaVuSans-Oblique.ttf"),
-        "DejaVuSans-BoldOblique": os.path.join(FONT_DIR, "DejaVuSans-BoldOblique.ttf"),
-    }
-    
-    for name, path in font_files.items():
+
+    import reportlab
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    found = {}
+
+    # 1) System DejaVuSans (host dev)
+    for fam in ["DejaVuSans", "DejaVuSans-Bold", "DejaVuSans-Oblique", "DejaVuSans-BoldOblique"]:
+        path = os.path.join("/usr/share/fonts/truetype/dejavu/", fam + ".ttf")
         if os.path.exists(path):
-            pdfmetrics.registerFont(TTFont(name, path))
-    
-    # Registra também o family mapping para que o ReportLab consiga
-    # determinar family/bold/italic ao renderizar parágrafos.
-    pdfmetrics.registerFontFamily(
-        "DejaVuSans",
-        normal="DejaVuSans",
-        bold="DejaVuSans-Bold",
-        italic="DejaVuSans-Oblique",
-        boldItalic="DejaVuSans-BoldOblique",
-    )
-    
-    _FONT_REGISTERED = True
+            pdfmetrics.registerFont(TTFont(fam, path))
+            found[fam] = path
+            break  # one per family enough
+
+    if found:
+        pdfmetrics.registerFontFamily(
+            "DejaVuSans",
+            normal="DejaVuSans",
+            bold="DejaVuSans-Bold",
+            italic="DejaVuSans-Oblique",
+            boldItalic="DejaVuSans-BoldOblique",
+        )
+        _FONT_REGISTERED = True
+        _FONT_FAMILY = "DejaVuSans"
+    else:
+        # 2) Bundled Vera (ships with ReportLab itself — always available in Docker)
+        base_dir = os.path.join(os.path.dirname(reportlab.__file__), "fonts")
+        for fam in ["Vera", "Vera-Bold", "Vera-Oblique", "Vera-BoldOblique"]:
+            path = os.path.join(base_dir, fam + ".ttf")
+            if os.path.exists(path):
+                pdfmetrics.registerFont(TTFont(fam, path))
+                found[fam] = path
+                break
+
+        if found:
+            pdfmetrics.registerFontFamily(
+                "Vera",
+                normal="Vera",
+                bold="Vera-Bold",
+                italic="Vera-Oblique",
+                boldItalic="Vera-BoldOblique",
+            )
+            _FONT_REGISTERED = True
+            _FONT_FAMILY = "Vera"
+        else:
+            # 3) Built-in Helvetica (last resort — no external files at all)
+            pdfmetrics.registerFont("Helvetica")
+            pdfmetrics.registerFontFamily(
+                "Helvetica",
+                normal="Helvetica",
+                bold="Helvetica-Bold",
+                italic="Helvetica-Oblique",
+                boldItalic="Helvetica-BoldOblique",
+            )
+            _FONT_REGISTERED = True
+            _FONT_FAMILY = "Helvetica"
+
+
+_FONT_FAMILY = "Helvetica"
+
 
 
 class ReportService:
@@ -67,7 +104,7 @@ class ReportService:
     def __init__(self):
         # Configurações padrão
         self.pagesize = A4
-        self.font_family = "DejaVuSans"
+        self.font_family = "Helvetica"  # fallback; overridden after font registration
         self.font_size = 10
         self.title_font_size = 14
         self.header_font_size = 11
@@ -75,6 +112,8 @@ class ReportService:
         
         # Registrar fontes Unicode para suporte a português
         _ensure_fonts()
+        # Ajusta o nome da família de fonte conforme o que foi registrado
+        self.font_family = _FONT_FAMILY
 
     def generate_process_summary(self, 
                                processos: List[Processo], 
