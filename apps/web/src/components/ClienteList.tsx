@@ -55,6 +55,40 @@ export const ClienteList: React.FC = () => {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
+  const handleProcuracao = async (e: React.MouseEvent, clienteId: string) => {
+    e.stopPropagation();
+    setDownloadError(null);
+    setDownloadingId(clienteId);
+    try {
+      const response = await fetch(`/reports/procuracao/${clienteId}`, {
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        let detail = 'Erro ao gerar procuração por cliente';
+        try {
+          const body = await response.json();
+          if (body?.detail) detail = body.detail;
+        } catch {
+          // corpo não-JSON — mantém mensagem padrão
+        }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `procuracao_por_cliente_${clienteId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Erro ao gerar procuração por cliente');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFiltros(form);
@@ -192,6 +226,9 @@ export const ClienteList: React.FC = () => {
                             className="text-primary hover:text-primary/80 transition-colors">Ver</button>
                     <button onClick={(e) => handleHipossuficiencia(e, c.cliente_id)} disabled={downloadingId !== null}>
                           {downloadingId === c.cliente_id ? 'Gerando...' : 'Declaração de Hipossuficiência'}
+                        </button>
+                    <button onClick={(e) => handleProcuracao(e, c.cliente_id)} disabled={downloadingId !== null}>
+                          {downloadingId === c.cliente_id ? 'Gerando...' : 'Procuração por Cliente'}
                         </button>
                   </td>
                 </tr>
