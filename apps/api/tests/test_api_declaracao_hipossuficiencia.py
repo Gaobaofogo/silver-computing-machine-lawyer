@@ -256,3 +256,46 @@ def test_escritorio_inexistente_retorna_404(client):
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 404
     assert "Escritório" in r.json()["detail"]
+
+
+# --- Ticket 02: fonte Carlito embutida -------------------------------------
+
+
+def _fontes_embutidas(pdf_bytes):
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    nomes = set()
+    for page in reader.pages:
+        fontes = page["/Resources"]["/Font"]
+        for ref in fontes.values():
+            nomes.add(str(ref.get_object()["/BaseFont"]))
+    return nomes
+
+
+def test_pdf_embute_a_familia_carlito(pdf_referencia):
+    fontes = _fontes_embutidas(pdf_referencia.content)
+    assert fontes, "nenhuma fonte no PDF"
+    assert all("Carlito" in f for f in fontes), fontes
+    # Regular (rótulos), negrito (título/valores) e itálico (assinante).
+    assert any(f.endswith("Carlito-Regular") for f in fontes), fontes
+    assert any(f.endswith("Carlito-Bold") for f in fontes), fontes
+    assert any(f.endswith("Carlito-Italic") for f in fontes), fontes
+
+
+def test_texto_acentuado_extrai_corretamente_com_carlito(pdf_referencia):
+    texto = _texto(pdf_referencia.content)
+    assert "DECLARAÇÃODEHIPOSSUFICIÊNCIA" in re.sub(r"\s+", "", texto)
+    assert "Petrópolis" in texto
+    assert "Mossoró - RN," in texto
+
+
+def test_sem_arquivos_da_carlito_usa_fonte_de_reserva(client, monkeypatch, tmp_path):
+    from apps.api.src.services import declaracao_hipossuficiencia as layout
+
+    monkeypatch.setattr(layout, "DIR_FONTES_CARLITO", tmp_path / "inexistente")
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    assert not any("Carlito" in f for f in _fontes_embutidas(r.content))
+    texto = _texto(r.content)
+    assert "Petrópolis" in texto
+    assert "Página 1 de 1" in texto

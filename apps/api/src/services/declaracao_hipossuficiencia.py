@@ -11,12 +11,20 @@ nem texto cifrado.
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 
 from reportlab.lib.colors import HexColor, black
 from reportlab.lib.fonts import tt2ps
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import simpleSplit
-from reportlab.pdfbase.pdfmetrics import getRegisteredFontNames, standardFonts, stringWidth
+from reportlab.pdfbase.pdfmetrics import (
+    getRegisteredFontNames,
+    registerFont,
+    registerFontFamily,
+    standardFonts,
+    stringWidth,
+)
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from apps.api.src.services import report as _report
@@ -50,11 +58,23 @@ TEXTO_DECLARACAO = (
 LOCAL = "Mossoró - RN"
 
 _PAGE_W, _PAGE_H = A4
-_MARGEM_ESQ, _MARGEM_DIR = 43, _PAGE_W - 43
+# As réguas do Access vão de 42,5 a 558,6 pt: o eixo de centralização fica em
+# ≈ 300,5 pt, e não no meio exato da folha.
+_MARGEM_ESQ, _MARGEM_DIR = 42.5, 558.6
+_CENTRO = (_MARGEM_ESQ + _MARGEM_DIR) / 2
 
-_CINZA_ESCURO = HexColor("#595959")
-_CINZA_ROTULO = HexColor("#7F7F7F")
-_CINZA_VALOR = HexColor("#404040")
+# Cores e corpos medidos no PDF de referência (Calibri → Carlito).
+_CINZA_ESCURO = HexColor("#666666")  # timbre, título
+_CINZA_ROTULO = HexColor("#666666")
+_CINZA_VALOR = HexColor("#404040")  # valores, data, assinante, rodapé
+_CORPO_TIMBRE_NOME = _CORPO_TITULO = 16
+_CORPO_TIMBRE_LINHA = _CORPO_ROTULO = _CORPO_DATA = _CORPO_ASSINANTE = _CORPO_RODAPE = 9
+_CORPO_VALOR = 10
+_CORPO_DECLARACAO = 9.7  # imagem de Calibri 10 reduzida a ≈ 97 % no Access
+# Réguas: filetes pretos muito finos (aparecem cinza-claro na tela).
+_FILETE_TIMBRE = _FILETE_ASSINATURA = 0.17
+_FILETE_FINO = 0.1
+_X_PAGINACAO = 551  # borda direita de "Página X de Y"
 
 # Ficha do autor
 _COL_ESQ = 50
@@ -64,9 +84,9 @@ _COL_DIR = 433  # CPF e Telefone (medido no PDF de referência)
 _LARGURA_NOME = 270
 _LARGURA_LARGA = 378
 _LARGURA_DIR = _MARGEM_DIR - _COL_DIR
-_LINHAS_ROTULO = (247, 278, 311)
-_ROTULO_PARA_VALOR = 14.5
-_ENTRELINHA_VALOR = 12
+_LINHAS_ROTULO = (246.5, 278, 310.3)
+_ROTULO_PARA_VALOR = 14.6
+_ENTRELINHA_VALOR = 12.05
 _VALOR_PARA_PROXIMO_ROTULO = 17
 
 
@@ -105,7 +125,31 @@ class _Pagina:
         self.c.line(x1, _PAGE_H - y, x2, _PAGE_H - y)
 
 
+# Carlito (OFL, métricas compatíveis com a Calibri do Access) vai junto com a API.
+DIR_FONTES_CARLITO = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "carlito"
+_CARLITO = ("Carlito-Regular", "Carlito-Bold", "Carlito-Italic", "Carlito-BoldItalic")
+
+
+def _fontes_carlito():
+    """Registra a Carlito se os TTFs existirem; devolve (regular, negrito, itálico) ou None."""
+    arquivos = [DIR_FONTES_CARLITO / f"{nome}.ttf" for nome in _CARLITO]
+    if not all(a.is_file() for a in arquivos):
+        return None
+    registradas = set(getRegisteredFontNames())
+    for nome, arquivo in zip(_CARLITO, arquivos):
+        if nome not in registradas:
+            registerFont(TTFont(nome, str(arquivo)))
+    regular, negrito, italico, negrito_italico = _CARLITO
+    registerFontFamily(
+        "Carlito", normal=regular, bold=negrito, italic=italico, boldItalic=negrito_italico
+    )
+    return (regular, negrito, italico)
+
+
 def _fontes():
+    carlito = _fontes_carlito()
+    if carlito:
+        return carlito
     _report._ensure_fonts()
     familia = _report._FONT_FAMILY
     regular = tt2ps(familia, 0, 0)
@@ -120,23 +164,25 @@ def _fontes():
 
 def _timbre(p, timbre):
     # Espaço do logotipo reservado (topo ≈ 22 pt, caixa ≈ 100 × 62 pt).
-    centro = _PAGE_W / 2
-    p.texto(centro, 100, f"Setor Jurídico - {timbre.nome}", p.negrito, 15, _CINZA_ESCURO, "centro")
-    p.texto(centro, 116, timbre.endereco, p.regular, 8, _CINZA_ESCURO, "centro")
-    p.texto(centro, 127, timbre.contato, p.regular, 8, _CINZA_ESCURO, "centro")
-    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 135, 0.75)
+    centro = _CENTRO
+    p.texto(centro, 102.4, f"Setor Jurídico - {timbre.nome}", p.negrito, _CORPO_TIMBRE_NOME, _CINZA_ESCURO, "centro")
+    p.texto(centro, 116.7, timbre.endereco, p.regular, _CORPO_TIMBRE_LINHA, _CINZA_ESCURO, "centro")
+    p.texto(centro, 127.6, timbre.contato, p.regular, _CORPO_TIMBRE_LINHA, _CINZA_ESCURO, "centro")
+    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 134.2, _FILETE_TIMBRE)
 
 
 def _titulo(p):
-    p.texto(_PAGE_W / 2, 195, TITULO, p.negrito, 13, _CINZA_ESCURO, "centro", espaco=4)
+    # Como no Access: um espaço entre letras e quatro entre palavras.
+    espacado = "    ".join(" ".join(palavra) for palavra in TITULO.split())
+    p.texto(_CENTRO, 197, espacado, p.negrito, _CORPO_TITULO, _CINZA_ESCURO, "centro")
 
 
 def _campo(p, x, y_rotulo, largura, rotulo, valor):
     """Rótulo + valor (quebrado em `largura`); devolve a última linha base usada."""
-    p.texto(x, y_rotulo, rotulo, p.regular, 7.5, _CINZA_ROTULO)
+    p.texto(x, y_rotulo, rotulo, p.regular, _CORPO_ROTULO, _CINZA_ROTULO)
     return p.paragrafo(
         x, y_rotulo + _ROTULO_PARA_VALOR, largura, valor,
-        p.negrito, 8.5, _ENTRELINHA_VALOR, _CINZA_VALOR,
+        p.negrito, _CORPO_VALOR, _ENTRELINHA_VALOR, _CINZA_VALOR,
     )
 
 
@@ -159,8 +205,8 @@ def _ficha_autor(p, d):
 
 
 def _rodape(p, pagina, total):
-    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 805, 0.75)
-    p.texto(_MARGEM_DIR - 1, 817.5, f"Página {pagina} de {total}", p.regular, 7.5, black, "dir")
+    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 804.6, _FILETE_FINO)
+    p.texto(_X_PAGINACAO, 817.2, f"Página {pagina} de {total}", p.regular, _CORPO_RODAPE, _CINZA_VALOR, "dir")
 
 
 def gerar_declaracao_hipossuficiencia(
@@ -168,28 +214,30 @@ def gerar_declaracao_hipossuficiencia(
 ) -> bytes:
     """Timbre + declarante + data/hora (com fuso) → bytes do PDF."""
     buffer = BytesIO()
-    c = canvas.Canvas(buffer, pagesize=A4)
+    fontes = _fontes()
+    # Fonte inicial = a do relatório, para o PDF não embutir a Helvetica padrão.
+    c = canvas.Canvas(buffer, pagesize=A4, initialFontName=fontes[0])
     c.setTitle(TITULO.title())
-    p = _Pagina(c, _fontes())
-    centro = _PAGE_W / 2
+    p = _Pagina(c, fontes)
+    centro = _CENTRO
 
     _timbre(p, timbre)
     _titulo(p)
     fim_ficha = _ficha_autor(p, declarante)
 
-    y_regua = fim_ficha + 35
-    p.linha(_MARGEM_ESQ, _MARGEM_DIR, y_regua, 0.75)
+    y_regua = fim_ficha + 34.4
+    p.linha(_MARGEM_ESQ, _MARGEM_DIR, y_regua, _FILETE_FINO)
 
     fim_declaracao = p.paragrafo(
-        _COL_ESQ, y_regua + 47, 555 - _COL_ESQ, TEXTO_DECLARACAO, p.regular, 8.5, 12.5
+        _COL_ESQ, y_regua + 50, 555 - _COL_ESQ, TEXTO_DECLARACAO, p.regular, _CORPO_DECLARACAO, 12
     )
 
-    y_data = fim_declaracao + 63
-    p.texto(centro, y_data, f"{LOCAL}, {gerado_em.strftime('%d/%m/%Y %H:%M:%S')}", p.regular, 8, black, "centro")
+    y_data = fim_declaracao + 62.2
+    p.texto(centro, y_data, f"{LOCAL}, {gerado_em.strftime('%d/%m/%Y %H:%M:%S')}", p.regular, _CORPO_DATA, _CINZA_VALOR, "centro")
 
-    y_assinatura = y_data + 50
-    p.linha(177, 425, y_assinatura, 0.5)
-    p.texto(centro, y_assinatura + 11, declarante.nome, p.italico, 8, black, "centro")
+    y_assinatura = y_data + 49
+    p.linha(176, 423.3, y_assinatura, _FILETE_ASSINATURA)
+    p.texto(centro, y_assinatura + 11.4, declarante.nome, p.italico, _CORPO_ASSINANTE, _CINZA_VALOR, "centro")
 
     _rodape(p, 1, 1)
     c.showPage()
