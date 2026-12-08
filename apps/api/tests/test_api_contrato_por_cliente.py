@@ -915,3 +915,105 @@ def test_com_e_sem_logotipo(client_diniz, ids_referencia, tmp_path, monkeypatch)
     assert com.status_code == 200, com.text
     assert _quantidade_de_imagens(com.content) == 1
     assert len(_paginas(com.content)) == 2
+
+
+# --- Paginação com Observações longas (ticket 04) -----------------------------------
+
+NOME_CLIENTE = "Carlos Drumond de Andrade"
+LEGENDAS_DE_ASSINATURA = [
+    f"{NOME_CLIENTE} - CPF: 123.456.789-00", "Joel Martins de Macedo Filho", "OAB/RN - 1.851",
+    "Testemunha 1:", "Testemunha 2:",
+]
+# Começo do texto da coluna direita de cada linha da tabela, na ordem das linhas.
+INICIO_DA_COLUNA_DIREITA = [
+    "R$", "R$", "Percentual sobre o valor da condenação:", "Fixado da tabela da OAB – 30 URV",
+    "Cartão de crédito no ato da contratação",
+    *(celula[:30] for celula in TABELA_DIREITA),
+]
+
+
+def _observacoes_longas(tamanho=2000):
+    return ((OBSERVACOES_REFERENCIA + " ") * 20)[:tamanho].rstrip()
+
+
+def _contrato_com_observacoes(client, observacao):
+    cid = _cliente_referencia(client)
+    pid = _processo_referencia(cid, observacao=observacao)
+    r = _contrato(client, cid, pid)
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def _verifica_paginacao(pdf):
+    paginas = _paginas(pdf)
+    total = len(paginas)
+    for i, texto in enumerate(paginas, start=1):
+        assert f"Página {i} de {total}" in texto
+    # Timbre e título só na primeira página.
+    for texto in paginas[1:]:
+        assert "Setor Jurídico" not in texto
+        assert TITULO not in texto
+
+    texto_por_pagina = [_sem_espacos(t) for t in paginas]
+
+    def pagina_unica(trecho):
+        """Única página onde o trecho aparece inteiro (falha se foi dividido ou repetido)."""
+        alvo = _sem_espacos(trecho)
+        onde = [i for i, t in enumerate(texto_por_pagina, start=1) if alvo in t]
+        assert len(onde) == 1, (trecho[:40], onde)
+        return onde[0]
+
+    # Nenhuma linha da tabela se divide: rótulo e célula da direita, inteiros, na mesma página.
+    trechos = _trechos(pdf)
+    for rotulo, direita in zip(TABELA_ESQUERDA, INICIO_DA_COLUNA_DIREITA):
+        pagina = pagina_unica(rotulo)
+        assert any(n == pagina and t.startswith(direita) and x > 280
+                   for n, _, x, t in trechos), (rotulo, direita)
+    for celula in TABELA_DIREITA:
+        pagina_unica(celula)
+
+    # Legendas de assinatura exatamente uma vez.
+    for legenda in LEGENDAS_DE_ASSINATURA:
+        assert sum(t.count(legenda) for t in paginas) == 1, legenda
+    assert sum(t.count("CPF:") for t in paginas) == 3
+
+    # Nada invade o rodapé.
+    for n, y, _, t in trechos:
+        if not t.startswith("Página"):
+            assert y < 780, (n, y, t)
+    return paginas
+
+
+def test_observacoes_de_2000_caracteres_geram_3_paginas(client_diniz):
+    pdf = _contrato_com_observacoes(client_diniz, _observacoes_longas(2000))
+
+    paginas = _verifica_paginacao(pdf)
+
+    assert len(paginas) == 3
+    assert "Página 3 de 3" in paginas[2]
+
+
+def test_sem_observacoes_a_tabela_se_divide_entre_linhas(client_diniz):
+    pdf = _contrato_com_observacoes(client_diniz, None)
+
+    _verifica_paginacao(pdf)
+
+    trechos = _trechos(pdf)
+    paginas_da_tabela = {_posicao(trechos, rotulo)[0] for rotulo in TABELA_ESQUERDA}
+    assert paginas_da_tabela == {1, 2}
+
+
+# Observações (até 2000 caracteres) com tamanhos e quebras de linha variados para a
+# quebra de página cair em cada bloco, inclusive entre as linhas da tabela. A ficha
+# do autor não é dividida (como na Procuração); até 40 linhas ela cabe na página 1.
+_OBSERVACOES_VARIADAS = {
+    "sem-observacoes": None,
+    **{f"texto-{n}": _observacoes_longas(n) for n in range(100, 2001, 100)},
+    **{f"linhas-{n}": "linha\n" * n for n in range(1, 41, 3)},
+}
+
+
+@pytest.mark.parametrize("observacao", _OBSERVACOES_VARIADAS.values(),
+                         ids=_OBSERVACOES_VARIADAS.keys())
+def test_quebra_de_pagina_nunca_divide_linha_da_tabela(client_diniz, observacao):
+    _verifica_paginacao(_contrato_com_observacoes(client_diniz, observacao))
