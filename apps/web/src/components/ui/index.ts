@@ -10,3 +10,4 @@ export * from './Input';
 export * from './ListToolbar';
 export * from './SearchInput';
 export * from './FilterChip';
+export * from './Combobox';

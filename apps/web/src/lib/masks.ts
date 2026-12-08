@@ -115,3 +115,15 @@ export function formatSerie(value: string): string {
   if (digits.length > 0) return digits;
   return '';
 }
+
+/** LGPD: CPF mascarado para exibição (`***.***.***-XX`), aceita valor cru ou já mascarado. */
+export function maskCpfLgpd(value: string | null | undefined): string {
+  const digits = (value ?? '').replace(/\D/g, '');
+  return `***.***.***-${digits.length >= 2 ? digits.slice(-2) : '**'}`;
+}
+
+// LGPD: CNPJ mascarado para exibição (só os 2 últimos dígitos), aceita valor cru ou já mascarado.
+export function maskCnpjLgpd(value: string | null | undefined): string {
+  const digits = (value ?? '').replace(/\D/g, '');
+  return `***.***.***/***-${digits.length >= 2 ? digits.slice(-2) : '**'}`;
+}
