@@ -15,7 +15,7 @@ from io import BytesIO
 from reportlab.lib.colors import HexColor, black
 from reportlab.lib.fonts import tt2ps
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.utils import simpleSplit
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfbase.pdfmetrics import getRegisteredFontNames, standardFonts, stringWidth
 from reportlab.pdfgen import canvas
 
@@ -118,13 +118,35 @@ def _fontes():
     return (regular, variante(1, 0), variante(0, 1))
 
 
+# Caixa do logotipo: centralizada, topo ≈ 22 pt, ≈ 100 × 62 pt, proporção preservada.
+_LOGO_TOPO, _LOGO_LARGURA, _LOGO_ALTURA = 22, 100, 62
+
+
+def _logo(p, logo):
+    """Desenha o logotipo na caixa do timbre; devolve False se não houver imagem válida."""
+    if not logo:
+        return False
+    try:
+        imagem = ImageReader(BytesIO(logo))
+        largura, altura = imagem.getSize()
+    except Exception:
+        return False
+    escala = min(_LOGO_LARGURA / largura, _LOGO_ALTURA / altura)
+    w, h = largura * escala, altura * escala
+    x = (_PAGE_W - w) / 2
+    y_base = _LOGO_TOPO + (_LOGO_ALTURA - h) / 2 + h
+    p.c.drawImage(imagem, x, _PAGE_H - y_base, w, h, mask="auto")
+    return True
+
+
 def _timbre(p, timbre):
-    # Espaço do logotipo reservado (topo ≈ 22 pt, caixa ≈ 100 × 62 pt).
+    # Sem logotipo, o texto do timbre sobe para o espaço da caixa.
+    dy = 0 if _logo(p, timbre.logo) else -_LOGO_ALTURA
     centro = _PAGE_W / 2
-    p.texto(centro, 100, f"Setor Jurídico - {timbre.nome}", p.negrito, 15, _CINZA_ESCURO, "centro")
-    p.texto(centro, 116, timbre.endereco, p.regular, 8, _CINZA_ESCURO, "centro")
-    p.texto(centro, 127, timbre.contato, p.regular, 8, _CINZA_ESCURO, "centro")
-    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 135, 0.75)
+    p.texto(centro, 100 + dy, f"Setor Jurídico - {timbre.nome}", p.negrito, 15, _CINZA_ESCURO, "centro")
+    p.texto(centro, 116 + dy, timbre.endereco, p.regular, 8, _CINZA_ESCURO, "centro")
+    p.texto(centro, 127 + dy, timbre.contato, p.regular, 8, _CINZA_ESCURO, "centro")
+    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 135 + dy, 0.75)
 
 
 def _titulo(p):
