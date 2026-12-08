@@ -23,6 +23,15 @@ export const Modal: React.FC<ModalProps> = ({
   };
 
   useEffect(() => {
+    if (!open || closeDisabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, closeDisabled, onClose]);
+
+  useEffect(() => {
     if (open) {
       document.body.style.overflow = 'hidden';
     }
@@ -41,7 +50,9 @@ export const Modal: React.FC<ModalProps> = ({
           <div className="flex items-center justify-between mb-4">
             <h2 id="modal-title" className="text-lg font-semibold text-[var(--color-primary)]">{title}</h2>
             <button
+              type="button"
               onClick={requestClose}
+              disabled={closeDisabled}
               aria-label="Fechar"
               className="text-[var(--color-secondaryLabel)] hover:text-[var(--color-label)] transition-colors"
             >
@@ -54,7 +65,7 @@ export const Modal: React.FC<ModalProps> = ({
         )}
         {children}
         <div className="flex justify-end gap-2 mt-4">
-          <button onClick={requestClose} className="rounded-md px-3 py-1.5 text-sm font-medium border border-[var(--color-quaternaryLabel)] text-[var(--color-secondaryLabel)] hover:bg-[var(--color-secondaryLabel)]/5 transition-colors">
+          <button type="button" onClick={requestClose} disabled={closeDisabled} className="rounded-md px-3 py-1.5 text-sm font-medium border border-[var(--color-quaternaryLabel)] text-[var(--color-secondaryLabel)] hover:bg-[var(--color-secondaryLabel)]/5 transition-colors">
             Cancelar
           </button>
         </div>
