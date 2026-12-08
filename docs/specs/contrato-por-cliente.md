@@ -213,7 +213,7 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
 - Signatures: "{nome do Cliente} - CPF: {cpf}"; "{nome do advogado}" + "OAB/{UF} - {número}" (the name as stored, not in upper case); "Testemunha 1:", "CPF:", "Testemunha 2:", "CPF:".
 - "Mossoró - RN" and "Comarca de Mossoró" stay fixed, as in the other two reports.
 
-### Geometry (measured from the reference; A4 595 × 842 pt, y from the top, baselines, ±3 pt targets; colors and fonts as the shared constants)
+### Geometry (measured from the reference PDF, which wins over earlier estimates; A4 595 × 842 pt, y from the top, baselines, ±3 pt targets; colors and fonts as the shared constants)
 
 | Element | Position / style |
 |---|---|
@@ -223,14 +223,14 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
 | "CONTRATANTE" | x ≈ 50, ≈ 202, regular 11, grey |
 | Author block | same columns as the Procuração (Estado Civil x ≈ 324, Profissão x ≈ 417, CPF x ≈ 433), first label row ≈ 220, then ≈ 252, ≈ 283 |
 | Rule 2 → "CONTRATADO" | rule ≈ 19 below the last Observações line, "CONTRATADO" ≈ 12 below it |
-| CONTRATADO body | x 50 → 557, regular ≈ 9.7, justified, same leading as the Procuração body; rule 3 ≈ 15 below the agreement paragraph |
-| "2 - O OBJETO DO CONTRATO" | ≈ 15 below rule 3; four rows ≈ 14.5 apart; labels regular grey x ≈ 50, values bold x ≈ 303 |
+| CONTRATADO body | x 50 → 557, regular ≈ 9.7, justified, same leading as the Procuração body; rule 3 ≈ 8.5 below the agreement paragraph |
+| "2 - O OBJETO DO CONTRATO" | ≈ 18.5 below rule 3; four rows ≈ 15 apart; labels regular grey x ≈ 50, values bold x ≈ 303 |
 | Sections 3–6 | heading regular 11 grey; body regular ≈ 9.7, justified; ≈ 18 between a heading baseline and its first line; ≈ 22 between the end of a body and the next heading |
-| Honorários table | x 50 → 542, column split ≈ 285; thin dark borders; light-green fill (≈ `#E2EFD9`); cell text regular ≈ 9.2, left column left-aligned, right column justified; padding ≈ 3; single-line row ≈ 15.5 high; rows grow with wrapped text |
-| Continuation page top | content starts ≈ 20 below the top of the page, with no letterhead and no title (in the reference the table starts at ≈ 20) |
+| Honorários table | x 50 → 542, column split ≈ 285; thin dark borders; light-green fill (≈ `#E2EFD9`); cell text regular ≈ 9.2, left column left-aligned, right column justified; padding ≈ 3; single-line row ≈ 17 high; rows grow with wrapped text |
+| Continuation page top | content starts ≈ 24 below the top of the page, with no letterhead and no title (in the reference the table's first baseline is at ≈ 24) |
 | "7 - DURAÇÃO E RESCISÃO" / "8 - FORO" | as the other sections, ≈ 10 below the table |
-| Date line | centered, regular 9, ≈ 54 below the last paragraph of 8 |
-| Cliente signature | line 173 → 420, ≈ 95 below the date line; caption italic 9, ≈ 10 below |
+| Date line | centered, regular 9, ≈ 33 below the last paragraph of 8 |
+| Cliente signature | line 173 → 420, ≈ 37 below the date line; caption italic 9, ≈ 10 below |
 | Advogado signature | line ≈ 54 below the Cliente caption; name and OAB in italics on two lines, ≈ 10 apart |
 | Witnesses | "Testemunha N:" x ≈ 53, regular 9 grey; its line 113 → 448; "CPF:" right-aligned at x ≈ 108, line 113 → 306; ≈ 16 between a Testemunha line and its CPF line, ≈ 26 between the two witnesses |
 | Footer | rule ≈ 786 (43 → 552); "Página X de Y" right-aligned, ≈ 797, regular 9 |
@@ -250,6 +250,7 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
   10. Cliente signature (line + caption);
   11. advogado signature (line + two captions);
   12. both witnesses.
+- The author block itself is never split (as in the Procuração). Observações with up to about 40 line breaks still fit on page 1; more than that is a known limitation shared with the Procuração (the block would run into the footer), and the Processo Observações rarely have that many lines.
 - With the reference data this gives the reference break: page 1 ends after the "6 - HONORÁRIOS" intro, and page 2 starts with the table. In the reference the "6" heading and its intro line are separated from the table; this is accepted.
 
 ### LGPD and docs

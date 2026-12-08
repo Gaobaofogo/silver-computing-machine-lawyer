@@ -122,6 +122,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 
 - **Declaração de Hipossuficiência:** a fonte da verdade do layout (timbre, ficha do autor com Observações, texto da declaração, data, assinatura, rodapé e coordenadas) é a spec [`docs/specs/declaracao-hipossuficiencia.md`](specs/declaracao-hipossuficiencia.md), conferida contra `docs/specs/RptDeclaraçãoHipossuficiência.pdf`.
 - **Procuração por Cliente:** a fonte da verdade do layout (título espaçado, seções "1 - OUTORGANTE" e "2 - OUTORGADO", qualificação do advogado outorgado, poderes com marcador, data, assinatura, paginação e coordenadas) é a spec [`docs/specs/procuracao-por-cliente-access.md`](specs/procuracao-por-cliente-access.md), conferida contra `docs/specs/RptProcuraçãoPorCliente.pdf`. Ela substitui `docs/specs/procuracao-por-cliente.md`. Timbre, ficha, rodapé e fontes são compartilhados com a Declaração.
+- **Contrato por Cliente:** a fonte da verdade do layout (seções "1- DAS PARTES" a "8 - FORO", CONTRATANTE com as Observações do **Processo**, CONTRATADO com a qualificação do advogado logado, objeto do contrato, tabela de honorários com valores em branco, assinaturas, testemunhas, paginação sem timbre nem título nas páginas de continuação e coordenadas) é a spec [`docs/specs/contrato-por-cliente.md`](specs/contrato-por-cliente.md), conferida contra `docs/specs/RptContratoPorCliente.pdf`. Timbre, ficha, qualificação, rodapé e fontes são compartilhados com a Procuração.
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
@@ -243,6 +244,24 @@ curl -O http://localhost:8000/api/reports/hipossufencia/1fe3660b-9391-4776-a099-
 
 ### Auditoria LGPD
 Cada geração grava uma linha em `logs_acesso` pelo middleware de `/reports`, só com metadados (usuário, rota, método, status). Nunca são registrados os bytes do PDF, o CPF descriptografado nem a OAB do advogado.
+
+## Endpoints do Contrato por Cliente
+
+### URL e Parâmetros
+- **GET** `/reports/contrato/{id_cliente}/processos`: lista os Processos do Cliente para o diálogo de escolha (`processo_id`, `numero_processo`, `data_autua`, `area`, `rito`, `reclamado_nome`; nunca `valor_causa`, documentos ou observações). Ordem: `data_autua` desc (nulas por último), depois `created_at` desc.
+- **GET** `/reports/contrato/{id_cliente}?id_processo={uuid}`: gera o PDF do contrato para um Processo do Cliente.
+- **Autorização:** exige vínculo `advogado` com o escritório. O advogado logado é o **Contratado** (nome, OAB e endereço do escritório). Admin global só gera depois de se autovincular como `advogado`.
+
+### Respostas
+- **200** `application/pdf`, `Content-Disposition: attachment; filename=contrato_por_cliente_{id_cliente}_{id_processo}.pdf`. O PDF traz o CPF do Contratante e o CPF/CNPJ do Reclamado completos (descriptografados e mascarados no formato).
+- **403** sem vínculo ou com vínculo `assistente` ("apenas advogados vinculados ao escritório podem gerar o contrato").
+- **404** Cliente inexistente ou de outro escritório; "Processo não encontrado para este cliente"; "Reclamado do processo não encontrado"; "Escritório do usuário não encontrado".
+- **409** "OAB do advogado não cadastrada".
+- **422** ids fora do formato UUID ou `id_processo` ausente.
+- **500** documento do cliente ou do reclamado não decifra com a chave atual.
+
+### Auditoria LGPD
+As duas rotas ficam sob `/reports`, então cada requisição grava uma linha em `logs_acesso` só com metadados. Nunca são registrados os bytes do PDF, CPF/CNPJ descriptografados, as Observações nem a OAB do advogado.
 
 ### Tarefas Futuras
 - Implementar repositórios reais para busca de clientes, reclamados e movimentos.
