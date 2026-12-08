@@ -1,3 +1,5 @@
+> **Superseded by `declaracao-hipossuficiencia.md`** — esta spec está substituída por [`docs/specs/declaracao-hipossuficiencia.md`](declaracao-hipossuficiencia.md). Mantida apenas como histórico; não use como referência de layout.
+
 ## Problem Statement
 
 O usuário precisa de um relatório PDF que gera a formal "Declaração de Hipossuficiência" (Declaration of Insufficient Means). Este documento é utilizado em procedimentos judiciais para comprovação de que o cliente tem recursos financeiros insuficientes para custear custos processuais, honorários advocatícios ou outras despesas relacionadas ao processo.

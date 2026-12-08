@@ -1,5 +1,5 @@
 """Middleware LGPDAudit — loga todo acesso a `/clientes`, `/reclamados`,
-`/processos`, `/movimentos` com hora, IP, userId, role, op, path e status.
+`/processos`, `/movimentos`, `/reports` com hora, IP, userId, role, op, path e status.
 
 Conteúdo CPF/CNPJ não é salvo — apenas metadados (ADR-0001 "Decisão registrada")."""
 from starlette.middleware.base import BaseHTTPMiddleware
