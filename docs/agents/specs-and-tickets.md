@@ -6,7 +6,7 @@ This document defines the standard folder layout, file naming, and publishing fl
 
 | Artifact | Path pattern | Example |
 |----------|-------------|---------|
-| Domain glossary | `GLOSSARY.md` (root) | `/home/gabao/direito-projeto/GLOSSARY.md` |
+| Domain glossary | `judis-advocacia/GLOSSARY.md` (único glossário válido) | `judis-advocacia/GLOSSARY.md` |
 | ADRs | `docs/adr/` (root of `judis-advocacia/`) | `docs/adr/0001-cliente-cpf-uf-estado-civil.md` |
 | Data model UML template | `templates/uml-template.md` → copied to `modelos/<sistema>-uml.md` | `models/processes-uml.md` |
 | **Specs** | `docs/specs/<feature-slug>.md` | `docs/specs/escritorio-frontend.md`, `docs/specs/judis-advocacia.md` |

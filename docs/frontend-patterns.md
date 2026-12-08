@@ -2,7 +2,7 @@
 
 > **Referência apenas de padrões, NÃO definidores de entidades.** Todas as informações sobre campos, estrutura de entidades e regras de domínio estão em `judis-advocacia/GLOSSARY.md`. Neste documento, existem apenas padrões de UI/UX (formulários, navegacão, acessibilidade). Nunca ultrapasse os limites do glossário para definições de modelos.
 
-Referencia: `GLOSSARY.md`, `AGENTS.md` (ADR-0001), `frontend-skills/baseline-ui`, `frontend-skills/react-patterns`.
+Referencia: `GLOSSARY.md`, `AGENTS.md` (ADR-0001), `.claude/skills/baseline-ui`, `.claude/skills/react-patterns`.
 
 ---
 
@@ -63,7 +63,7 @@ npx axe-core --tags wcag2a,section508
 
 ## 3.2 Responsive / Breakpoints (Mobile-First)
 
-Referencia: `react-patterns`, `baseline-ui` (design tokens responsivo), `frontend-skills/react-best-practices`.
+Referencia: `react-patterns`, `baseline-ui` (design tokens responsivo), `.claude/skills/react-best-practices`.
 
 Regra: mobile-first — escrever CSS base para telas pequenas, depois aumentar com media queries (`min-width`).
 
@@ -96,7 +96,7 @@ Referencia de implementacao (React / CSS):
 }
 ```
 
-Nota: `frontend-skills/react-patterns` trata Server/Client Components; nao trata responsividade diretamente — esta secao supre essa lacuna.
+Nota: `.claude/skills/react-patterns` trata Server/Client Components; nao trata responsividade diretamente — esta secao supre essa lacuna.
 
 ---
 
@@ -235,7 +235,7 @@ Referencia: `react-patterns`, `baseline-ui` (feedback patterns).
 
 ## 6.5 Design Tokens (Referencia a arquivo concreto)
 
-Referencia: `frontend-skills/baseline-ui`, `baseline-ui` (design tokens, composição acessível).
+Referencia: `.claude/skills/baseline-ui`, `baseline-ui` (design tokens, composição acessível).
 
 - **Arquivo de referência**: `styles/design-tokens.css` ou `theme/config.ts` (escolha uma; não inventar paleta sem ADR). Se ainda não existe, criar `styles/design-tokens.css` com variáveis CSS (`--color-primary`, `--spacing-unit`, `--font-base`).
 - **Regras**: nao criar novos tokens de cor sem decisao de arquitetura (ADR). Usar apenas tokens definidos neste arquivo.
