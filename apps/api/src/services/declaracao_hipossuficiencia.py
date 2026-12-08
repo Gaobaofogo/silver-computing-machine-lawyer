@@ -22,7 +22,7 @@ from apps.api.src.services.access_report import (
     SIGNATURE_RULE_WIDTH,
     THIN_RULE_WIDTH,
     VALUE_GREY,
-    DadosDeclarante,
+    DadosCliente,
     FieldStyle,
     Flow,
     Page,
@@ -34,6 +34,9 @@ from apps.api.src.services.access_report import (
     render_pdf,
     select_fonts,
 )
+
+# Nome histórico: os testes e chamadores da Declaração ainda importam daqui.
+DadosDeclarante = DadosCliente
 
 __all__ = [
     "CARLITO_FONT_DIR",

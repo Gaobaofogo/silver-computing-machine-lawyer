@@ -27,7 +27,7 @@ from apps.api.src.services.access_report import (
     SIGNATURE_RULE_WIDTH,
     THIN_RULE_WIDTH,
     VALUE_GREY,
-    DadosDeclarante,
+    DadosCliente,
     DadosOutorgado,
     FieldStyle,
     Flow,
@@ -140,7 +140,7 @@ _footer = partial(
 )
 
 
-def _author_block(p: Page, d: DadosDeclarante) -> float:
+def _author_block(p: Page, d: DadosCliente) -> float:
     """Desenha a ficha do outorgante; devolve a última linha base usada."""
     rows = [
         [(_LEFT_COL, _NOME_WIDTH, "Informações do Autor", d.nome),
@@ -159,9 +159,8 @@ def _qualification(o: DadosOutorgado, bold_font: str) -> str:
         f'<font name="{bold_font}">{escape(o.nome.upper())}</font>',
         "advogado(a)",
         f"inscrito(a) na OAB/{escape(o.oab_uf)} sob o nº {escape(o.oab_numero)}",
+        f"com escritório profissional situado à {escape(o.endereco_profissional)}",
     ]
-    if o.endereco_profissional:
-        clauses.append(f"com escritório profissional situado à {escape(o.endereco_profissional)}")
     if o.telefone:
         clauses.append(f"Fone: {escape(o.telefone)}")
     if o.email:
@@ -238,7 +237,7 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
 
 
 def generate_procuracao_por_cliente(
-    timbre: TimbreEscritorio, outorgante: DadosDeclarante, outorgado: DadosOutorgado,
+    timbre: TimbreEscritorio, outorgante: DadosCliente, outorgado: DadosOutorgado,
     generated_at: datetime,
 ) -> bytes:
     """Timbre + outorgante + outorgado + data/hora (com fuso) → bytes do PDF."""

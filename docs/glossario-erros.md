@@ -67,3 +67,27 @@ Racional:
   listagem em `main.py`), então o mapeamento `ValueError → 422` fica a cargo
   do adaptador HTTP quando a rota for criada — escalada registrada no
   relatório da 04g.
+
+## Relatórios (Procuração por Cliente)
+
+Rota `GET /reports/procuracao/{id_cliente}` (spec
+`docs/specs/procuracao-por-cliente-access.md`).
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+| 403 | `apenas advogados vinculados ao escritório podem gerar a procuração` | Vínculo com papel `assistente` | Autorização recusada: só o `advogado` vinculado pode ser outorgado |
+| 404 | `Cliente não encontrado ou não pertence ao seu escritório` | Cliente inexistente ou de outro escritório | Anti-enumeração em tenant |
+| 404 | `Escritório do usuário não encontrado` | O vínculo aponta para um Escritório que não existe mais | Recurso inexistente |
+| 409 | `OAB do advogado não cadastrada` | Advogado logado sem `oab_numero` ou `oab_uf` | Conflito com o estado atual do recurso |
+| 422 | `id_cliente em formato inválido` | `id_cliente` fora do formato UUID | Requisição semanticamente inválida |
+| 500 | `Não foi possível decifrar os dados sensíveis do cliente` | CPF cifrado do cliente não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
+
+### Por que 409 aqui e 422 na decisão 04g
+
+Na 04g a OAB ausente invalida **a requisição de criar um vínculo** `advogado`:
+o corpo pede um estado que o `User` não suporta, então `422`. Na Procuração a
+requisição (um GET com `id_cliente` válido) está correta; quem está incompleto
+é **o vínculo já existente**, do qual se tenta emitir um documento. A recusa é
+um conflito com o estado atual do recurso — `409` (RFC 9110 §15.5.10) —
+resolvido cadastrando a OAB, não corrigindo a requisição.

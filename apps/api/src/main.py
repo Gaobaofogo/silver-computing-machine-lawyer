@@ -39,7 +39,7 @@ from apps.api.src.infra.database import (
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import (
-    current_user, middleware_log, require_papel_vinculo, require_role, require_vinculo,
+    current_user, middleware_log, require_vinculo_role, require_role, require_vinculo,
 )
 from apps.api.src.models.processo import Processo
 from apps.api.src.middleware.lgpd_audit import LGPDAuditMiddleware
@@ -732,7 +732,7 @@ def relatorio_hipossufencia(
 
 @app.get(
     "/reports/procuracao/{id_cliente}",
-    dependencies=[Depends(require_papel_vinculo(
+    dependencies=[Depends(require_vinculo_role(
         "advogado", "apenas advogados vinculados ao escritório podem gerar a procuração",
     ))],
 )
@@ -746,11 +746,11 @@ def relatorio_procuracao(
     Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
     """
     try:
-        UUID(id_cliente)
+        cliente_uuid = UUID(id_cliente)
     except (ValueError, AttributeError):
         raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
 
-    row = get_cliente(db, str(id_cliente))
+    row = get_cliente(db, str(cliente_uuid))
     if row is None or not _tenant_matches(row.escritorio_id, user):
         raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
 
@@ -774,7 +774,7 @@ def relatorio_procuracao(
         datetime.now(ZoneInfo("America/Fortaleza")),
     )
 
-    filename = f"procuracao_por_cliente_{id_cliente}.pdf"
+    filename = f"procuracao_por_cliente_{cliente_uuid}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

@@ -66,6 +66,9 @@ def require_role(*allowed: str):
     return check
 
 
+NO_VINCULO_DETAIL = "sem vínculo com o escritório"
+
+
 def require_vinculo(role: str | list[str] | None = None):
     """Dependency — exige vínculo com o escritório (tenant) e, opcionalmente,
     papel específico no vínculo (`advogado`/`assistente`).
@@ -74,7 +77,7 @@ def require_vinculo(role: str | list[str] | None = None):
     operar ele se auto-vincula como `advogado` (ADR-0008 D6)."""
     def check(user=Depends(current_user)):
         if user["escritorio_id"] is None:
-            raise HTTPException(status_code=403, detail="sem vínculo com o escritório")
+            raise HTTPException(status_code=403, detail=NO_VINCULO_DETAIL)
 
         if role is not None:
             allowed = role if isinstance(role, (list, tuple)) else [role]
@@ -86,17 +89,17 @@ def require_vinculo(role: str | list[str] | None = None):
     return check
 
 
-def require_papel_vinculo(papel: str, detail: str):
+def require_vinculo_role(papel: str, detail: str):
     """Dependency — exige vínculo com o escritório do usuário com o `papel` dado.
 
     Lê `VinculoEscritorio.role` do escritório resolvido por `current_user`, e não o
     papel global do `User`: um admin global auto-vinculado como `advogado` passa."""
     def check(user=Depends(current_user), db: Session = Depends(get_db)):
         if user["escritorio_id"] is None:
-            raise HTTPException(status_code=403, detail="sem vínculo com o escritório")
+            raise HTTPException(status_code=403, detail=NO_VINCULO_DETAIL)
         vinculo = get_vinculo_by_user_escritorio(db, user["user_id"], user["escritorio_id"])
         if vinculo is None:
-            raise HTTPException(status_code=403, detail="sem vínculo com o escritório")
+            raise HTTPException(status_code=403, detail=NO_VINCULO_DETAIL)
         if vinculo.role != papel:
             raise HTTPException(status_code=403, detail=detail)
         return user

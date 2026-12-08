@@ -250,6 +250,19 @@ def test_escritorio_sem_telefone_e_email_omite_as_clausulas(client):
     assert ", ," not in texto
 
 
+def test_clausula_do_escritorio_profissional_nunca_e_omitida(client):
+    # A spec só permite omitir "Fone" e "e-mail"; o endereço do Escritório é
+    # obrigatório, então a cláusula sai sempre (mesmo com um valor legado vazio).
+    _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "", None, email=None)
+    _seed_usuario(ADVOGADO_B, ESCRITORIO_B, "Ana Souza", oab_numero="9.999")
+    _login_como(ADVOGADO_B, ESCRITORIO_B)
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/procuracao/{cid}")
+    assert r.status_code == 200, r.text
+    texto = _normaliza(_texto(r.content))
+    assert "inscrito(a) na OAB/RN sob o nº 9.999, com escritório profissional situado à" in texto
+
+
 def test_nome_com_marcacao_sai_literal(client):
     _seed_usuario(ADVOGADO_A2, ESCRITORIO_A, "Ana <b>&amp; Cia")
     _login_como(ADVOGADO_A2, ESCRITORIO_A)

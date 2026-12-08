@@ -236,8 +236,10 @@ curl -O http://localhost:8000/api/reports/hipossufencia/1fe3660b-9391-4776-a099-
 - **200** `application/pdf`, `Content-Disposition: attachment; filename=procuracao_por_cliente_{id_cliente}.pdf`. O PDF traz o CPF completo do outorgante (descriptografado).
 - **403** sem vínculo com o escritório, ou com vínculo `assistente` ("apenas advogados vinculados ao escritório podem gerar a procuração").
 - **404** Cliente inexistente ou de outro escritório.
+- **404** Escritório do usuário não encontrado (o vínculo aponta para um Escritório inexistente): "Escritório do usuário não encontrado".
 - **409** advogado sem OAB cadastrada (número ou UF): "OAB do advogado não cadastrada".
 - **422** `id_cliente` fora do formato UUID.
+- **500** CPF do cliente não decifra com a chave atual: "Não foi possível decifrar os dados sensíveis do cliente" (nenhum dado sensível é exposto).
 
 ### Auditoria LGPD
 Cada geração grava uma linha em `logs_acesso` pelo middleware de `/reports`, só com metadados (usuário, rota, método, status). Nunca são registrados os bytes do PDF, o CPF descriptografado nem a OAB do advogado.

@@ -56,7 +56,7 @@ class TimbreEscritorio:
 
 
 @dataclass(frozen=True)
-class DadosDeclarante:
+class DadosCliente:
     nome: str
     estado_civil: str
     profissao: str
@@ -334,7 +334,7 @@ def read_report_logo() -> bytes | None:
 
 def build_report_inputs(
     cliente: Cliente, escritorio: Escritorio, logo: bytes | None
-) -> tuple[TimbreEscritorio, DadosDeclarante]:
+) -> tuple[TimbreEscritorio, DadosCliente]:
     """Cliente + Escritório → DTOs formatados e decifrados para os layouts.
 
     Levanta `SensitiveDataError` se o CPF cifrado não puder ser decifrado.
@@ -345,7 +345,7 @@ def build_report_inputs(
         contato=format_office_contact(escritorio.telefone),
         logo=logo,
     )
-    declarante = DadosDeclarante(
+    declarante = DadosCliente(
         nome=cliente.nome_completo or "",
         estado_civil=format_estado_civil(cliente.estado_civil),
         profissao=cliente.profissao or "",
