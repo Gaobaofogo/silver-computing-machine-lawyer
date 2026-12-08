@@ -1,0 +1,12 @@
+name: repo-explorer
+description: >
+  Subagente especializado em mapear o repositório, localizar definições de funções,
+  rotas, schemas e dependências sem poluir o contexto principal.
+model: deepseek-chat # Modelo rápido e barato sem reasoning_content
+max_turns: 8
+temperature: 0.1
+tools:
+  - find_files
+  - grep_search
+  - read_file_lines # Apenas leitura parcial por intervalo de linhas
+system_prompt_file: ./prompts/repo-explorer.md

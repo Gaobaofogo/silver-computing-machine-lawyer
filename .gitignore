@@ -10,8 +10,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -193,6 +193,8 @@ postgres_data/
 *dados_sensiveis*
 *anonimizacao*
 *backup_cpf*
+# Migrations are code, not data: never hide them behind the patterns above.
+!apps/api/alembic/versions/*.py
 
 # Logs that may contain access to sensitive records
 logs_acesso_sensivel/
@@ -254,6 +256,8 @@ rascunho/
 # General
 # -----------------------------------------------------------------------------
 
+.scratch/*
+
 # Backup
 *.bak
 *.backup
@@ -279,3 +283,5 @@ temp/
 *.tar.gz
 *.tar.bz2
 *.tar.xz
+.vendor/
+.npm-cache/

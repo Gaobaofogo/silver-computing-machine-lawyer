@@ -2,7 +2,11 @@ fastapi
 uvicorn[standard]
 sqlmodel
 psycopg2-binary
-python-jose[cryptography]
+PyJWT
 passlib[bcrypt]
 python-multipart
 httpx
+cryptography>=42
+alembic
+reportlab
+weasyprint  # opcional, para integração com templates HTML

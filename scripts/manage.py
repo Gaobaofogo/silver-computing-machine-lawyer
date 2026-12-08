@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""manage.py — CLI utilitário administrativo do MVP.
+
+Comandos:
+  create-admin   Cria/atualiza o primeiro usuário admin via env ADMIN_LOGIN/ADMIN_PASSWORD
+                 e cria/associa o Escritório "Escritório Principal"."""
+import argparse
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+def _connect(db_url=None):
+    db_url = db_url or os.getenv("DATABASE_URL", "sqlite://")
+    from sqlmodel import Session, create_engine
+    is_sqlite = db_url.startswith("sqlite")
+    return create_engine(
+        db_url,
+        echo=False,
+        connect_args={"check_same_thread": False} if is_sqlite else {},
+    )
+
+
+def _all_models():
+    from apps.api.src.infra import database as database_infra
+    database_infra.init_db()
+
+
+def cmd_create_admin(args):
+    from apps.api.src.models.auth import Role, User
+    from apps.api.src.models.escritorio import Escritorio
+    from apps.api.src.services.auth import hash_password, password_policy
+    from sqlmodel import Session, select
+
+    login = os.getenv("ADMIN_LOGIN")
+    password = os.getenv("ADMIN_PASSWORD")
+    if not login or not password:
+        print("ADMIN_LOGIN/ADMIN_PASSWORD ausentes — configure antes de rodar create-admin.")
+        return 1
+
+    issues = password_policy(password)
+    if issues:
+        print("Senha fraca:")
+        for i in issues:
+            print(f" - {i}")
+        return 2
+
+    engine = _connect()
+    _all_models()
+    with Session(engine) as s:
+        existing = s.exec(select(User).where(User.login == login)).first()
+        admin = None
+        if existing is not None:
+            admin = existing
+            print(f"Admin já existe (login={login}).")
+        else:
+            admin = User(
+                login=login,
+                nome="Administrador",
+                role=Role.ADMIN,
+                senha_hash=hash_password(password),
+            )
+            s.add(admin)
+            s.commit()
+            s.refresh(admin)
+            print(f"Admin criado (login={login}). Troque a senha no primeiro login.")
+
+        # Cria escritório principal se ainda não existir
+        from sqlmodel import select
+        existing_esc = s.exec(select(Escritorio).where(Escritorio.razao_social == "Escritório Principal")).first()
+        if existing_esc is None:
+            esc = Escritorio(
+                razao_social="Escritório Principal",
+                nome_fantasia="Escritório Principal",
+                cnpj="00.000.000/0001-00",  # placeholder; trocar em produção
+                endereco="Endereço principal",
+                telefone="(11) 00000-0000",
+                email="admin@escritorio.test",
+                responsavel_id=admin.user_id,
+            )
+            s.add(esc)
+            s.commit()
+            s.refresh(esc)
+            print(f"Escritório '{esc.razao_social}' criado (id={esc.escritorio_id}).")
+            # Associa registros existentes sem escritorio_id ao novo escritório
+            from apps.api.src.infra.database import init_db
+            from apps.api.src.models.cliente import Cliente
+            from apps.api.src.models.processo import Processo
+            from apps.api.src.models.reclamado import Reclamado
+            from sqlalchemy import update
+            from uuid import UUID
+            esc_id = esc.escritorio_id
+            s.execute(
+                update(Cliente).where(Cliente.escritorio_id.is_(None)).values(escritorio_id=esc_id)
+            )
+            s.execute(
+                update(Processo).where(Processo.id_escritorio.is_(None)).values(id_escritorio=esc_id)
+            )
+            s.execute(
+                update(Reclamado).where(Reclamado.escritorio_id.is_(None)).values(escritorio_id=esc_id)
+            )
+            s.commit()
+            print("Registros legados associados ao Escritório Principal.")
+        else:
+            print(f"Escritório '{existing_esc.razao_social}' já existe (id={existing_esc.escritorio_id}).")
+        # ADR-0008 D6 — admin opera com auto-vínculo advogado no escritório principal
+        from apps.api.src.models.vinculo import VinculoEscritorio
+        esc_final = esc if existing_esc is None else existing_esc
+        if s.exec(
+            select(VinculoEscritorio)
+            .where(VinculoEscritorio.user_id == admin.user_id)
+            .where(VinculoEscritorio.escritorio_id == esc_final.escritorio_id)
+        ).first() is None:
+            s.add(VinculoEscritorio(user_id=admin.user_id, escritorio_id=esc_final.escritorio_id, role="advogado"))
+            s.commit()
+            print(f"Admin auto-vinculado como advogado ao Escritório Principal (id={esc_final.escritorio_id}).")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="manage.py", description="Utilitário administrativo")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("create-admin", help="Cria o primeiro user admin e o Escritório Principal")
+
+    args = parser.parse_args()
+    if args.command == "create-admin":
+        sys.exit(cmd_create_admin(args))
+    else:
+        parser.print_help()
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

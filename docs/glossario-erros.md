@@ -1,0 +1,69 @@
+# Glossário de Erros — API direito-projeto
+
+Catálogo de status codes retornados pela API e das decisões que definem a
+semântica de cada um. Criado pela issue 04c (flag `ativo` no `User`).
+
+## Convenções
+- Corpo de erro no formato FastAPI: `{"detail": "<mensagem>"}`.
+- `401` = problema de autenticação (a credencial apresentada não é válida).
+- `403` = problema de autorização (a credencial é válida, mas o acesso é recusado).
+- `404` = recurso inexistente/invisível (usado também como anti-enumeração em tenant).
+
+## Autenticação e usuários
+
+| Status | Detail (case-insensitive) | Quando ocorre | Semântica |
+|--------|---------------------------|----------------|-----------|
+| 400 | `login/password obrigatorios` | Corpo do login sem `login` ou `password` | Requisição malformada |
+| 401 | `credenciais invalidas` | `login` inexistente **ou** senha errada | Autenticação falhou; não distingue os dois casos de propósito |
+| 401 | `nao autenticado` / `token invalido` | Cookie/token ausente, inválido ou expirado | Autenticação exigida |
+| 403 | `usuario desativado` | Login de `User` com `ativo=false` e senha correta | Credencial válida, acesso recusado |
+| 403 | `apenas advogado ou admin pode informar valor da causa` / `assistente nao pode ...` | Vínculo/role sem permissão | Autorização recusada |
+
+## Decisão (issue 04c): 401 vs 403 para login de desativado
+
+**Escolha: 403 Forbidden, com `detail="usuario desativado"`.**
+
+Racional:
+- `401` indica que a credencial apresentada é inválida. Aqui a senha **é
+  válida**; o que falta é permissão — o `User` existe e autenticou, mas a conta
+  está desligada. `403` é o código correto segundo RFC 9110 (§15.5.4) para
+  "servidor entendeu a requisição, mas recusa autorizá-la".
+- O MVP é de bancada/demonstração; clareza para o operador vale mais do que
+  ocultar a existência da conta. Uma mensagem explícita ("usuario desativado")
+  evita o falso diagnóstico "minha senha parou de funcionar".
+- Alternativa rejeitada (`401` genérico): protegeria contra enumeração de
+  usuários desativados, mas exigiria um segundo canal (ex.: admin) para
+  comunicar a desativação, e o próprio login de usuário inexistente já é
+  indistinguível via `credenciais invalidas`; a decisão de tornar a existência
+  visível aqui é explícita e deliberada, não uma omissão.
+- Verificado após a senha (mesmo fluxo): usuários inativos não vazam pela
+  ordem de verificação — a senha é checada primeiro, então um terceiro não
+  consegue descobrir se uma conta está desativada sem conhecer a senha.
+
+## Tokens de usuários desativados
+
+Decisão mínima (issue 04c): **a desativação barre apenas o login**. Tokens
+JWT já emitidos permanecem válidos até a expiração natural (8h) — o decorator
+não revalida `ativo` em cada requisição. Justificativa: mínimo viável para o
+MVP; a revalidação por request (ou denylist/rotação de `SECRET_KEY`) fica fora
+do escopo da issue 04c e pode ser endereçada em issue futura.
+
+## Decisão (issue 04g): 422 vs 403 para vínculo advogado sem OAB
+
+**Escolha: 422 Unprocessable Content, com `detail` genérico e LGPD-friendly
+(`"vinculo com papel advogado exige oab preenchida"`).**
+
+Racional:
+- `403` implica credencial válida com acesso recusado (autorização); aqui o
+  problema é **estado incompleto do recurso** — falta OAB no `User` para o
+  papel pretendido, não uma negação de permissão. `422` (RFC 9110 §15.5.1)
+  cobre "o servidor entende o tipo de mídia da requisição, mas as instruções
+  são semanticamente inválidas".
+- A mensagem **não vaza** dados sensíveis: não informa se o `User` tem OAB
+  parcial (só número, só UF), não repete o login nem o OAB existente; apenas
+  nomeia o requisito do papel.
+- A guarda vive no serviço (`services/vinculo.py::create_vinculo_checked`) e
+  levanta `ValueError`; **não existe rota HTTP de vínculos hoje** (só GETs de
+  listagem em `main.py`), então o mapeamento `ValueError → 422` fica a cargo
+  do adaptador HTTP quando a rota for criada — escalada registrada no
+  relatório da 04g.

@@ -1,0 +1,45 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+`AGENTS.md` is the primary project guide (domain vocabulary, gitflow, issue tracker, triage labels, skills, TDD rules). Read it first; this file only adds what is needed to build, test and navigate the code.
+
+## Commands
+
+Backend imports are rooted at the repo root (`apps.api.src.*`), so **always set `PYTHONPATH=.`** and run from the repo root:
+
+```bash
+PYTHONPATH=. .venv/bin/pytest apps/api/tests -q                           # all backend tests
+PYTHONPATH=. .venv/bin/pytest apps/api/tests/test_api_cliente.py -q       # one file
+PYTHONPATH=. .venv/bin/pytest apps/api/tests/test_api_cliente.py::test_x  # one test
+PYTHONPATH=. .venv/bin/uvicorn apps.api.src.main:app --reload             # API on :8000 (needs DATABASE_URL, APP_CRYPTO_KEY, DEV_MODE or SECRET_KEY)
+PYTHONPATH=. .venv/bin/python scripts/manage.py create-admin              # first admin (env ADMIN_LOGIN / ADMIN_PASSWORD) + "Escritório Principal"
+```
+
+Frontend: `cd apps/web` and use the `package.json` scripts (`npm run dev` proxies API routes to `API_PROXY_TARGET`, default `localhost:8000`).
+
+Full stack: `docker compose up` (Postgres exposed on host **5433**, API 8000, web 5173). Migrations live in `apps/api/alembic/`.
+
+## Architecture
+
+**Backend (`apps/api/src`)** — FastAPI + SQLModel.
+- `main.py` holds almost all routes directly on `app` (no `APIRouter`s). Data access is centralized in `infra/database.py` (`create_*/get_*/list_*/update_*/delete_*` plus `*_to_dict` serializers); routes call those functions rather than querying inline.
+- `init_db()` runs `create_all` at import time of `main.py`; Alembic migrations exist alongside for schema changes on Postgres.
+- **Tenant isolation (ADR-0008):** `auth/dependencies.py::current_user` reads the JWT from the `access_token` HttpOnly cookie and resolves `escritorio_id` from the user's oldest `VinculoEscritorio`. Business routes use `Depends(require_vinculo(...))`, which returns 403 when the user has no vínculo — including a global admin, who must self-link as `advogado`. `require_role` is only for global admin operations. Rows are filtered/checked against `user["escritorio_id"]` (see `_tenant_matches` in `main.py`).
+- **LGPD:** CPF/CNPJ and other sensitive fields are encrypted at the application level with AES-256 (`services/crypto.py`, key from `APP_CRYPTO_KEY`, 32 bytes base64; ADR-0009). Responses mask them via `utils/lgpd_mask.py`. `middleware/lgpd_audit.py` writes an access log row (`logs_acesso`) for every request to `/clientes`, `/reclamados`, `/processos`, `/movimentos`, `/reports` — metadata only, never document content.
+- Reports (PDF via ReportLab, DejaVuSans font registration) live in `services/report.py`; endpoints `/reports/hipossufencia/{id_cliente}`, `/reports/procuracao/{id_cliente}`, `/api/reports/generate`. See `docs/reports-best-practices.md`.
+- Auth startup is fail-fast: without `SECRET_KEY` the app only boots with `DEV_MODE=true`.
+
+**Backend tests** — `apps/api/tests/conftest.py` swaps `database.engine` for an in-memory SQLite (`StaticPool`) per test and overrides `get_db`; it sets `DEV_MODE` and a test `APP_CRYPTO_KEY`. Override `current_user` via `app.dependency_overrides` (see `_auth_stub.py`) to simulate roles/tenants.
+
+**Frontend (`apps/web/src`)** — React 18 + TypeScript + React Router 6 + TanStack Query + React Hook Form + Tailwind.
+- `lib/api.ts::apiFetch` is the single fetch wrapper: `credentials: 'include'`, typed `ApiError`, and on 401 clears storage and redirects to `/login`. The Vite proxy rewrites `/api/*` to the backend without the prefix and forwards the other domain paths as-is.
+- `hooks/useAuth.tsx` (auth state) and `contexts/OfficeContext.tsx` (current Escritório) wrap the app in `App.tsx`; `RequireRole` and `NoVinculoRedirect` gate routes.
+- Shared UI primitives in `components/ui/`, design tokens in `lib/design-tokens.ts` / `theme/` (ADR-0011, `docs/ui/`). Masked document inputs (`CpfField`, `CnpjField`, `PisPasepField`…) follow ADR-0010 with validators/masks in `lib/`.
+
+## Conventions
+
+- Domain source of truth is `judis-advocacia/GLOSSARY.md` (the only valid glossary; there is none at the root) and ADRs in `judis-advocacia/docs/adr/`. `docs/backend-patterns.md` and `docs/frontend-patterns.md` deliberately contain **no** entity/field definitions — don't add them there.
+- Language: technical identifiers in English; domain names (fields, tables, enums, endpoints) and user-facing/API error messages in Portuguese.
+- Specs live in `docs/specs/<slug>.md`; local tickets in `.scratch/<feature-slug>/issues/`.
+- Skills are project-scoped in `.claude/skills/` (frontend/backend skills as real folders; `mattpocock/skills` as relative symlinks into the `skills_repo/` submodule). Add new skills there, not in `~/.claude/skills`.

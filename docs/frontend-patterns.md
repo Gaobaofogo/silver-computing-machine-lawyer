@@ -1,6 +1,8 @@
 # Padrões Técnicos — Frontend (UI/UX + Fluxos)
 
-Referencia: `GLOSSARY.md` (Cliente = pessoa fisica, Reclamado = PF/PJ, Processo com IdProcesso/DataAutua/ValorCausa/IdArea/IdRito), `AGENTS.md` (ADR-0001: Cliente sempre PF, CPF/EstadoCivil obrigatorios, CNPJ removido), `frontend-skills/baseline-ui`, `frontend-skills/react-patterns`.
+> **Referência apenas de padrões, NÃO definidores de entidades.** Todas as informações sobre campos, estrutura de entidades e regras de domínio estão em `judis-advocacia/GLOSSARY.md`. Neste documento, existem apenas padrões de UI/UX (formulários, navegacão, acessibilidade). Nunca ultrapasse os limites do glossário para definições de modelos.
+
+Referencia: `GLOSSARY.md`, `AGENTS.md` (ADR-0001), `.claude/skills/baseline-ui`, `.claude/skills/react-patterns`.
 
 ---
 
@@ -27,18 +29,13 @@ O código técnico (funções, componentes, módulos) é escrito em **inglês**;
 
 ---
 
-## 2. Vocabulário do Dominio (referencia obrigatoria)
+## 2. Referência única de entidades e campos (NÃO DUPLICAR)
 
-Usar os termos do `GLOSSARY.md` em todos os componentes, rotulos e mensagens:
-
-| Termo | Definicao no doc | Regra de UI |
-|-------|------------------|-------------|
-| **Cliente** | Pessoa fisica, autor do processo. Sempre `Cpf` + `EstadoCivil`. | Campo `CPF` obrigatorio, campo `EstadoCivil` obrigatorio. Nenhum campo `CNPJ`. |
-| **Reclamado** | Parte re. Pode ser PF (`Cpf`) ou PJ (`CNPJ`). | Campo `Tipo` (PF/PJ) selecionavel; condicionalmente mostra CPF ou CNPJ. |
-| **Processo** | Registro judicial (IdProcesso, DataAutua, ValorCausa, IdArea, IdRito, IdReclamado, Observa). | Tela de detalhe mostra todos os campos; `Observa` pode conter dados sensiveis (LGPD). |
-| **Area Juridica** | Especialidade (Trabalhista, Civil, Previdenciario, etc.). | Dropdown com nomes do glossario. |
-| **Rito** | Ordinario, Sumario, Especial. | Dropdown. |
-| **Dados Sensiveis** | CPF, RG, CTPS, PIS/PASEP (LGPD). | Sempre mascarados na exibe; input com `type="password"` ou mascara visual; alertas de privacidade. |
+> **REGRA PARA AGENTES:** Todas as informações sobre entidades (`Cliente`, `Reclamado`, `Processo`, etc.), seus campos, enums (`EstadoCivil`, `Area`, `Rito`, `StatusProcesso`, etc.), value objects (`Cpf`, `ValorCausa`, etc.) e invariantes de domínio estão **apenas** em `judis-advocacia/GLOSSARY.md`. Este documento (frontend-patterns.md) é guia de padrões de UI/UX — **não contém definição de campos nem regras de negócio**.
+>
+> Quando precisar de qualquer campo, atributo, regra de obrigatoriedade, enumeração ou estrutura de entidade, **consulte apenas `judis-advocacia/GLOSSARY.md`**. Não insira informações de definição de entidades neste arquivo nem em nenhum outro documento além do glossário.
+>
+> `GLOSSARY.md` é a fonte única de verdade para o modelo de domínio deste projeto (single-context, conforme `AGENTS.md`).
 
 ---
 
@@ -66,7 +63,7 @@ npx axe-core --tags wcag2a,section508
 
 ## 3.2 Responsive / Breakpoints (Mobile-First)
 
-Referencia: `react-patterns`, `baseline-ui` (design tokens responsivo), `frontend-skills/react-best-practices`.
+Referencia: `react-patterns`, `baseline-ui` (design tokens responsivo), `.claude/skills/react-best-practices`.
 
 Regra: mobile-first — escrever CSS base para telas pequenas, depois aumentar com media queries (`min-width`).
 
@@ -99,7 +96,7 @@ Referencia de implementacao (React / CSS):
 }
 ```
 
-Nota: `frontend-skills/react-patterns` trata Server/Client Components; nao trata responsividade diretamente — esta secao supre essa lacuna.
+Nota: `.claude/skills/react-patterns` trata Server/Client Components; nao trata responsividade diretamente — esta secao supre essa lacuna.
 
 ---
 
@@ -116,35 +113,36 @@ Baseado em `baseline-ui`; nao inventar paleta nova sem decisao de ADR.
 
 ## 4. Componentes de UI (mapeados ao dominio)
 
-### 4.1 Formulario de Cliente (PF obrigatorio)
+### 4.1 Formulario de Cliente (PF obrigatorio) — campos conforme `GLOSSARY.md`
 
 ```tsx
 // Componente: CadastroCliente
-// Regra: Cliente = sempre PF per ADR-0001
-// Campos: Nome, CPF (mascarado), EstadoCivil (select), Observacoes (textarea, LGPD)
-// Nenhum campo CNPJ
+// Regra: Cliente = sempre PF per ADR-0001 (consultar GLOSSARY.md)
+// Campos: consultar GLOSSARY.md §4.2 — CadastroCliente (nome, cpf, estadoCivil, endereco, observacao, etc.)
+// Nenhum campo CNPJ — regra no glossário
 ```
 
 - **CPF**: input com mascara `000.000.000-00`; validacao de digito verificador; label com informacao LGPD.
 - **EstadoCivil**: select (Solteiro, Casado, Divorciado, Viuvio, etc.) — termos do glossario.
 - **Observacoes**: textarea; se conter dados sensiveis, mostrar badge "Dados sensiveis — LGPD".
 
-### 4.2 Formulario de Reclamado (PF ou PJ)
+### 4.2 Formulario de Reclamado (PF ou PJ) — campos conforme `GLOSSARY.md`
 
 ```tsx
 // Componente: CadastroReclamado
-// Regra: Reclamado pode ser PF (Cpf) ou PJ (CNPJ)
-// Campos: Tipo (radio/select), Nome, CPF ou CNPJ condicional, Observacoes
+// Regra: Reclamado pode ser PF (Cpf) ou PJ (CNPJ) — consultar GLOSSARY.md §2.2, §4.2
+// Campos: consultar GLOSSARY.md (nome, cpf/cnpj, tipo PF/PJ, observacoes, etc.)
 ```
 
 - **Tipo**: `PF` ou `PJ`; muda o campo de identificacao.
 - **Validador**: CPF valida com digito; CNPJ valida com digito.
 
-### 4.3 Tela de Processo (detalhe)
+### 4.3 Tela de Processo (detalhe) — campos conforme `GLOSSARY.md`
 
 ```tsx
 // Componente: ProcessoDetalhe
-// Campos: IdProcesso (readonly), DataAutua, ValorCausa (currency), Area (select), Rito (select), Reclamado (link/readonly), Observacoes
+// Campos: consultar GLOSSARY.md §4.1 (processoId, numeroProcesso, dataAutuacao, valorCausa,
+//         idArea, idRito, idCliente, idReclamado, status, observacao, etc.)
 ```
 
 - `ValorCausa`: input com mascara monetaria (ex.: `R$ 10.000,00`).
@@ -222,16 +220,22 @@ Referencia: `react-patterns`, `baseline-ui` (feedback patterns).
 ## 6. Padroes de Formulario (LGPD + Dados Sensiveis)
 
 - **Campos obrigatorios**: `required` + `aria-required="true"`.
-- **Regex de validacao no input** (`CPF`): pattern `^(\d{3}\.\d{3}\.\d{3}-\d{2})$`; `CNPJ` (quando PJ): `^[A-Z0-9]{2}\.[A-Z0-9]{3}\.[A-Z0-9]{3}/[A-Z0-9]{4}-\d{2}$`; nunca permitir valores fora do pattern.
-- **Mascaras**: CPF, CNPJ, telefone — nunca mostrar dados brutos sem mascara.
+- **Máscaras obrigatórias no frontend — CPF, CNPJ, Telefone e CEP**: os quatro campos abaixo DEVEM ter máscara de entrada (`input mask`) no frontend, e o valor submetido na API DEVE já estar no formato mascarado. Nunca enviar dígitos crus (ex.: `00000000000`) para a API — o backend rejeita com `422 Unprocessable Entity`. O objetivo da máscara é garantir que o valor enviado ao backend case exatamente com o regex que o backend valida.
+  - **CPF**: máscara `000.000.000-00` — regex `^\d{3}\.\d{3}\.\d{3}-\d{2}$` (mesmo `CPF_REGEX` do backend: `apps/api/src/schemas/cliente.py` / `schemas/reclamado.py`).
+  - **CNPJ** (quando Reclamado for pessoa jurídica): máscara `00.000.000/0000-00` — regex `^\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}$` (mesmo `CNPJ_REGEX` do backend: `apps/api/src/schemas/cliente.py` / `schemas/reclamado.py`).
+  - **Telefone**: máscara `(99) 9999-9999` ou `(99) 99999-9999` (formato brasileiro, fixo ou celular) — regex de input `^\(\d{2}\) \d{4,5}-\d{4}$`. Nota: o backend hoje valida apenas `min_length=8` e `max_length=20` para `telefone` (`apps/api/src/schemas/cliente.py`); a máscara no frontend é obrigatória para garantir envio consistente e legível, com o regex acima como contrato de UI, mesmo sem regex no schema Pydantic ainda.
+  - **CEP**: máscara `00000-000` — regex de input `^\d{5}-\d{3}$`. Nota: o backend hoje valida apenas `min_length=8` e `max_length=9` para `cep` (`EnderecoSchema` em `apps/api/src/schemas/endereco.py`, usado por Cliente e Reclamado); o formato mascarado (9 caracteres) satisfaz esse limite, e a máscara no frontend é obrigatória para envio consistente e legível, com o regex acima como contrato de UI.
+- **Validação no input**: os campos acima DEVEM recusar (ou normalizar na `onChange`/`onBlur` antes de submeter) qualquer valor que não case com o regex — o backend é a última barreira (`422`), não o único ponto de controle; o frontend também valida.
+- **Mensagens de erro**: usar termos do glossario (ex.: "CPF do Cliente e obrigatorio" nao "Campo CPF invalid."). Quando o backend devolver `422`, o erro de campo `detail` DEVE ser superfície de UI também (ex.: exibir `"CPF fora do pattern ^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}$"`), nunca apenas um `"Erro na API (422)."` genérico.
+- **Mask obrigatória aplica-se a todos os lugares**: formulários (`CadastroCliente`, `CadastroReclamado`), filtros, buscas e exibição de telefone/CPF/CNPJ/CEP em telas de detalhe (nunca exibir valor não mascarado para CPF/CNPJ).
+- **Detalhe da API (contrato)**: o cliente HTTP (`apiFetch`/`lib/api.ts`) DEVE preservar o `body` do erro (`ApiError.body`) para que o componente possa ler o `detail` e exibir a mensagem exata do campo inválido; o laconismo `"Erro na API (<status>)."` é insuficiente para bugs de validação como este.
 - **Confirmacoes**: ao salvar `Cliente`, confirmar que `EstadoCivil` e `CPF` foram preenchidos (ADR-0001).
-- **Mensagens de erro**: usar termos do glossario (ex.: "CPF do Cliente e obrigatorio" nao "Campo CPF invalid.").
 
 ---
 
 ## 6.5 Design Tokens (Referencia a arquivo concreto)
 
-Referencia: `frontend-skills/baseline-ui`, `baseline-ui` (design tokens, composição acessível).
+Referencia: `.claude/skills/baseline-ui`, `baseline-ui` (design tokens, composição acessível).
 
 - **Arquivo de referência**: `styles/design-tokens.css` ou `theme/config.ts` (escolha uma; não inventar paleta sem ADR). Se ainda não existe, criar `styles/design-tokens.css` com variáveis CSS (`--color-primary`, `--spacing-unit`, `--font-base`).
 - **Regras**: nao criar novos tokens de cor sem decisao de arquitetura (ADR). Usar apenas tokens definidos neste arquivo.
@@ -244,6 +248,7 @@ Referencia: `frontend-skills/baseline-ui`, `baseline-ui` (design tokens, composi
 
 - Comentarios de componente devem apontar para `react-patterns` (hooks discipline, Server/Client boundaries).
 - Testes de componente: `React Testing Library`; cobrir fluxo de cadastro de Cliente com CPF valido + CPF invalido.
+- **Nao `assert True` vazio**: cada teste deve validar comportamento real (`toBeInTheDocument`, `toHaveTextContent`, `getByRole`); `expect(...).toBe(true)` sem verificação e falha.
 - Design tokens: consultar `baseline-ui`; nao criar nova paleta sem ADR.
 
 ---
@@ -258,3 +263,21 @@ Referencia: `frontend-skills/baseline-ui`, `baseline-ui` (design tokens, composi
 ---
 
 *Escrito com assistencia de `/grill-with-docs`, `/writing-for-agents`, alinhado a `GLOSSARY.md` e `ADR-0001`. Atualizar quando `GLOSSARY.md` ou ADRs mudarem.*
+
+> **Nota:** A UI do frontend agora segue o **Apple Design System**. Consulte a documentação completa em `docs/ui/apple-design.md` para padrões, tokens e exemplos de componentes reutilizáveis em `components/ui/`.
+
+---
+
+## 9. Data layer (react-query v5, RHF)
+
+Convenções para a camada de dados do frontend (spec §2.4 / ADR-0009):
+
+- **Wrapper único**: toda chamada HTTP passa por `apiFetch<T>(path, init)` em `src/lib/api.ts`. Proibido `fetch` direto em componentes/hooks.
+- **Credenciais**: `credentials: 'include'` sempre (cookie HttpOnly, ADR-0006). Token nunca em localStorage.
+- **Erros tipados**: respostas não-ok lançam `ApiError` com `status` + `body` parseado. 401 limpa auth storage e redireciona para `/login`.
+- **DTOs**: tipos e enums em `src/types/api.ts` (`User`, `Cliente`, `Reclamado`, `Processo`, `Movimento`, `LogAcesso`, `UserOut`, `Area`, `Rito`, `EstadoCivil`, `UF`, `StatusProcesso`). Respostas seguem `{ status, ... }`.
+- **react-query v5** (consolidação em F9): queries por recurso (`['processos']`, `['processo', id]`, `['movimentos', id]`); `queryFn` = `apiFetch`; mutações invalidam as chaves afetadas; sem fetch manual em `useEffect` para dados de servidor. **QueryClient compartilhado** em `src/lib/queryClient.ts` (`staleTime: 0`, `retry: false` em queries e mutations); **sem persistência de cache** (LGPD — dados sensíveis só em memória); React Query Devtools apenas em `DEV`.
+- **React Hook Form**: formulários de cadastro/edição usam RHF + validação declarativa; sem `useState` por campo; erros exibidos via `formState.errors` com `role="alert"`/`aria-describedby`. Migrados para RHF: `CadastroCliente` e `CadastroReclamado` (F3); demais formulários devem seguir o mesmo padrão.
+- **Tailwind / PostCSS**: `tailwind.config.js` + `postcss.config.js` presentes em `apps/web/` (ESM, F1); `src/index.css` com `@tailwind base/components/utilities`; import de `./index.css` em `src/main.tsx`. Não usar CSS-in-JS ad-hoc; utilitários Tailwind + tokens do §6.5.
+- **Rotas / Data-layer**: rotas em `src/App.tsx` (ou router declarativo) com páginas em `src/pages/` (`/processos`, `/processos/novo`, `/processos/:id`, `/admin/auditoria`, `/admin/usuarios`, `/login`); NavBar por role (F8); camada de dados = `apiFetch` + react-query (sem fetch direto); 401 → redirect `/login` via `apiFetch`.
+- **Testes**: mockar `fetch` via `vi.stubGlobal`/`vi.fn`; validar `credentials: 'include'`, parse JSON, `ApiError` em não-ok e redirect em 401 (ver `src/lib/api.test.ts`).

@@ -2,7 +2,7 @@
 
 ## 1. Objetivo
 
-O sistema controla o ciclo de vida de **processos judiciais** para um escritório de advocacia, desde a abertura do processo até o acompanhamento de movimentações, com gestão de **clientes** (autores) e **reclamados** (partes adversas), classificação por **área jurídica** e **rito processual**, e controle de **dados sensíveis** conforme a LGPD (Lei nº 13.709/2018).
+O sistema controla o ciclo de vida de **processos judiciais** para um **escritório de advocacia**, desde a abertura do processo até o acompanhamento de movimentações, com gestão de **clientes** (autores) e **reclamados** (partes adversas), classificação por **área jurídica** e **rito processual**, e controle de **dados sensíveis** conforme a LGPD (Lei nº 13.709/2018).
 
 Os principais conceitos cobertos pelo modelo são: cadastro de processos, vinculação a partes (Cliente/Reclamado), classificação jurídica (Área/Rito), estado civil da pessoa física, controle de acesso por role (advogado, assistente, admin) e registro de auditoria de acesso a dados sensíveis.
 
@@ -12,9 +12,7 @@ Os principais conceitos cobertos pelo modelo são: cadastro de processos, vincul
 
 > Observação: o vínculo 1..1 entre `Cliente` e `Cpf` é modelado como atributo direto embutido no agregado `CadastroCliente`; não há entidade intermediária porque o CPF é parte inseparável do cadastro da parte.
 
-<br>
-
-## 1.1 Personas
+## 2.1 Personas
 
 O `JudisAdvocacia` é operado por profissionais autorizados autenticados via JWT (Keycloak simplificado no MVP):
 
@@ -26,12 +24,15 @@ O `JudisAdvocacia` é operado por profissionais autorizados autenticados via JWT
 
 > Observação: `Advogado` acumula capacidades de `Assistente`; a separação exata de permissões por endpoint fica no middleware FastAPI, não no modelo de domínio. A restrição de domínio para `Assistente` é: não pode alterar nem cadastrar o atributo `valorCausa` do agregado `Processo`. Esta regra é refletida como uma restrição de aplicação, mas está registrada no domínio como uma limitação funcional da persona.
 
+### 2.1.1 Diagrama de contexto — personas, módulos e sistemas externos
+
 ```mermaid
 flowchart TB
     subgraph personas[" "]
         direction TB
         advogado(["👔 <b>Advogado</b><br/><small>Cria, edita, consulta completo; CPF claro</small>"])
-        assistente(["🧑‍💻 <b>Assistente</b><br/><small>Consulta; CPF mascarado; registros de observação</small>"])
+        assistente(["🧑‍💻 <b>Assistente</b><br/><small>Consulta; CPF mascarado; observações</small>"])
+        admin(["🛡️ <b>Admin</b><br/><small>Audita logs; gerencia roles; visão global</small>"])
     end
 
     subgraph sistema["JudisAdvocacia"]
@@ -39,41 +40,46 @@ flowchart TB
         processo["📇 Módulo Processo<br/><small>Cadastro, filtro, atualização</small>"]
         cliente["📋 Módulo Cliente<br/><small>Cadastro, LGPD, pseudonimização</small>"]
         audit["📊 Módulo Auditoria<br/><small>Logs LGPD, acesso sensível</small>"]
+        escritorio["🏢 Escritório<br/><small>Fronteira de tenant (ADR-0008)</small>"]
+        vinculo["🔗 VinculoEscritorio<br/><small>userId + escritorioId + role</small>"]
     end
 
     subgraph externos["Sistemas / Tecnologias"]
         direction TB
-        db[("🐘 PostgreSQL<br/><small>Dados com pgcrypto AES-256</small>")]
+        db[("🐘 PostgreSQL<br/><small>Dados com AES-256 app-level</small>")]
         auth[("🔐 JWT / Keycloak<br/><small>Autenticação e roles</small>")]
     end
 
     advogado -->|cria, atualiza, consulta completo| processo
     advogado -->|cria, atualiza, consulta completo| cliente
+    advogado -->|audita| audit
     assistente -->|consulta, observação| processo
     assistente -->|consulta pseudonimizada| cliente
-    advogado -->|audita| audit
-    assistente -. acumula capacidades de .-> advogado
+    admin -->|audita, gerencia| audit
+    admin -->|cria, gerencia| escritorio
+    assistente -. acumula as capacidades de .-> advogado
 
-    sistema -->|persiste e criptografa| db
+    advogado -->|associado via vínculo| escritorio
+    advogado -->|associado via vínculo| vinculo
+    assistente -->|associado via vínculo| escritorio
+    assistente -->|associado via vínculo| vinculo
+    admin -->|proprietário| escritorio
+
     sistema -->|autentica e obtém papéis| auth
+    sistema -->|persiste e criptografa| db
 
     classDef persona fill:#1f2937,stroke:#f59e0b,stroke-width:2px,color:#f9fafb
     classDef modulo fill:#111827,stroke:#9ca3af,stroke-width:1px,color:#f9fafb
     classDef externo fill:#0f172a,stroke:#38bdf8,stroke-width:1px,color:#e0f2fe,stroke-dasharray:4
-
-    class advogado,assistente persona
-    class processo,cliente,audit modulo
+    class advogado,assistente,admin persona
+    class processo,cliente,audit,escritorio,vinculo modulo
     class db,auth externo
     style personas fill:transparent,stroke:transparent
     style sistema fill:#0b0f19,stroke:#f59e0b,stroke-width:1px,color:#f9fafb
     style externos fill:#0b0f19,stroke:#38bdf8,stroke-width:1px,color:#e0f2fe
 ```
 
-<br><br>
-
----
-
-## 2.1 Value Objects e Enumerações
+## 3. Value Objects e Enumerações
 
 | Namespace | Classe | Tipo | Usada por |
 |---|---|---|---|
@@ -82,15 +88,16 @@ flowchart TB
 | ValueObjects | `Observacao` | Value Object | `Processo`, `CadastroCliente` |
 | ValueObjects | `ValorCausa` | Value Object (**money** — PostgreSQL `money`) | `Processo` |
 | ValueObjects | `Endereco` | Value Object | `CadastroCliente` |
+| ValueObjects | `Oab` | Value Object | `User` |
 | Enumerações | `StatusProcesso` | Enumeração | `Processo` |
 | Enumerações | `StatusCliente` | Enumeração | `CadastroCliente` |
 | Enumerações | `EstadoCivil` | Enumeração | `CadastroCliente` |
 | Enumerações | `Area` | Enumeração | `Processo` |
 | Enumerações | `Rito` | Enumeração | `Processo` |
+| Enumerações | `EstadoCivil` | Enumeração | `CadastroCliente` |
+| Enumerações | `UF` | Enumeração | `Endereco` |
 
----
-
-## 2.2 Entidades
+## 4. Entidades
 
 | Namespace | Entidade | Tipo | Agregado | Mantida em | Responsabilidade |
 |---|---|---|---|---|---|
@@ -98,78 +105,156 @@ flowchart TB
 | Processos | `MovimentoProcessual` | Entidade interna | `Processo` | `JudisAdvocacia` | Movimentações dentro do processo. |
 | Clientes | `CadastroCliente` | Entidade cadastral (raiz) | `CadastroCliente` | `JudisAdvocacia` | Dados pessoais do cliente/reclamado. |
 | Clientes | `Reclamado` | Entidade cadastral | — | `JudisAdvocacia` | Parte adversa, referenciada por `ReclamadoId`. |
+| SistemaCore | `User` | Entidade | — | `JudisAdvocacia` | Usuário do sistema (admin, advogado, assistente). |
 
----
-
-## 2.3 Agregados
+## 5. Agregados
 
 | Namespace | Agregado | Raiz | Entidades internas | Responsabilidade |
 |---|---|---|---|---|
 | Processos | Processo | `Processo` | `MovimentoProcessual` | Controle do ciclo de vida do processo. |
 | Clientes | CadastroCliente | `CadastroCliente` | — | Consistência dos dados sensíveis. |
+| Reclamados | Reclamado | `Reclamado` | — | Parte adversa do processo (PF/PJ). |
+| SistemaCore | User | `User` | — | Autenticação e autorização. |
+
+### 5.1 Diagrama de visão geral — namespaces, agregados, value objects e enumerações
 
 ```mermaid
 classDiagram
     direction LR
 
     namespace Processos {
-        class Processo <<AggregateRoot>>
+        class Processo
         class MovimentoProcessual
     }
 
     namespace Clientes {
-        class CadastroCliente <<AggregateRoot>>
+        class CadastroCliente
     }
 
-    namespace ValueObjects {
-        class NumeroProcesso <<ValueObject>>
-        class Observacao <<ValueObject>>
-        class ValorCausa <<ValueObject>>
-        class Cpf <<ValueObject>>
-        class Cnpj <<ValueObject>>
-    }
-
-    namespace Enumerações {
-        class Area <<enumeration>>
-        class Rito <<enumeration>>
-        class EstadoCivil <<enumeration>>
-        class StatusProcesso <<enumeration>>
-        class StatusCliente <<enumeration>>
+    namespace Reclamados {
+        class Reclamado {
+            +reclamadoId: UUID
+            +escritorioId: UUID
+            +tipo: String <2..2>
+            +cpf: String [0..1]
+            +cnpj: String [0..1]
+            +razao: String [0..1]
+            +nome: String [0..1]
+            +endereco: Endereco
+            +telefone: String [0..1]
+            +email: String [0..1]
+            +estadoCivilId: UUID [0..1]
+            +observacao: String [0..1]
+            +createdAt: DateTime
+            +updatedAt: DateTime
+        }
     }
 
     namespace SistemaCore {
-        class Cliente <<Entity>>
-        class Reclamado <<Entity>>
+        class User
+        class Escritorio
+        class VinculoEscritorio
     }
 
-    Processo "1" --> "1" Area : idArea
-    Processo "1" --> "1" Rito : idRito
-    Processo "1" --> "1" EstadoCivil : idEstadoCivil
-    Processo --> Observacao
-    Processo --> ValorCausa
-    Processo --> NumeroProcesso
+    namespace ValueObjects {
+        class Cpf
+        class Cnpj
+        class NumeroProcesso
+        class ValorCausa
+        class Observacao
+        class Endereco
+        class Oab
+    }
 
+    namespace Enumerações {
+        class Area
+        class Rito
+        class EstadoCivil
+        class UF
+        class StatusProcesso
+        class StatusCliente
+    }
+
+    %% Composições internas aos agregados
+    Processo "1" *-- "0..*" MovimentoProcessual
+
+    %% Associações entre namespaces (referência por ID)
+    Processo "0..*" --> "1" Escritorio : idEscritorio
+    Processo "0..*" --> "1" CadastroCliente : idCliente
+    Processo "0..*" --> "1" Reclamado : idReclamado
+
+    CadastroCliente "0..*" --> "1" Escritorio : escritorioId
+
+    User "0..*" --> "0..*" Escritorio : vinculoEscritorio
+
+    %% Value Objects e enumerações anexas
+    Processo ..> StatusProcesso
+    Processo ..> Area
+    Processo ..> Rito
+    Processo ..> NumeroProcesso
+    Processo ..> ValorCausa
+    Processo ..> Observacao
+
+    CadastroCliente ..> StatusCliente
+    CadastroCliente ..> EstadoCivil
     CadastroCliente --> Cpf
     CadastroCliente --> Endereco
+    CadastroCliente ..> Observacao
 
-    %% Associações entre namespaces
-    Processo "0..*" --> "1" Cliente : idCliente
-    Processo "0..*" --> "1" Reclamado : idReclamado
-    CadastroCliente "1" --> "0..1" Reclamado : referencia
+    User ..> Oab
 
+    classDef aggregateRoot fill:#1f2937,stroke:#f59e0b,stroke-width:2px,color:#f9fafb
+    classDef entity fill:#111827,stroke:#9ca3af,stroke-width:1px,color:#f9fafb
+    classDef valueObject fill:#3b82f6,stroke:#1e40af,stroke-width:1px,color:#f9fafb
+    classDef enumeration fill:#10b981,stroke:#059669,stroke-width:1px,color:#f9fafb
+
+    class Processo aggregateRoot
+    class CadastroCliente aggregateRoot
+    class Reclamado aggregateRoot
+    class User aggregateRoot
+    class MovimentoProcessual entity
+    class VinculoEscritorio entity
+    class Escritorio entity
+    class Cpf valueObject
+    class Cnpj valueObject
+    class NumeroProcesso valueObject
+    class ValorCausa valueObject
+    class Observacao valueObject
+    class Endereco valueObject
+    class Oab valueObject
+    class Area enumeration
+    class Rito enumeration
+    class EstadoCivil enumeration
+    class UF enumeration
+    class StatusProcesso enumeration
+    class StatusCliente enumeration
 ```
 
----
+### 5.2.1 Descrição do Reclamado
+- **Reclamado**: parte adversa em um processo judicial. Pode ser pessoa física (PF) ou pessoa jurídica (PJ).
+- **Atributos**: reclamadoId (PK), escritorioId (FK ao Escritório), tipo (PF/PJ), cpf (para PF), cnpj (para PJ), razao (razão social para PJ), nome, endereco (JSON), telefone, email, estadoCivilId, observacao, createdAt, updatedAt.
+- **Cardinalidade**: 1 por Escritório (pertence exatamente a um Escritório).
 
-### Notação de multiplicidade dos atributos
+## 6. Relações e Cardinalidade
 
-Vale o padrão UML: **atributo sem anotação tem multiplicidade `1`** — é obrigatório. Só a multiplicidade que difere de `1` é anotada ao final da linha: `[0..1]`, `[1..*]`, `<min..max>`.
+- **Processo** pertence a exatamente um **Escritório** (via `escritorioId` no `VinculoEscritorio`).
+- **CadastroCliente** pertence a exatamente um **Escritório**.
+- **Reclamado** pertence a exatamente um **Escritório**.
+- **MovimentoProcessual** pertence a exatamente um **Processo**.
+- **Oab** pertence a exatamente um **User**.
+- **Area**, **Rito**, **EstadoCivil**, **UF**: catálogos **globais** (compartilhados entre escritórios).
+- **Associatividade**: `User` ↔ `Escritório` via `VinculoEscritorio` (N:N com papel `advogado` ou `assistente`).
 
----
+## 6.1 Escritório como fronteira de tenant (multi-tenancy)
 
-## 4.1 Namespace `Processos`
+- **Escritório** é a **entidade raiz** do novo agrupamento de domínio. Todo dado sensível (`Processo`, `CadastroCliente`, `Reclamado`, `MovimentoProcessual`) pertence a exatamente um Escritório.
+- **Admin** é uma **persona global** que administra N escritórios; cada Escritório pertence a exatamente um Admin criador.
+- **Admin** vê apenas os dados dos escritórios que administra (Q18-a).
+- **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação.
+- **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9).
+- **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
 
-### 4.1.1 Modelo
+### 6.2 Modelo detalhado — namespace `Processos`
 
 ```mermaid
 classDiagram
@@ -179,12 +264,13 @@ classDiagram
         class Processo <<AggregateRoot>> {
             +processoId: UUID
             +idCliente: UUID
+            +idEscritorio: UUID
             +idReclamado: UUID
-            +numeroProcesso: String <2..30>
+            +numeroProcesso: String <2..30> [0..1]
             +dataAutuacao: Date [0..1]
-            +valorCausa: money <0..99999999.99>
-            +idArea: UUID
-            +idRito: UUID
+            +valorCausa: Decimal <0..99999999.99>
+            +idArea: Area
+            +idRito: Rito
             +status: StatusProcesso
             +observacao: String <2..2000> [0..1]
             +createdAt: DateTime
@@ -199,6 +285,8 @@ classDiagram
             +descricao: String <2..2000> [0..1]
             +statusAnterior: StatusProcesso [0..1]
             +statusNovo: StatusProcesso [0..1]
+            +createdAt: DateTime
+            +updatedAt: DateTime
         }
     }
 
@@ -229,62 +317,51 @@ classDiagram
         class CadastroCliente {
             <<AggregateRoot>>
             +clienteId: UUID
+            +escritorioId: UUID
         }
     }
 
-    namespace ValueObjects {
-        class Observacao <<ValueObject>>
-        class ValorCausa <<ValueObject>>
-        class NumeroProcesso <<ValueObject>>
-    }
-
     namespace SistemaCore {
-        class Cliente <<Entity>>
-        class Reclamado <<Entity>>
+        class User <<Entity>>
+        class Escritorio <<Entity>>
+        class VinculoEscritorio <<Entity>>
     }
 
+    %% Composição interna ao agregado
     Processo "1" *-- "0..*" MovimentoProcessual
-    Processo ..> StatusProcesso
-    MovimentoProcessual ..> StatusProcesso
 
-    Processo "0..*" --> "1" Cliente : idCliente
+    %% Associações externas (referência por ID)
+    Processo "0..*" --> "1" CadastroCliente : idCliente
     Processo "0..*" --> "1" Reclamado : idReclamado
+    Processo "0..*" --> "1" Escritorio : idEscritorio
     Processo "0..*" --> "1" Area : idArea
     Processo "0..*" --> "1" Rito : idRito
+    Processo "0..*" --> "1" StatusProcesso : status
+
+    MovimentoProcessual ..> StatusProcesso
+
+    note for Processo "Número do processo (CNJ) é opcional — pode<br/>ser cadastrado depois. valorCausa restrito a advogado/admin<br/>(assistente só consulta). Detalhes em 4.1.2."
 ```
 
-### 4.1.2 Descrição dos atributos
-
-#### `{Processo}`
+#### 6.2.1 Descrição dos atributos — `Processo`
 
 | Atributo | Tipo | Mult. | Range | Descrição |
 |---|---|---|---|---|
 | `processoId` | UUID | 1 | — | Identificador da raiz do agregado. |
-| `idCliente` | UUID | 1 | — | Referência obrigatória ao `CadastroCliente` (autor). |
-| `idReclamado` | UUID | 1 | — | Referência obrigatória ao `Reclamado` (parte adversa). |
-| `numeroProcesso` | String | 1 | 2..30 | Número do processo judicial (formato: XXX.YY.ZZZZ...). |
-| `dataAutuacao` | Date | 0..1 | — | Data de autuação; obrigatório quando registrado. |
-| `valorCausa` | **money** | 1 | 0..99999999.99 | Valor monetário da causa (tipo PostgreSQL `money`; preserva 2 casas decimais, evita perda em conversões). |
-| `idArea` | UUID | 1 | — | Referência à área jurídica. |
-| `idRito` | UUID | 1 | — | Referência ao rito processual. |
-| `status` | StatusProcesso | 1 | — | Estado atual do processo; ver 4.1.3. |
-| `observacao` | String | 0..1 | 2..2000 | Observação interna; pode conter dados sensíveis — logada. |
-| `createdAt` | DateTime | 1 | — | Timestamp criação. |
-| `updatedAt` | DateTime | 1 | — | Timestamp última atualização. |
+| `idCliente` | UUID | 1 | — | Referência ao autor (`CadastroCliente`). Obrigatório. |
+| `idEscritorio` | UUID | 1 | — | Escritório (tenant) que contém o processo (ADR-0008). Obrigatório. |
+| `idReclamado` | UUID | 1 | — | Referência à parte adversa (`Reclamado`). Obrigatório. |
+| `numeroProcesso` | String | 0..1 | 2..30 | Número CNJ. **Opcional** — pode ser preenchido após cadastramento. |
+| `dataAutuacao` | Date | 0..1 | — | Data de autuação. Opcional. |
+| `valorCausa` | Decimal | 1 | 0..99999999.99 | Valor da causa. **Restrito a `advogado`/`admin`** — assistente não altera. |
+| `idArea` | Area | 1 | — | Enumeração `Area` (Trabalhista, Cível, Previdenciário, Tributário, Penal). Obrigatório. |
+| `idRito` | Rito | 1 | — | Enumeração `Rito` (Ordinário, Sumário, Especial). Obrigatório. |
+| `status` | StatusProcesso | 1 | — | Estado do processo. Default `CADASTRADO`. Ver máquina de estados (6.2.2). |
+| `observacao` | String | 0..1 | 2..2000 | Observação interna; pode conter dados sensíveis — auditado. |
+| `createdAt` | DateTime | 1 | — | Timestamp de criação. |
+| `updatedAt` | DateTime | 1 | — | Timestamp de atualização. |
 
-#### `{MovimentoProcessual}`
-
-| Atributo | Tipo | Mult. | Range | Descrição |
-|---|---|---|---|---|
-| `movimentoId` | UUID | 1 | — | Identificador do movimento. |
-| `processoId` | UUID | 1 | — | Vínculo obrigatório com `Processo`. |
-| `dataMovimento` | Date | 1 | — | Data do evento no processo. |
-| `tipo` | String | 1 | 2..50 | Tipo do movimento (ex.: petição, resposta, apelacao). |
-| `descricao` | String | 0..1 | 2..2000 | Descrição detalhada. |
-| `statusAnterior` | StatusProcesso | 0..1 | — | Status anterior ao movimento. |
-| `statusNovo` | StatusProcesso | 0..1 | — | Status após o movimento. |
-
-### 4.1.3 Máquina de estados de `StatusProcesso`
+#### 6.2.2 Máquina de estados de `StatusProcesso`
 
 ```mermaid
 stateDiagram-v2
@@ -298,15 +375,27 @@ stateDiagram-v2
     ARQUIVADO --> [*]
 
     note right of CONCLUIDO
-        Estado terminal para consulta. Arquivamento é ação administrativa, não transição automática.
+        Estado terminal para consulta.
+        Arquivamento é ação administrativa,
+        não transição automática.
     end note
 ```
 
----
+#### 6.2.3 Descrição dos atributos — `MovimentoProcessual`
 
-## 4.2 Namespace `Clientes`
+| Atributo | Tipo | Mult. | Range | Descrição |
+|---|---|---|---|---|
+| `movimentoId` | UUID | 1 | — | Identificador da entidade. |
+| `processoId` | UUID | 1 | — | Chave estrangeira para `Processo`. |
+| `dataMovimento` | Date | 1 | — | Data da movimentação processual. |
+| `tipo` | String | 1 | 2..50 | Tipo da movimentação (ex.: petição, despacho, sentença). |
+| `descricao` | String | 0..1 | 2..2000 | Descrição detalhada da movimentação. |
+| `statusAnterior` | StatusProcesso | 0..1 | — | Status antes da movimentação (para auditoria). |
+| `statusNovo` | StatusProcesso | 0..1 | — | Status após a movimentação. |
+| `createdAt` | DateTime | 1 | — | Timestamp de criação. |
+| `updatedAt` | DateTime | 1 | — | Timestamp de atualização. |
 
-### 4.2.1 Modelo
+### 6.3 Modelo detalhado — namespace `Clientes`
 
 ```mermaid
 classDiagram
@@ -315,6 +404,7 @@ classDiagram
     namespace Clientes {
         class CadastroCliente <<AggregateRoot>> {
             +clienteId: UUID
+            +escritorioId: UUID
             +nomeCompleto: String <2..100>
             +cpf: Cpf
             +telefone: String <8..20> [0..1]
@@ -335,7 +425,6 @@ classDiagram
             +uf: UF
             +cep: String <8..9>
         }
-
         class Cpf <<ValueObject>>
         class Cnpj <<ValueObject>>
     }
@@ -386,144 +475,103 @@ classDiagram
         }
     }
 
-    CadastroCliente ..> StatusCliente
-    CadastroCliente ..> EstadoCivil
-    CadastroCliente --> Endereco
+    %% Composição interna ao agregado
+    CadastroCliente "1" *-- "1" Endereco
+
+    %% Associações externas (referência por ID)
     CadastroCliente --> Cpf
+    CadastroCliente --> Cnpj
+    CadastroCliente --> Endereco
+    CadastroCliente --> EstadoCivil
+
+    %% Associações com outros agregados
+    CadastroCliente --> Escritorio : escritorioId
+    CadastroCliente --> User : userId (via vinculo)
+    CadastroCliente --> User : associado via vínculo (advogado/assistente)
 ```
 
-### 4.2.2 Descrição dos atributos
-
-#### `{CadastroCliente}`
+#### 6.3.1 Descrição dos atributos — `CadastroCliente`
 
 | Atributo | Tipo | Mult. | Range | Descrição |
 |---|---|---|---|---|
-| `clienteId` | UUID | 1 | — | Identificador da raiz. |
+| `clienteId` | UUID | 1 | — | Identificador da raiz do agregado. |
+| `escritorioId` | UUID | 1 | — | Referência ao escritório (tenant). Obrigatório. |
 | `nomeCompleto` | String | 1 | 2..100 | Nome completo da parte física ou razão social. |
-| `cpf` | Cpf | 1 | — | CPF criptografado; obrigatório para pessoa física. |
+| `cpf` | Cpf | 1 | — | CPF criptografado (AES-256). Obrigatório para pessoa física. |
 | `telefone` | String | 0..1 | 8..20 | Telefone de contato. |
 | `email` | String | 0..1 | 5..120 | E-mail para notificações. |
-| `endereco` | Endereco | 1 | — | Endereço completo; obrigatório. |
-| `estadoCivilId` | UUID | 1 | — | Referência à `EstadoCivil`; obrigatório para pessoa física (cliente sempre PF). Em caso de menor, `Cpf` e `EstadoCivil` são do responsável legal; menor não é `CadastroCliente` independente. |
+| `endereco` | Endereco | 1 | — | Endereço completo. Obrigatório. |
+| `estadoCivilId` | UUID | 1 | — | Referência à `EstadoCivil`. Obrigatório para pessoa física. |
 | `status` | StatusCliente | 1 | — | Estado do cadastro. |
-| `observacao` | String | 0..1 | 2..2000 | Observação interna; pode conter dados sensíveis — logada. |
-| `createdAt` | DateTime | 1 | — | Timestamp criação. |
-| `updatedAt` | DateTime | 1 | — | Timestamp atualização. |
+| `observacao` | String | 0..1 | 2..2000 | Observação interna; pode conter dados sensíveis. |
+| `createdAt` | DateTime | 1 | — | Timestamp de criação. |
+| `updatedAt` | DateTime | 1 | — | Timestamp de atualização. |
 
----
+#### 6.3.2 Descrição dos atributos — `Endereco`
 
-| Processos | `Processo` | `Cliente` | Clientes | `idCliente` | `0..* → 1` | sim |
-| Processos | `Processo` | `Reclamado` | Clientes | `idReclamado` | `0..* → 1` | sim |
-| Processos | `Processo` | `Area` | Enumerações | `idArea` | `0..* → 1` | sim |
-| Processos | `Processo` | `Rito` | Enumerações | `idRito` | `0..* → 1` | sim |
-| Processos | `Processo` | `StatusProcesso` | Enumerações | `status` | `1 → 1` | sim |
-| Clientes | `CadastroCliente` | `EstadoCivil` | Enumerações | `estadoCivilId` | `0..1 → 1` | não |
-| Clientes | `CadastroCliente` | `Cpf` | ValueObjects | `cpf` | `1 → 1` | sim |
+| Atributo | Tipo | Mult. | Range | Descrição |
+|---|---|---|---|---|
+| `logradouro` | String | 1 | 3..200 | Nome da rua/avenida. |
+| `numero` | String | 1 | 1..10 | Número do endereço. |
+| `complemento` | String | 0..1 | 1..100 | Complemento (apt, apto, etc.). |
+| `bairro` | String | 1 | 2..100 | Bairro ou localidade. |
+| `cidade` | String | 1 | 2..100 | Cidade do endereço. |
+| `uf` | UF | 1 | — | Unidade da federação (UF). Obrigatório. |
+| `cep` | String | 1 | 8..9 | Código postal (8 ou 9 dígitos). Obrigatório. |
 
----
+#### 6.3.3 Descrição dos atributos — `Cpf` e `Cnpj` (Value Objects)
 
-## 4.{M+2} Atributos com obrigatoriedade condicional
+| Valor Object | Tipo | Mult. | Range | Descrição |
+|---|---|---|---|---|
+| `Cpf` | Value Object | 1 | — | CPF criptografado com AES-256 (ADR-0009). Formato: "enc:v1:<base64(nonce || ciphertext+tag)>". |
+| `Cnpj` | Value Object | 1 | — | CNPJ criptografado com AES-256 (ADR-0009). Formato: "enc:v1:<base64(nonce || ciphertext+tag)>". |
 
-| Classe | Atributo | Obrigatório quando | Deve ser nulo quando |
-|---|---|---|---|
+#### 6.3.4 Descrição dos atributos — `Oab` (Value Object)
 
-| `CadastroCliente` | `cpf` | Sempre obrigatório (`1`) | — | Cliente é sempre pessoa física; `EstadoCivil` obrigatório. |
-| `CadastroCliente` | `estadoCivilId` | Pessoa física (CPF obrigatório) | — |
+| Atributo | Tipo | Mult. | Range | Descrição |
+|---|---|---|---|---|
+| `oab_numero` | String | 0..1 | 1..20 | Número da inscrição na OAB. |
+| `oab_uf` | String | 0..1 | 1..2 | Unidade federativa (UF) da inscrição. |
 
----
+#### 6.3.5 Descrição dos atributos — `StatusCliente`
+
+| Atributo | Tipo | Mult. | Range | Descrição |
+|---|---|---|---|---|
+| `status` | StatusCliente | 1 | — | Estado do cadastro. `ATIVO` por padrão. |
+
+#### 6.3.6 Descrição dos atributos — `EstadoCivil`
+
+| Atributo | Tipo | Mult. | Range | Descrição |
+|---|---|---|---|---|
+| `estadoCivil` | EstadoCivil | 1 | — | Estado civil da pessoa física. Obrigatório. |
 
 
-## 5.1 Processo
+## 7. Segurança, LGPD e Auditoria
 
-```text
-Cliente (CadastroCliente) 1 ---- 0..* Processo
-Reclamado (CadastroCliente) 1 ---- 0..* Processo
-Processo 1 ---- 1..* MovimentoProcessual
-```
+- **CPF/CNPJ** (e `Oab`) são armazenados **criptografados** (AES-256 via pgcrypto) e **nunca retornados em texto puro** para `assistente`.
+- **Auditoria LGPD**: a tabela `logs_acesso` registra operação (leitura, escrita, exclusão), usuário, tabela, registro e timestamp para todos os acessos a dados sensíveis (clientes, reclamados, processos com observação).
+- **Middleware LGPD**: registra leitura/escrita a CPF/CNPJ com hora, IP, userId e role.
+- **Pseudonimização**: em ambientes de teste, CPF é substituído por valor fictício (ex.: `***.***.***-XX`).
+- **Formato de campo frontend**: os componentes de campo com máscara (`CpfField`, `CnpjField`, etc.) armazenam o valor já formatado (ex.: `000.000.000-00` para CPF, `00.000.000/0000-00` para CNPJ). Isso garante consistência com o contrato de API do backend, que espera valores formatados. A validação de check digit (módulo 11) ocorre no frontend antes do submit, espelhando as regras de negócio. Em ambientes de teste, valores fictícios seguem o mesmo formato (ex.: `***.***.***-XX` ou `000.000.000-00`).
+- **Restrição de persona**: apenas `advogado` e `admin` podem criar/alterar `valorCausa`; `assistente` só consulta.
 
-Explicação: o Processo pertence a exatamente um Cliente (autor) e um Reclamado (parte adversa). MovimentoProcessual pode ocorrer 0..*. Associação é referência por ID (idCliente, idReclamado), não composição interna.
+## 8. Raízes recomendadas
 
----
+- **Escritório** — entidade raiz do agrupamento de domínio.
+- **CadastroCliente** — entidade cadastral raiz (pessoa física).
+- **Reclamado** — entidade cadastral raiz (pessoa física ou jurídica).
+- **Processo** — entidade raiz do ciclo de vida do processo.
+- **MovimentoProcessual** — entidade interna (0..* dentro de Processo).
 
-# 6. Cadeia central do domínio
+Entidades subordinadas: `MovimentoProcessual`, `Cpf`, `Cnpj`, `Observacao`, `NumeroProcesso`, `ValorCausa`, `Area`, `Rito`, `EstadoCivil`, `UF`.
 
-```text
-CadastroCliente
-  |
-  +--- Processo (autoria / réu)
-         |
-         +--- Area / Rito / EstadoCivil
-         |
-         +--- MovimentoProcessual (ciclo de vida)
-         |
-         +--- Observacao (dados internos / sensíveis)
-```
+## 9. Questões em aberto
 
-Cenário: advogado cadastra CadastroCliente (CPF criptografado, endereço completo). Cria Processo vinculando idCliente, selecionando Area (TRABALHISTA) e Rito (ORDINARIO), incluindo ValorCausa (R$ 15.000). Quando primeira petição registrada, MovimentoProcessual criado, alterando StatusProcesso de CADASTRADO para EM_ANDAMENTO. Apenas Advogado e Admin acessam Cpf em texto claro; Assistente vê apenas CPF pseudonimizado.
+- **Escritório “Escritório Principal”** — será criado automaticamente no primeiro `create-admin` e associado a todos os registros existentes na migration (Q19).
+- **Como o backend sabe o "escritório ativo"?** — escopo na URL (`/escritorios/{escritorioId}/...`) com validação de membership por request (Q16-a).
+- **`logs_acesso` ganha `escritorioId`?** — Sim; nulo apenas em operações globais de admin (criar escritório, gerenciar usuários) (Q17).
+- **Admin vê quais escritórios?** — Apenas os que criou (Q18-a); não vê escritórios de outros admins.
+- **RBAC por escritório** — será implementado via middleware FastAPI com `require_vinculo(escritorio_id, role)` (Q16-a).
+- **Como o admin-advogado se autovincula?** — via endpoint `/vinculos` com OAB preenchida; sem OAB, criação falha.
 
----
-
-# 7. Regras dos agregados
-
-## 7.1 Processo
-
-Raiz: Processo. Entidades internas: MovimentoProcessual (0..*).
-
-Invariantes:
-- MovimentoProcessual.processoId referencia exatamente uma raiz Processo.
-- StatusProcesso só aceita transições listadas; proibidas: ARQUIVADO -> CADASTRADO.
-- idCliente e idReclamado obrigatórios (1).
-- observacao, se presente, deve ser registrada em logs_acesso.
-- `ValorCausa` obrigatório (`1`), mínimo `0`. **Restrição de persona:** apenas `Advogado` (role `advogado`) pode criar ou alterar `ValorCausa`; `Assistente` (role `assistente`) pode consultar, mas não modificar — esta é a distinção de domínio entre as duas personas.
-- statusNovo obrigatório em transições de status.
-
----
-
-# 8. Segurança, LGPD e Auditoria
-
-Todos os campos Cpf/Cnpj criptografados (AES-256 pgcrypto). Nenhum endpoint retorna Cpf claro para assistente. Observacao pode conter dados sensíveis — registrada no log. Middleware FastAPI separa por role.
-
----
-
-# 9. Diagrama simplificado final
-
-```text
-CADASTRO_CLIENTE
-  |
-  +---- PROCESSO
-         |
-         +---- MOVIMENTO_PROCESSUAL
-         |
-         +---- OBSERVACAO
-         |
-         +---- STATUS / VALOR / DATA / NUMERO
-```
-
----
-
-# 10. Raízes recomendadas
-
-Processo
-CadastroCliente
-
-Entidades subordinadas: MovimentoProcessual, Cpf, Cnpj, Observacao, NumeroProcesso, ValorCausa, Area, Rito, EstadoCivil.
-
-Reclamado mantido como referência (não raiz independente no MVP), conforme simplificação do spec.md.
-
----
-
-# 11. Questões em aberto
-
-## 11.1 Pseudonimização CPF — RESOLVIDO
-
-**Resposta:** Sim. `Cpf` é obrigatório (`1`) no `CadastroCliente`. Para `assistente` (role `assistente`), o CPF é pseudonimizado (ex.: `***.***.***-XX` — últimos 3 dígitos visíveis). Para `advogado` e `admin`, retorno em texto claro via middleware FastAPI. **Decisão registrada:** a pseudonimização é uma regra de aplicação (access control), não altera o modelo de domínio; `Cpf` permanece como `ValueObject` obrigatório.
-
-## 11.2 Escopo MovimentoProcessual — RESOLVIDO
-
-**Resposta:** Não. `MovimentoProcessual` permanece subordinado ao agregado `Processo` no MVP (ver `docs/adr/0001-cliente-cpf-uf-estado-civil.md`). (`0..*` interno). Não há raiz independente `MovimentoProcessual`. Movimentações administrativas (ex.: arquivamento) são registradas como `MovimentoProcessual` vinculadas ao `Processo` existente, preservando a consistência transacional da raiz. **Decisão:** manter simplicidade do MVP conforme `spec.md`; se necessário no futuro, avaliar separação em fase 2.
-
----
-
-<!-- CHECKLIST REVISAO (apague antes de publicar) -->
-<!-- [x] Secoes consistentes -->
-<!-- [x] Nenhum marcador {…} restante -->
+(End of file - total 529 lines)

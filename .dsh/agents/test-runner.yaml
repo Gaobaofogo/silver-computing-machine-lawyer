@@ -1,0 +1,12 @@
+name: test-runner
+description: >
+  Subagente responsável por executar suítes de testes, linters e builds,
+  filtrando stack traces longos e diagnosticando falhas de forma isolada.
+model: deepseek-chat
+max_turns: 6
+temperature: 0.0
+tools:
+  - run_terminal
+  - read_file_lines
+  - grep_search
+system_prompt_file: ./prompts/test-runner.md

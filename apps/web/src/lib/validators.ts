@@ -1,0 +1,106 @@
+import { formatCpf, formatCnpj, formatTelefone, formatCep, formatPisPasep, formatRg, formatCpt, formatSerie } from './masks';
+
+export function validarCpf(cpf: string): { valid: boolean; formatted: string } {
+  const cleaned = cpf.replace(/\D/g, '');
+  if (cleaned.length !== 11) {
+    return { valid: false, formatted: formatCpf(cpf) };
+  }
+  const valid = isValidCpf(cleaned);
+  return { valid, formatted: formatCpf(cleaned) };
+}
+
+export function validarCnpj(cnpj: string): { valid: boolean; formatted: string } {
+  const cleaned = cnpj.replace(/\D/g, '');
+  if (cleaned.length !== 14) {
+    return { valid: false, formatted: formatCnpj(cnpj) };
+  }
+  const valid = isValidCnpj(cleaned);
+  return { valid, formatted: formatCnpj(cleaned) };
+}
+
+export function validarEmail(email: string): { valid: boolean } {
+  const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return { valid: regex.test(email) };
+}
+
+export function validarTelefone(telefone: string): { valid: boolean } {
+  const cleaned = telefone.replace(/\D/g, '');
+  return { valid: cleaned.length >= 8 && cleaned.length <= 11 };
+}
+
+export function validarCep(cep: string): { valid: boolean; formatted: string } {
+  const cleaned = cep.replace(/\D/g, '');
+  if (cleaned.length !== 8) {
+    return { valid: false, formatted: formatCep(cleaned) };
+  }
+  const valid = true;
+  return { valid, formatted: formatCep(cleaned) };
+}
+
+export function validarPisPasep(pisPasep: string): { valid: boolean; formatted: string } {
+  const cleaned = pisPasep.replace(/\D/g, '');
+  if (cleaned.length !== 11) {
+    return { valid: false, formatted: formatPisPasep(cleaned) };
+  }
+  const valid = true;
+  const formatted = formatPisPasep(cleaned);
+  return { valid, formatted };
+}
+
+export function validarRg(rg: string): { valid: boolean; formatted: string } {
+  const cleaned = rg.replace(/[^a-zA-Z0-9]/g, '');
+  return { valid: cleaned.length > 0, formatted: formatRg(cleaned) };
+}
+
+export function validarCpt(cpt: string): { valid: boolean; formatted: string } {
+  const cleaned = cpt.replace(/\D/g, '');
+  if (cleaned.length !== 12) {
+    return { valid: false, formatted: formatCpt(cpt) };
+  }
+  const valid = true;
+  const formatted = formatCpt(cleaned);
+  return { valid, formatted };
+}
+
+export function validarSerie(serie: string): { valid: boolean } {
+  const cleaned = serie.replace(/\D/g, '');
+  return { valid: cleaned.length <= 8 };
+}
+
+function isValidCpf(cpf: string): boolean {
+  if (cpf.length !== 11) return false;
+  const firstDigit = calculateCpfDigit(cpf.slice(0, 9));
+  const secondDigit = calculateCpfDigit(cpf.slice(0, 10));
+  return cpf[9] === firstDigit && cpf[10] === secondDigit;
+}
+
+function isValidCnpj(cnpj: string): boolean {
+  if (cnpj.length !== 14) return false;
+  const firstDigit = calculateCnpjDigit(cnpj.slice(0, 12));
+  const secondDigit = calculateCnpjDigit(cnpj.slice(0, 13));
+  return cnpj[12] === firstDigit && cnpj[13] === secondDigit;
+}
+
+function calculateCpfDigit(nineDigits: string): string {
+  let sum = 0;
+  let multiplier = nineDigits.length === 9 ? 10 : 11;
+  for (let i = 0; i < nineDigits.length; i++) {
+    sum += parseInt(nineDigits[i]) * multiplier;
+    multiplier--;
+  }
+  const remainder = sum % 11;
+  return remainder < 2 ? '0' : String(11 - remainder);
+}
+
+function calculateCnpjDigit(twelveDigits: string): string {
+  const digits = twelveDigits.split('').map(Number);
+  const weights = digits.length === 12
+    ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    sum += digits[i] * weights[i];
+  }
+  const remainder = sum % 11;
+  return remainder < 2 ? '0' : String(11 - remainder);
+}
