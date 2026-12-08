@@ -102,7 +102,7 @@ _RITO_LABELS = {
 }
 
 
-def _label(table: Mapping[str, str], value: object) -> str:
+def _lookup_label(table: Mapping[str, str], value: object) -> str:
     raw = getattr(value, "value", value)
     if raw is None:
         return ""
@@ -111,9 +111,9 @@ def _label(table: Mapping[str, str], value: object) -> str:
 
 def format_area(area: object) -> str:
     """Área do Processo → rótulo do Access ("Direito do Trabalho"…); desconhecida → valor cru."""
-    return _label(_AREA_LABELS, area)
+    return _lookup_label(_AREA_LABELS, area)
 
 
 def format_rito(rito: object) -> str:
     """Rito do Processo → rótulo do Access ("Ordinário"…); desconhecido → valor cru."""
-    return _label(_RITO_LABELS, rito)
+    return _lookup_label(_RITO_LABELS, rito)

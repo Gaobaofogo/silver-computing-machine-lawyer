@@ -63,6 +63,7 @@ from apps.api.src.services.access_report import (
     build_outorgado,
     build_report_inputs,
     read_report_logo,
+    reclamado_display_name,
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
@@ -83,6 +84,22 @@ except Exception:
 def _tenant_matches(row_escritorio_id, user) -> bool:
     """True se o registro pertence ao escritório do usuário logado (comparação por str)."""
     return user.get("escritorio_id") is not None and str(row_escritorio_id) == str(user["escritorio_id"])
+
+
+def _parse_uuid(value: str, field: str) -> UUID:
+    """UUID do parâmetro `field`, ou 422 "<field> em formato inválido"."""
+    try:
+        return UUID(value)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail=f"{field} em formato inválido")
+
+
+def _get_cliente_do_escritorio(db, cliente_uuid: UUID, user):
+    """Cliente do escritório do usuário logado, ou 404 (inexistente ou de outro tenant)."""
+    row = get_cliente(db, str(cliente_uuid))
+    if row is None or not _tenant_matches(row.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+    return row
 
 
 def _membro_ou_admin(user, escritorio_id: str, db) -> bool:
@@ -749,14 +766,8 @@ def relatorio_procuracao(
 
     Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
     """
-    try:
-        cliente_uuid = UUID(id_cliente)
-    except (ValueError, AttributeError):
-        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
-
-    row = get_cliente(db, str(cliente_uuid))
-    if row is None or not _tenant_matches(row.escritorio_id, user):
-        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    row = _get_cliente_do_escritorio(db, cliente_uuid, user)
 
     escritorio = get_escritorio(db, user["escritorio_id"])
     if escritorio is None:
@@ -801,31 +812,20 @@ def relatorio_contrato_processos(
     Só rótulos de exibição e o nome do Reclamado: nunca valor da causa,
     documentos ou observações.
     """
-    try:
-        cliente_uuid = UUID(id_cliente)
-    except (ValueError, AttributeError):
-        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    _get_cliente_do_escritorio(db, cliente_uuid, user)
 
-    row = get_cliente(db, str(cliente_uuid))
-    if row is None or not _tenant_matches(row.escritorio_id, user):
-        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
-
-    processos = []
-    for processo, reclamado in list_processos_do_cliente(db, user["escritorio_id"], cliente_uuid):
-        if reclamado is None:
-            reclamado_nome = ""
-        elif reclamado.tipo == "pf":
-            reclamado_nome = reclamado.nome or ""
-        else:
-            reclamado_nome = reclamado.razao or ""
-        processos.append({
+    processos = [
+        {
             "processo_id": str(processo.processo_id),
             "numero_processo": processo.numero_processo,
             "data_autua": processo.data_autua.isoformat() if processo.data_autua else None,
             "area": format_area(processo.id_area),
             "rito": format_rito(processo.id_rito),
-            "reclamado_nome": reclamado_nome,
-        })
+            "reclamado_nome": reclamado_display_name(reclamado),
+        }
+        for processo, reclamado in list_processos_do_cliente(db, user["escritorio_id"], cliente_uuid)
+    ]
     return {"processos": processos}
 
 @app.get(
@@ -845,18 +845,9 @@ def relatorio_contrato(
     O contratado é o advogado logado. Cliente e Processo são filtrados pelo
     escritório do usuário; um Processo de outro Cliente é tratado como inexistente.
     """
-    try:
-        cliente_uuid = UUID(id_cliente)
-    except (ValueError, AttributeError):
-        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
-    try:
-        processo_uuid = UUID(id_processo)
-    except (ValueError, AttributeError):
-        raise HTTPException(status_code=422, detail="id_processo em formato inválido")
-
-    cliente = get_cliente(db, str(cliente_uuid))
-    if cliente is None or not _tenant_matches(cliente.escritorio_id, user):
-        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    processo_uuid = _parse_uuid(id_processo, "id_processo")
+    cliente = _get_cliente_do_escritorio(db, cliente_uuid, user)
 
     processo = get_processo(db, str(processo_uuid))
     if (
@@ -906,7 +897,7 @@ def relatorio_contrato(
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
-@app.get("/admin/logs_acesso",dependencies=[Depends(require_role("admin"))])
+@app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(db: Session = Depends(get_db)):
     """LogsAcesso — somente Administrador (ADR-0007)."""
     from sqlmodel import select

@@ -298,6 +298,38 @@ describe('ClienteList — Contrato por Cliente', () => {
     await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p1.pdf']));
   });
 
+  test('durante a geração o botão da linha mostra "Gerando..." e fica desabilitado', async () => {
+    let release!: () => void;
+    contratoResponse = () => new Promise((r) => { release = () => r(pdf('contrato_por_cliente_c1_p1.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    const linha = screen.getByRole('button', { name: 'Gerar Contrato por Cliente para João da Silva' });
+    await waitFor(() => expect(linha).toHaveTextContent('Gerando...'));
+    expect(linha).toBeDisabled();
+    expect(linha).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Gerar Contrato por Cliente para Maria Oliveira' })).toHaveTextContent('Contrato por Cliente');
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(linha).toHaveTextContent('Contrato por Cliente');
+    expect(linha).toBeEnabled();
+  });
+
+  test('durante a geração Cancelar, X e o fundo não fecham o diálogo', async () => {
+    let release!: () => void;
+    contratoResponse = () => new Promise((r) => { release = () => r(pdf('contrato_por_cliente_c1_p1.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    await within(dialog).findByRole('button', { name: 'Gerando...' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    fireEvent.click(dialog.querySelector('[aria-hidden="true"]')!);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p1.pdf']));
+  });
+
   test('erro na geração mostra o detail do backend no diálogo e não baixa', async () => {
     contratoResponse = () => Promise.resolve(okJson({ detail: 'OAB do advogado não cadastrada' }, 409));
     renderList();

@@ -91,3 +91,25 @@ requisição (um GET com `id_cliente` válido) está correta; quem está incompl
 é **o vínculo já existente**, do qual se tenta emitir um documento. A recusa é
 um conflito com o estado atual do recurso — `409` (RFC 9110 §15.5.10) —
 resolvido cadastrando a OAB, não corrigindo a requisição.
+
+## Relatórios (Contrato por Cliente)
+
+Rotas `GET /reports/contrato/{id_cliente}/processos` (listagem do diálogo) e
+`GET /reports/contrato/{id_cliente}?id_processo=…` (PDF) (spec
+`docs/specs/contrato-por-cliente.md`). As linhas marcadas "só PDF" não ocorrem
+na listagem.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+| 403 | `apenas advogados vinculados ao escritório podem gerar o contrato` | Vínculo com papel `assistente` | Autorização recusada: só o `advogado` vinculado pode ser contratado |
+| 404 | `Cliente não encontrado ou não pertence ao seu escritório` | Cliente inexistente ou de outro escritório | Anti-enumeração em tenant |
+| 404 | `Processo não encontrado para este cliente` | Só PDF: Processo inexistente, de outro escritório ou de outro Cliente | Anti-enumeração em tenant |
+| 404 | `Reclamado do processo não encontrado` | Só PDF: Reclamado do Processo inexistente ou de outro escritório | Recurso inexistente |
+| 404 | `Escritório do usuário não encontrado` | Só PDF: o vínculo aponta para um Escritório que não existe mais | Recurso inexistente |
+| 409 | `OAB do advogado não cadastrada` | Só PDF: advogado logado sem `oab_numero` ou `oab_uf` | Conflito com o estado atual do recurso (mesma decisão da Procuração) |
+| 422 | `id_cliente em formato inválido` | `id_cliente` fora do formato UUID | Requisição semanticamente inválida |
+| 422 | `id_processo em formato inválido` | Só PDF: `id_processo` fora do formato UUID | Requisição semanticamente inválida |
+| 422 | (validação do FastAPI) | Só PDF: `id_processo` ausente da query | Requisição semanticamente inválida |
+| 500 | `Não foi possível decifrar os dados sensíveis do cliente` | Só PDF: CPF cifrado do Cliente não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
+| 500 | `Não foi possível decifrar os dados sensíveis do reclamado` | Só PDF: CPF/CNPJ cifrado do Reclamado não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |

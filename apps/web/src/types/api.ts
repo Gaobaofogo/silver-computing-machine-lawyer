@@ -111,6 +111,17 @@ export interface Movimento {
   status_novo?: StatusProcesso | string | null;
 }
 
+// Processo selecionável no diálogo do Contrato por Cliente
+// (GET /reports/contrato/{id_cliente}/processos): só rótulos de exibição.
+export interface ProcessoContrato {
+  processo_id: string;
+  numero_processo: string | null;
+  data_autua: string | null;
+  area: string;
+  rito: string;
+  reclamado_nome: string;
+}
+
 export interface LogAcesso {
   ts: string;
   ip: string;
@@ -122,6 +133,7 @@ export interface LogAcesso {
   status_code: number;
 }
 
+export interface ProcessosContratoResponse { processos: ProcessoContrato[] }
 export interface LogsResponse extends StatusResponse { logs: LogAcesso[] }
 export interface AdminUser { id?: string; login: string; nome: string; role: 'advogado' | 'assistente' | 'admin' | string; ativo: boolean }
 export interface UsersResponse extends StatusResponse { users: AdminUser[] }
