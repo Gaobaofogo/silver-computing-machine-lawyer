@@ -9,6 +9,8 @@ from apps.api.src.infra import database
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
+from apps.api.tests._partes import seed_partes
+
 TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
 
 _PAYLOAD = {
@@ -30,6 +32,10 @@ def _movimento(proc_id, data="2026-11-10"):
         "tipo": "Petição",
         "descricao": "Primeira petição",
     }
+
+
+def _payload(client):
+    return {**_PAYLOAD, **seed_partes(client)}
 
 
 @pytest.fixture()
@@ -54,10 +60,10 @@ def client():
 
 class TestRotasProcessos:
     def _proc_id(self, client):
-        return client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        return client.post("/processos", json=_payload(client)).json()["processo"]["id"]
 
     def test_post_then_get_roundtrip(self, client):
-        r = client.post("/processos", json=_PAYLOAD)
+        r = client.post("/processos", json=_payload(client))
         assert r.status_code == 201
         proc_id = r.json()["processo"]["id"]
         r2 = client.get(f"/processos/{proc_id}")
@@ -94,13 +100,13 @@ class TestRotasProcessos:
 
 class TestRotasMovimentos:
     def test_post_movimento_for_existing_processo(self, client):
-        proc_id = client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_payload(client)).json()["processo"]["id"]
         out = client.post("/movimentos", json=_movimento(proc_id)).json()
         assert out["status"] == "criado"
         assert out["movimento"]["tipo"] == "Petição"
 
     def test_get_movimentos_filtered_by_processo(self, client):
-        proc_id = client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_payload(client)).json()["processo"]["id"]
         client.post("/movimentos", json=_movimento(proc_id))
         rows = client.get("/movimentos", params={"processo_id": proc_id}).json()["movimentos"]
         assert len(rows) >= 1

@@ -8,6 +8,8 @@ from apps.api.src.infra import database
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
+from apps.api.tests._partes import seed_partes
+
 TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
 
 _PAYLOAD = {
@@ -24,6 +26,10 @@ _PAYLOAD = {
 
 def _movimento(proc_id):
     return {"processo_id": proc_id, "data_movimento": "2026-11-10", "tipo": "Petição"}
+
+
+def _payload(client):
+    return {**_PAYLOAD, **seed_partes(client)}
 
 
 @pytest.fixture()
@@ -48,7 +54,7 @@ def client():
 
 class TestRotasProcessos:
     def test_post_cria_201(self, client):
-        r = client.post("/processos", json=_PAYLOAD)
+        r = client.post("/processos", json=_payload(client))
         assert r.status_code == 201
         assert r.json()["status"] == "criado"
         assert r.json()["processo"]["numero_processo"] == "0001234-56.2026.8.06.0001"
@@ -58,13 +64,13 @@ class TestRotasProcessos:
         assert r.status_code == 422
 
     def test_get_processo(self, client):
-        proc_id = client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_payload(client)).json()["processo"]["id"]
         r = client.get(f"/processos/{proc_id}")
         assert r.status_code == 200
         assert r.json()["status"] == "consultado"
 
     def test_put_processo(self, client):
-        proc_id = client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_payload(client)).json()["processo"]["id"]
         payload = dict(_PAYLOAD)
         payload["observacao"] = "Atualizado"
         r = client.put(f"/processos/{proc_id}", json=payload)
@@ -72,7 +78,7 @@ class TestRotasProcessos:
         assert r.json()["status"] == "atualizado"
 
     def test_delete_processo(self, client):
-        proc_id = client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_payload(client)).json()["processo"]["id"]
         r = client.delete(f"/processos/{proc_id}")
         assert r.status_code == 200
         assert r.json()["status"] == "deletado"
@@ -80,13 +86,13 @@ class TestRotasProcessos:
 
 class TestRotasMovimentos:
     def test_post_movimento_201(self, client):
-        proc_id = client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_payload(client)).json()["processo"]["id"]
         r = client.post("/movimentos", json=_movimento(proc_id))
         assert r.status_code == 201
         assert r.json()["movimento"]["tipo"] == "Petição"
 
     def test_get_movimentos_por_processo(self, client):
-        proc_id = client.post("/processos", json=_PAYLOAD).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_payload(client)).json()["processo"]["id"]
         client.post("/movimentos", json=_movimento(proc_id))
         r = client.get("/movimentos", params={"processo_id": proc_id})
         assert r.status_code == 200

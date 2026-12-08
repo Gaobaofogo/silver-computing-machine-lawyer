@@ -17,6 +17,7 @@ from apps.api.src.models.auth import Role
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.services.auth import create_user
+from apps.api.tests._partes import seed_partes
 
 PW = "Admin#2026a"
 LOGIN = "admin@test"
@@ -81,7 +82,8 @@ def _processo_payload(valor_causa):
 
 
 def _cria_processo(client, cookie, valor_causa):
-    r = client.post("/processos", json=_processo_payload(valor_causa),
+    partes = seed_partes(client, {"access_token": cookie})
+    r = client.post("/processos", json={**_processo_payload(valor_causa), **partes},
                     cookies={"access_token": cookie})
     assert r.status_code == 201
     return r.json()["processo"]["id"]
