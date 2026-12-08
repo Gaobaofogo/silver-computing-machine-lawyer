@@ -1,3 +1,4 @@
+import dataclasses
 from datetime import datetime, timezone
 
 import os
@@ -58,12 +59,14 @@ from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_recl
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
+    build_objeto_contrato,
     build_outorgado,
     build_report_inputs,
     read_report_logo,
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
+from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
 from apps.api.src.services.report_format import format_area, format_rito
 
 app.add_middleware(LGPDAuditMiddleware)
@@ -824,6 +827,84 @@ def relatorio_contrato_processos(
             "reclamado_nome": reclamado_nome,
         })
     return {"processos": processos}
+
+@app.get(
+    "/reports/contrato/{id_cliente}",
+    dependencies=[Depends(require_vinculo_role(
+        "advogado", "apenas advogados vinculados ao escritório podem gerar o contrato",
+    ))],
+)
+def relatorio_contrato(
+    id_cliente: str,
+    id_processo: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera o Contrato por Cliente em PDF para um Processo do Cliente.
+
+    O contratado é o advogado logado. Cliente e Processo são filtrados pelo
+    escritório do usuário; um Processo de outro Cliente é tratado como inexistente.
+    """
+    try:
+        cliente_uuid = UUID(id_cliente)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
+    try:
+        processo_uuid = UUID(id_processo)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="id_processo em formato inválido")
+
+    cliente = get_cliente(db, str(cliente_uuid))
+    if cliente is None or not _tenant_matches(cliente.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+
+    processo = get_processo(db, str(processo_uuid))
+    if (
+        processo is None
+        or not _tenant_matches(processo.id_escritorio, user)
+        or processo.id_cliente != cliente_uuid
+    ):
+        raise HTTPException(status_code=404, detail="Processo não encontrado para este cliente")
+
+    reclamado = get_reclamado(db, processo.id_reclamado)
+    if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Reclamado do processo não encontrado")
+
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+
+    advogado = get_user(db, user["user_id"])
+    if advogado is None or not advogado.oab_numero or not advogado.oab_uf:
+        raise HTTPException(status_code=409, detail="OAB do advogado não cadastrada")
+
+    try:
+        timbre, contratante = build_report_inputs(cliente, escritorio, read_report_logo())
+    except SensitiveDataError:
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível decifrar os dados sensíveis do cliente",
+        )
+    try:
+        objeto = build_objeto_contrato(processo, reclamado)
+    except SensitiveDataError:
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível decifrar os dados sensíveis do reclamado",
+        )
+    # No contrato, as Observações da ficha são as do Processo, não as do Cliente.
+    contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
+    pdf_bytes = generate_contrato_por_cliente(
+        timbre, contratante, build_outorgado(advogado, escritorio), objeto,
+        datetime.now(ZoneInfo("America/Fortaleza")),
+    )
+
+    filename = f"contrato_por_cliente_{cliente_uuid}_{processo_uuid}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 @app.get("/admin/logs_acesso",dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(db: Session = Depends(get_db)):
