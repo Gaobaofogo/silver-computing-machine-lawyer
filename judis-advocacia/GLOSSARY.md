@@ -1,4 +1,4 @@
-# Modelo geral do domínio — JudisAdvocacia — Gestão Processual Judicial
+# Modelo Geral do Domínio — JudisAdvocacia — Gerenciador de Processos Jurídicos
 
 ## 1. Objetivo
 

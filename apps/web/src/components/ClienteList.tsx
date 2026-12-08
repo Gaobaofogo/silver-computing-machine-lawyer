@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../lib/api';
+import { apiDownload, apiErrorMessage, apiFetch } from '../lib/api';
 import { Area } from '../types/api';
 import { ExportButtons } from './ExportButtons';
+import { Button } from './ui/Button';
+import { Input } from './ui/Input';
 
 interface ClienteListItem {
-  id: string;
+  cliente_id: string;
   nome_completo: string;
   cpf: string;
   estado_civil: string;
@@ -30,6 +32,30 @@ interface Filtros {
 const VAZIO: Filtros = { nome_completo: '', cpf: '', estado_civil: '', status: '', area: '' };
 const EXPORT_COLUMNS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'];
 
+type ReportKind = 'hipossuficiencia' | 'procuracao';
+
+// Relatórios PDF por cliente. O nome do arquivo vem do Content-Disposition do
+// backend; fallbackName só é usado se o header faltar.
+const REPORTS: Record<ReportKind, {
+  label: string;
+  path: (id: string) => string;
+  fallbackName: (id: string) => string;
+  errorMessage: string;
+}> = {
+  hipossuficiencia: {
+    label: 'Declaração de Hipossuficiência',
+    path: (id) => `/reports/hipossufencia/${id}`,
+    fallbackName: (id) => `declaracao_hipossufencia_${id}.pdf`,
+    errorMessage: 'Erro ao gerar declaração de hipossuficiência',
+  },
+  procuracao: {
+    label: 'Procuração por Cliente',
+    path: (id) => `/reports/procuracao/${id}`,
+    fallbackName: (id) => `procuracao_por_cliente_${id}.pdf`,
+    errorMessage: 'Erro ao gerar procuração por cliente',
+  },
+};
+
 const buildQuery = (f: Filtros) => {
   const p = new URLSearchParams();
   if (f.nome_completo) p.set('nome_completo', f.nome_completo);
@@ -51,6 +77,24 @@ export const ClienteList: React.FC = () => {
     queryFn: () => apiFetch<ClientesListResponse>(buildQuery(filtros)),
     retry: false,
   });
+
+  // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
+  const [downloading, setDownloading] = useState<{ clienteId: string; report: ReportKind } | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
+    e.stopPropagation();
+    const { path, fallbackName, errorMessage } = REPORTS[report];
+    setDownloadError(null);
+    setDownloading({ clienteId, report });
+    try {
+      await apiDownload(path(clienteId), fallbackName(clienteId));
+    } catch (err) {
+      setDownloadError(apiErrorMessage(err, errorMessage));
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -75,14 +119,8 @@ export const ClienteList: React.FC = () => {
       </div>
 
       <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
-        <label className="text-sm font-medium text-secondary flex flex-col">Nome Completo
-          <input type="text" value={form.nome_completo} onChange={(e) => setForm({ ...form, nome_completo: e.target.value })}
-                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por nome..." />
-        </label>
-        <label className="text-sm font-medium text-secondary flex flex-col">CPF
-          <input type="text" value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })}
-                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por CPF..." />
-        </label>
+        <Input id="nome-completo" label="Nome Completo" placeholder="Buscar por nome..." value={form.nome_completo} onChange={(e) => setForm({ ...form, nome_completo: e.target.value })} />
+        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} />
         <label className="text-sm font-medium text-secondary flex flex-col">Estado Civil
           <select aria-label="Estado Civil" value={form.estado_civil} onChange={(e) => setForm({ ...form, estado_civil: e.target.value })}
                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
@@ -110,13 +148,14 @@ export const ClienteList: React.FC = () => {
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>
-        <button type="submit" className="rounded-md px-4 py-2 text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors">Filtrar</button>
+        <Button type="submit" variant="primary">Filtrar</Button>
       </form>
 
       <div className="flex justify-end">
         <ExportButtons entityType="clientes" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
       </div>
 
+      {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
       {apiError && <p className="text-error text-sm">Erro: {apiError.status ? `HTTP ${apiError.status}` : 'Erro ao carregar clientes'}</p>}
 
       {isLoading ? (
@@ -135,7 +174,7 @@ export const ClienteList: React.FC = () => {
             </thead>
             <tbody>
               {clientes.map((c) => (
-                <tr key={c.id} onClick={() => navigate(`/clientes/${c.id}`)}
+                <tr key={c.cliente_id} onClick={() => navigate(`/clientes/${c.cliente_id}`)}
                     className="border-b border-border hover:bg-surface cursor-pointer transition-colors">
                   <td className="py-2 px-3">{c.nome_completo}</td>
                   <td className="py-2 px-3">{c.cpf}</td>
@@ -150,8 +189,23 @@ export const ClienteList: React.FC = () => {
                     </span>
                   </td>
                   <td className="py-2 px-3">
-                    <button onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.id}`); }}
-                            className="text-primary hover:text-primary/80 transition-colors">Ver</button>
+                    <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}
+>Ver</Button>
+                    {(Object.keys(REPORTS) as ReportKind[]).map((report) => {
+                      const busy = downloading?.clienteId === c.cliente_id && downloading?.report === report;
+                      return (
+                        <Button
+                          key={report}
+                          variant="secondary"
+                          aria-label={`Gerar ${REPORTS[report].label} para ${c.nome_completo}`}
+                          aria-busy={busy}
+                          onClick={(e) => handleReport(e, c.cliente_id, report)}
+                          disabled={downloading !== null}
+                        >
+                          {busy ? 'Gerando...' : REPORTS[report].label}
+                        </Button>
+                      );
+                    })}
                   </td>
                 </tr>
               ))}

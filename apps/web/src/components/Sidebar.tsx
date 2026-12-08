@@ -31,7 +31,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
 
   if (officeLoading) {
     return (
-      <div className="min-h-screen p-6 text-muted text-center">Carregando escritorios...</div>
+      <>
+        <div className="flex items-center gap-2 mb-6 p-4">
+          <span className="text-xl font-bold text-primary">Judis</span>
+        </div>
+        <div className="min-h-screen p-6 text-muted text-center">Carregando escritórios...</div>
+      </>
     );
   }
 

@@ -1,0 +1,6 @@
+# Dependências de teste/desenvolvimento (não entram na imagem de produção).
+# Instalação: pip install -r apps/api/requirements-dev.txt
+-r requirements.txt
+pytest
+pypdf  # inspeção de texto/posições dos PDFs gerados
+Pillow  # testes geram logotipos PNG (from PIL import Image)

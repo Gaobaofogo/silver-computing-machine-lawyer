@@ -18,7 +18,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Table, TableStyle, SimpleDocTemplate, Paragraph, Spacer
+from reportlab.platypus import Table, TableStyle, SimpleDocTemplate, Paragraph, Spacer, HRFlowable
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 
@@ -31,24 +31,83 @@ import os
 _FONT_REGISTERED = False
 
 def _ensure_fonts():
-    """Registra fontes DejaVu se ainda não registradas."""
-    global _FONT_REGISTERED
+    """Registra fontes para suporte a português (DejaVu / Vera / Helvetica)."""
+    global _FONT_REGISTERED, _FONT_FAMILY
     if _FONT_REGISTERED:
         return
-    
-    FONT_DIR = "/usr/share/fonts/truetype/dejavu/"
-    font_files = {
-        "DejaVuSans": os.path.join(FONT_DIR, "DejaVuSans.ttf"),
-        "DejaVuSans-Bold": os.path.join(FONT_DIR, "DejaVuSans-Bold.ttf"),
-        "DejaVuSans-Oblique": os.path.join(FONT_DIR, "DejaVuSans-Oblique.ttf"),
-        "DejaVuSans-BoldOblique": os.path.join(FONT_DIR, "DejaVuSans-BoldOblique.ttf"),
-    }
-    
-    for name, path in font_files.items():
+
+    import reportlab
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    found = {}
+
+    # 1) System DejaVuSans (host dev) — registrar TODAS as variantes da família
+    # (incluindo Bold), caso contrário a tag <b> do Paragraph não encontra a face
+    # e levanta "getTypeFace: no afm found for faceName='DejaVuSans-Bold'".
+    for fam in ["DejaVuSans", "DejaVuSans-Bold", "DejaVuSans-Oblique", "DejaVuSans-BoldOblique"]:
+        path = os.path.join("/usr/share/fonts/truetype/dejavu/", fam + ".ttf")
         if os.path.exists(path):
-            pdfmetrics.registerFont(TTFont(name, path))
-    
-    _FONT_REGISTERED = True
+            pdfmetrics.registerFont(TTFont(fam, path))
+            found[fam] = path
+
+    if found:
+        pdfmetrics.registerFontFamily(
+            "DejaVuSans",
+            normal="DejaVuSans",
+            bold="DejaVuSans-Bold",
+            italic="DejaVuSans-Oblique",
+            boldItalic="DejaVuSans-BoldOblique",
+        )
+        _FONT_REGISTERED = True
+        _FONT_FAMILY = "DejaVuSans"
+    else:
+        # 2) Bundled Vera (ships with ReportLab itself — always available in Docker)
+        base_dir = os.path.join(os.path.dirname(reportlab.__file__), "fonts")
+        # Nomes de arquivo reais do ReportLab: Vera.ttf, VeraBd.ttf, VeraIt.ttf, VeraBI.ttf
+        vera_files = {
+            "Vera": "Vera.ttf",
+            "Vera-Bold": "VeraBd.ttf",
+            "Vera-Oblique": "VeraIt.ttf",
+            "Vera-BoldOblique": "VeraBI.ttf",
+        }
+        for fam, filename in vera_files.items():
+            path = os.path.join(base_dir, filename)
+            if os.path.exists(path):
+                pdfmetrics.registerFont(TTFont(fam, path))
+                found[fam] = path
+
+        if found:
+            pdfmetrics.registerFontFamily(
+                "Vera",
+                normal="Vera",
+                bold="Vera-Bold",
+                italic="Vera-Oblique",
+                boldItalic="Vera-BoldOblique",
+            )
+            _FONT_REGISTERED = True
+            _FONT_FAMILY = "Vera"
+        else:
+            # 3) Built-in Helvetica (last resort — no external files at all)
+            pdfmetrics.registerFont("Helvetica")
+            pdfmetrics.registerFontFamily(
+                "Helvetica",
+                normal="Helvetica",
+                bold="Helvetica-Bold",
+                italic="Helvetica-Oblique",
+                boldItalic="Helvetica-BoldOblique",
+            )
+            _FONT_REGISTERED = True
+            _FONT_FAMILY = "Helvetica"
+
+
+def ensure_fonts() -> str:
+    """Registra a cadeia DejaVu → Vera → Helvetica e devolve o nome da família registrada."""
+    _ensure_fonts()
+    return _FONT_FAMILY
+
+_FONT_FAMILY = "Helvetica"
+
 
 
 class ReportService:
@@ -57,7 +116,7 @@ class ReportService:
     def __init__(self):
         # Configurações padrão
         self.pagesize = A4
-        self.font_family = "DejaVuSans"
+        self.font_family = "Helvetica"  # fallback; overridden after font registration
         self.font_size = 10
         self.title_font_size = 14
         self.header_font_size = 11
@@ -65,6 +124,8 @@ class ReportService:
         
         # Registrar fontes Unicode para suporte a português
         _ensure_fonts()
+        # Ajusta o nome da família de fonte conforme o que foi registrado
+        self.font_family = _FONT_FAMILY
 
     def generate_process_summary(self, 
                                processos: List[Processo], 
@@ -264,6 +325,154 @@ class ReportService:
                                                alignment=TA_RIGHT)))
         
         # Gera PDF
+        doc.build(elements)
+        return response.getvalue()
+
+    def generate_procuracao_declaration(self, cliente: Cliente) -> bytes:
+        """Gera a Procuração por Cliente (tickets 01 a 04).
+
+        Layout baseado no modelo do Access (RptProcuraçãoPorCliente.pdf):
+        cabeçalho da firma no topo, dados pessoais do cliente (nome, CPF,
+        estado civil, profissão, endereço concatenado no formato do Access
+        e observação) e texto de procuração com data de geração.
+        """
+        response = BytesIO()
+        doc = SimpleDocTemplate(
+            response,
+            pagesize=self.pagesize,
+            rightMargin=20 * mm,
+            leftMargin=20 * mm,
+            topMargin=20 * mm,
+            bottomMargin=20 * mm,
+        )
+
+        styles = getSampleStyleSheet()
+        firm_style = ParagraphStyle(
+            'FirmName', parent=styles['Normal'],
+            fontName=self.font_family, fontSize=12, alignment=TA_CENTER,
+            spaceAfter=2,
+        )
+        firm_sub_style = ParagraphStyle(
+            'FirmSub', parent=styles['Normal'],
+            fontName=self.font_family, fontSize=9, alignment=TA_CENTER,
+            spaceAfter=2,
+        )
+        normal_style = ParagraphStyle(
+            'Normal', parent=styles['Normal'],
+            fontName=self.font_family, fontSize=self.font_size, leading=14,
+        )
+        title_style = ParagraphStyle(
+            'Title', parent=styles['Normal'],
+            fontName=self.font_family, fontSize=self.title_font_size,
+            alignment=TA_CENTER, spaceBefore=12, spaceAfter=12,
+        )
+
+        elements = []
+        # Cabeçalho da firma (ticket 01)
+        elements.append(Paragraph("Setor Jurídico - Diniz Macedo Advogados", firm_style))
+        elements.append(Paragraph(
+            "Avenida Professor Antônio Campos, 400 - Costa e Silva - Mossoró - RN",
+            firm_sub_style,
+        ))
+        elements.append(Paragraph(
+            "CEP 59.625-620 - Telefone: (84) 3333-4444",
+            firm_sub_style,
+        ))
+        elements.append(Spacer(1, 16))
+
+        # Título do documento
+        elements.append(Paragraph("Procuração por Cliente", title_style))
+        elements.append(Spacer(1, 12))
+
+        # Identificação do cliente (ticket 02)
+        nome = cliente.nome_completo if cliente.nome_completo else "Nome não informado"
+        elements.append(Paragraph(
+            f"Eu, {nome}, por este instrumento particular de procuração, "
+            "constituto e nomeio o advogado abaixo assinado para me representar em todos os atos "
+            "e atos processuais, judiciais e extrajudiciais, nos termos da legislação vigente.",
+            normal_style,
+        ))
+        elements.append(Spacer(1, 12))
+
+        # Dados pessoais do cliente (ticket 02)
+        cpf_formatado = "Não informado"
+        if cliente.cpf:
+            cpf_formatado = f"{cliente.cpf[:3]}.{cliente.cpf[4:7]}.{cliente.cpf[8:11]}-{cliente.cpf[12:14]}"
+
+        elementos_pessoais = [
+            f"Nome: {nome}",
+            f"CPF: {cpf_formatado}",
+            f"Estado Civil: {cliente.estado_civil.value if cliente.estado_civil else 'Não informado'}",
+        ]
+        if cliente.profissao:
+            elementos_pessoais.append(f"Profissão: {cliente.profissao}")
+        else:
+            elementos_pessoais.append("Profissão: Não informado")
+        if cliente.telefone:
+            elementos_pessoais.append(f"Telefone: {cliente.telefone}")
+        else:
+            elementos_pessoais.append("Telefone: Não informado")
+        if cliente.observacao:
+            elementos_pessoais.append(f"Observação: {cliente.observacao}")
+        else:
+            elementos_pessoais.append("Observação: Não informado")
+
+        elements.append(Paragraph("Dados do cliente:", normal_style))
+        for item in elementos_pessoais:
+            elements.append(Paragraph(item, normal_style))
+        elements.append(Spacer(1, 12))
+
+        # Endereço concatenado no formato do Access (ticket 03)
+        endereco = getattr(cliente, "endereco", None)
+        logradouro = "Endereço não informado"
+        if isinstance(endereco, dict):
+            partes = []
+            if endereco.get("logradouro"):
+                partes.append(endereco["logradouro"])
+            if endereco.get("numero"):
+                partes.append(endereco["numero"])
+            if endereco.get("bairro"):
+                partes.append(endereco["bairro"])
+            if endereco.get("cidade"):
+                partes.append(endereco["cidade"])
+            if endereco.get("uf"):
+                partes.append(endereco["uf"])
+            if endereco.get("cep"):
+                partes.append(endereco["cep"])
+            if endereco.get("complemento"):
+                partes.append(endereco["complemento"])
+            if partes:
+                logradouro = ", ".join(partes)
+        elif isinstance(endereco, str) and endereco:
+            logradouro = endereco
+        elements.append(Paragraph(f"Endereço: {logradouro}", normal_style))
+        elements.append(Spacer(1, 12))
+
+        # Declaração formal de procuração (ticket 04)
+        elements.append(Paragraph(
+            "Declaro, para os devidos fins, que outorgou procuração ao advogado para atuar em "
+            "meu nome, com poderes específicos e gerais para a prática de todos os atos "
+            "processuais necessários à defesa dos meus direitos e interesses, incluindo a "
+            "interposição de recursos, assinatura de petições, acordos e tudo o mais que for "
+            "necessário ao regular trâmite dos procedimentos em que figure como parte.",
+            normal_style,
+        ))
+        elements.append(Spacer(1, 12))
+
+        # Data de geração (ticket 04)
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo("America/Fortaleza")
+            data_geracao = datetime.now(tz).strftime("%d/%m/%Y")
+        except Exception:
+            data_geracao = datetime.now(timezone.utc).strftime("%d/%m/%Y")
+        elements.append(Paragraph(f"Mossoró - RN, {data_geracao}", normal_style))
+        elements.append(Spacer(1, 24))
+
+        # Assinatura
+        elements.append(Paragraph("_______________________________", normal_style))
+        elements.append(Paragraph(nome, normal_style))
+
         doc.build(elements)
         return response.getvalue()
 

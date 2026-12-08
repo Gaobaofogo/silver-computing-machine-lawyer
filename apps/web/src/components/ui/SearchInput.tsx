@@ -13,7 +13,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({ value, onChange, place
     type="text"
     placeholder={placeholder}
     aria-label={ariaLabel}
-    className={`w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary ${disabled ? 'border-surface' : 'text-muted'} ${disabled ? 'text-muted cursor-not-allowed opacity-50' : ''}`}
+    className={`w-full rounded-[var(--radius-medium)] border border-[var(--color-quaternaryLabel)] px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--color-primary)] ${disabled ? 'border-[var(--color-systemFill)]' : 'text-[var(--color-secondaryLabel)]'} ${disabled ? 'text-[var(--color-secondaryLabel)] cursor-not-allowed opacity-50' : ''}`}
     value={value}
     onChange={(e) => onChange(e.target.value)}
     disabled={disabled}

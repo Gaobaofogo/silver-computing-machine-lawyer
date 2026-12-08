@@ -83,3 +83,78 @@ describe('ClienteList', () => {
     await waitFor(() => screen.findByText('Nenhum cliente encontrado.'));
   });
 });
+describe('ClienteList — Declaração de Hipossuficiência', () => {
+  const ROWS = [
+    { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo' },
+    { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Ativo' },
+  ];
+  const pdf = (filename: string) =>
+    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` },
+    });
+
+  let downloads: string[];
+  let reportResponse: () => Promise<Response>;
+
+  beforeEach(() => {
+    downloads = [];
+    reportResponse = () => Promise.resolve(pdf('declaracao_hipossufencia_c1.pdf'));
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: ROWS }));
+      if (url.startsWith('/reports/')) return reportResponse();
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const botaoDeclaracao = (nome: string) =>
+    screen.findByRole('button', { name: `Gerar Declaração de Hipossuficiência para ${nome}` });
+
+  test('chama o endpoint do cliente e baixa com o nome de arquivo enviado pelo servidor', async () => {
+    renderList();
+    fireEvent.click(await botaoDeclaracao('João da Silva'));
+    await waitFor(() => expect(downloads).toEqual(['declaracao_hipossufencia_c1.pdf']));
+    const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]).startsWith('/reports/'));
+    expect(call[0]).toBe('/reports/hipossufencia/c1');
+    expect(call[1]).toMatchObject({ credentials: 'include' });
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+  });
+
+  test('durante a geração só o botão clicado mostra "Gerando..."', async () => {
+    let release!: () => void;
+    reportResponse = () => new Promise((r) => { release = () => r(pdf('declaracao_hipossufencia_c1.pdf')); });
+    renderList();
+    const botao = await botaoDeclaracao('João da Silva');
+    fireEvent.click(botao);
+    await waitFor(() => expect(botao).toHaveTextContent('Gerando...'));
+    expect(screen.getAllByText('Gerando...')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Gerar Procuração por Cliente para João da Silva' }))
+      .toHaveTextContent('Procuração por Cliente');
+    release();
+    await waitFor(() => expect(botao).toHaveTextContent('Declaração de Hipossuficiência'));
+  });
+
+  test('exibe a mensagem de erro do backend', async () => {
+    reportResponse = () => Promise.resolve(okJson({ detail: 'Não foi possível decifrar os dados sensíveis do cliente' }, 500));
+    renderList();
+    fireEvent.click(await botaoDeclaracao('João da Silva'));
+    expect(await screen.findByText(/Não foi possível decifrar os dados sensíveis do cliente/)).toBeInTheDocument();
+    expect(downloads).toEqual([]);
+  });
+
+  test('401 durante o download redireciona para /login', async () => {
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as any);
+    reportResponse = () => Promise.resolve(okJson({ detail: 'não autenticado' }, 401));
+    renderList();
+    fireEvent.click(await botaoDeclaracao('João da Silva'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+  });
+});

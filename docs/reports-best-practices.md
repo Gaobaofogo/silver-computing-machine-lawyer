@@ -70,6 +70,74 @@ O sistema FastAPI expõe um endpoint `GET /api/reports/generate` (hoje genérico
 | **Timestamps sem timezone** | `datetime.now(timezone.utc)` no footer; alguns campos de `createdAt/updatedAt` assumem UTC mas não declaram explicitamente. | Explicitamente anotar `tz=timezone.utc` nos modelos e documentar que todos os timestamps são UTC. |
 | **Repositórios reais (busca de clientes/reclamados/movimentos)** | `list_processos`, `get_cliente`, `get_all_reclamados` levantam `NotImplementedError`. | Implementar repositórios com SQLModel/SQLAlchemy 2.0 `select()` nas funções de infra (`infra/database.py`). |
 | **Margens fixas 20mm** | `SimpleDocTemplate(..., rightMargin=20*mm, ...)` hardcoded. | Caso haja necessidade de layout diferente (ex.: A5, impressão continua), parametrizar nas configs do `ReportService`. |
+| **Query SQL do Access executada "como está"** | Colchetes `[...]` nos nomes de coluna, operador `&` para concatenação, placeholder `[Informe o Código do Cliente]` — sintaxe nativa do Access não reconhecida pelo PostgreSQL. | **Obrigatório:** pré-processar a query antes de usar no backend: (1) remover colchetes, (2) trocar `&` por `||`, (3) substituir placeholder por bind param (`:id_cliente`), (4) mapear nomes com acento (`Observação` → `observacao`), (5) confirmar FKs do INNER JOIN. Ver seção "Pré-processamento de queries SQL do Access" abaixo. |
+
+---
+
+## Pré-processamento de queries SQL do Access (padrão obrigatório)
+
+Toda query SQL oriunda do Microsoft Access **deve passar por pré-processamento** antes de ser usada em código Python/PostgreSQL. As queries do Access usam sintaxe proprietária que falha ou produz resultados errados no PostgreSQL.
+
+### Transformações obrigatórias
+
+| Sintaxe Access | Conversão PostgreSQL | Exemplo |
+|---|---|---|
+| `[Tabela.Campo]` (colchetes) | `campo` (sem aspas, minúsculo, snake_case) | `[Cliente.Endereço]` → `endereco` |
+| `string1 & string2` (concatenação) | `string1 || string2` | `[Endereço] & ", " & [Número]` → `endereco || ', ' || numero` |
+| `WHERE (...) = [Informe o Código do Cliente]` | `WHERE campo = :param` (bind param) | `[Informe o Código do Cliente]` → `:id_cliente` |
+| Nomes com acento (`Observação`, `Profissão`) | Sem acento ou entre aspas duplas (`"Observação"`) | `Observação` → `observacao` |
+| `INNER JOIN` com nomes de tabela/campo Access | Verificar FK no modelo SQLAlchemy atual | `EstadoCivil.IdArea = Cliente.IdEstadoCivil` → validar |
+
+### Exemplo de conversão completa
+
+**Access (original):**
+```sql
+SELECT Cliente.IdCliente, Cliente.Nome, Cliente.CPF, EstadoCivil.Nomenclatura, Cliente.Profissão, 
+[Cliente.Endereço] & ", " & [Cliente.Número] & " - " & [Cliente.Bairro] & " - " & [Cliente.Cidade] & " - " & [Cliente.UF] & " - " & [Cliente.Cep] & " - " & [Cliente.Complemento] AS Logradouro, 
+Cliente.Observação
+FROM EstadoCivil INNER JOIN Cliente ON EstadoCivil.IdArea = Cliente.IdEstadoCivil
+WHERE (((Cliente.IdCliente)=[Informe o Código do Cliente]));
+```
+
+**PostgreSQL (convertida):**
+```sql
+SELECT 
+    cliente.id_cliente, 
+    cliente.nome, 
+    cliente.cpf, 
+    estado_civil.nomenclatura, 
+    cliente.profissao, 
+    (cliente.endereco || ', ' || cliente.numero || ' - ' || 
+     cliente.bairro || ' - ' || cliente.cidade || ' - ' || 
+     cliente.uf || ' - ' || cliente.cep || ' - ' || 
+     cliente.complemento) AS logradouro, 
+    cliente.observacao
+FROM estado_civil INNER JOIN cliente ON estado_civil.id_area = cliente.id_estado_civil
+WHERE cliente.id_cliente = :id_cliente
+```
+
+### Layout visual padrão (para relatórios baseados em template do Access)
+
+Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos e a formatação exatos do PDF original** — não invente campos, parágrafos ou dados que não estejam nele.
+
+- **Declaração de Hipossuficiência:** a fonte da verdade do layout (timbre, ficha do autor com Observações, texto da declaração, data, assinatura, rodapé e coordenadas) é a spec [`docs/specs/declaracao-hipossuficiencia.md`](specs/declaracao-hipossuficiencia.md), conferida contra `docs/specs/RptDeclaraçãoHipossuficiência.pdf`.
+- Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
+- Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
+- Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
+- **Logotipo:** lido do arquivo em `REPORT_LOGO_PATH` (variável de ambiente) e centralizado no eixo do timbre. Sem a variável, com arquivo ilegível (registra um aviso no log, sem o conteúdo) ou com imagem inválida, o relatório sai sem logo e o texto do timbre sobe para o espaço da caixa.
+
+**Fontes:** a Declaração de Hipossuficiência usa primeiro a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/`. Se os TTFs não existirem, cai na cadeia de `_ensure_fonts()` (DejaVuSans → Vera → Helvetica) via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada. Os demais relatórios do `ReportService` continuam chamando `_ensure_fonts()` no `__init__`.
+
+### Checklist reutilizável (copie para cada nova spec de relatório)
+
+- [ ] Query Access identificada e convertida (colchetes, `&`, placeholder, acentos, FKs)
+- [ ] Layout visual mapeado e confirmado contra o PDF de referência (ver spec do relatório)
+- [ ] Endpoint backend com tenant isolation (`require_vinculo()` + `_tenant_matches`)
+- [ ] CPF formatado `XXX.XXX.XXX-XX` no PDF
+- [ ] Data/hora `DD/MM/AAAA HH:MM:SS` no fuso `America/Fortaleza`
+- [ ] Botão frontend na lista (`/clientes`), `fetch` GET, download automático via `Content-Disposition: attachment`
+- [ ] Acessibilidade: `aria-label`, loading state, toast de sucesso/erro
+- [ ] Testes: 200 + PDF válido, 422 UUID inválido, 404 cross-tenant, conteúdo PDF validado
 
 ---
 

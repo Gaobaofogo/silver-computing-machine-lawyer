@@ -11,6 +11,7 @@ export default defineConfig({
     proxy: {
       // Cadastros chamam /api/...; backend serve sem prefixo.
       '^/api/(.*)$': { target: apiTarget, changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, '') },
+      '/reports': { target: apiTarget, changeOrigin: true },
       '/auth': { target: apiTarget, changeOrigin: true },
       '/me': { target: apiTarget, changeOrigin: true },
       '/processos': { target: apiTarget, changeOrigin: true },

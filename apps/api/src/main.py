@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 import os
 import secrets
+import urllib.parse
 from uuid import UUID
 from fastapi import FastAPI, HTTPException, Depends, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -52,6 +53,11 @@ from decimal import Decimal
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_reclamado
+from zoneinfo import ZoneInfo
+from apps.api.src.infra.database import SensitiveDataError
+from apps.api.src.services.declaracao_hipossuficiencia import (
+    build_declaracao_inputs, generate_declaracao_hipossuficiencia, read_report_logo,
+)
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -663,6 +669,103 @@ def generate_process_report(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": "attachment; filename=relatorio_processos.pdf"}
+    )
+
+@app.get("/reports/hipossufencia/{id_cliente}", dependencies=[Depends(require_vinculo())])
+def relatorio_hipossufencia(
+    id_cliente: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera Declaração de Hipossuficiência em PDF para um cliente específico.
+
+    Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
+    """
+
+    # Valida formato do UUID do cliente
+    try:
+        cliente_uuid = UUID(id_cliente)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
+
+    # Busca cliente com isolamento de tenant
+    row = get_cliente(db, str(id_cliente))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+
+    # Isolamento cross-tenant: 404 se registro pertencer a outro escritório
+    if not _tenant_matches(row.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+
+    try:
+        timbre, declarante = build_declaracao_inputs(row, escritorio, read_report_logo())
+    except SensitiveDataError:
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível decifrar os dados sensíveis do cliente",
+        )
+    pdf_bytes = generate_declaracao_hipossuficiencia(
+        timbre, declarante, datetime.now(ZoneInfo("America/Fortaleza"))
+    )
+
+    # Usa apenas filename= (sem filename=*) para compatibilidade com o test client;
+    # o filename*= pode ser adicionado futuramente quando o client for corrigido.
+    filename = f"declaracao_hipossufencia_{id_cliente}.pdf"
+    headers = {
+        "Content-Disposition": f"attachment; filename={filename}"
+    }
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers=headers
+    )
+
+@app.get("/reports/procuracao/{id_cliente}", dependencies=[Depends(require_vinculo())])
+def relatorio_procuracao(
+    id_cliente: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera Procuração por Cliente em PDF para um cliente específico.
+
+    Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
+    """
+    from apps.api.src.services.report import ReportService
+
+    # Valida formato do UUID do cliente
+    try:
+        cliente_uuid = UUID(id_cliente)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
+
+    # Busca cliente com isolamento de tenant
+    row = get_cliente(db, str(id_cliente))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+
+    # Isolamento cross-tenant: 404 se registro pertencer a outro escritório
+    if not _tenant_matches(row.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+
+    # Gera PDF da procuração por cliente
+    service = ReportService()
+    pdf_bytes = service.generate_procuracao_declaration(row)
+
+    if not pdf_bytes:
+        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+
+    filename = f"procuracao_por_cliente_{id_cliente}.pdf"
+    headers = {
+        "Content-Disposition": f"attachment; filename={filename}"
+    }
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers=headers
     )
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])

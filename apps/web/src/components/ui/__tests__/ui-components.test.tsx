@@ -20,9 +20,19 @@ describe('UI base components', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  test('Button forwards disabled, type and aria attributes', () => {
+    const onClick = vi.fn();
+    render(<Button type="submit" disabled aria-label="Gerar relatório" onClick={onClick}>Gerar</Button>);
+    const btn = screen.getByRole('button', { name: 'Gerar relatório' });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('type', 'submit');
+    fireEvent.click(btn);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
   test('Button supports variant primary', () => {
     render(<Button variant="primary">Primario</Button>);
-    expect(screen.getByRole('button', { name: 'Primario' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: 'Primario' })).toHaveClass('bg-[var(--color-primary)]');
   });
 
   test('Input renders label and placeholder', () => {
