@@ -27,7 +27,8 @@ const CLIENTES = [
 ];
 const RECLAMADOS = [
   { reclamado_id: 'r1', tipo: 'pf', nome: 'Carlos Souza', cpf: '***.***.***-35', cnpj: null, razao: null },
-  { reclamado_id: 'r2', tipo: 'pj', nome: null, cpf: null, cnpj: '***.***.***/***-81', razao: 'Empresa Alfa Ltda' },
+  { reclamado_id: 'r2', tipo: 'pj', nome: null, cpf: null, cnpj: '**.***.***/****-81', razao: 'Empresa Alfa Ltda' },
+  { reclamado_id: 'r3', tipo: 'pf', nome: null, cpf: '***.***.***-47', cnpj: null, razao: null },
 ];
 
 type PostHandler = (body: Record<string, unknown>) => Promise<Response>;
@@ -140,7 +141,7 @@ describe('ProcessoList — Novo Processo', () => {
     const reclamado = within(dialog).getByRole('combobox', { name: /^Reclamado/ });
     fireEvent.focus(reclamado);
     fireEvent.change(reclamado, { target: { value: 'alfa' } });
-    expect(inList(dialog, 'Reclamado').getByRole('option').textContent).toBe('Empresa Alfa Ltda — ***.***.***/***-81');
+    expect(inList(dialog, 'Reclamado').getByRole('option').textContent).toBe('Empresa Alfa Ltda — **.***.***/****-81');
     fireEvent.change(reclamado, { target: { value: 'carlos' } });
     expect(inList(dialog, 'Reclamado').getByRole('option').textContent).toBe('Carlos Souza — ***.***.***-35');
     expect(document.body.textContent).not.toContain('52998224725');
@@ -172,7 +173,9 @@ describe('ProcessoList — Novo Processo', () => {
     await fillRequired();
     fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '1234567-89.2026.1.23.4567' } });
     fireEvent.change(within(dialog).getByLabelText(/^Data de autuação/), { target: { value: '2026-02-01' } });
-    fireEvent.change(within(dialog).getByLabelText(/^Valor da causa/), { target: { value: '15000.50' } });
+    const valor = within(dialog).getByLabelText(/^Valor da causa/);
+    fireEvent.change(valor, { target: { value: '1500050' } });
+    expect(valor).toHaveValue('R$ 15.000,50');
     fireEvent.change(within(dialog).getByLabelText(/^Observação/), { target: { value: 'Caso urgente' } });
     submit();
     await waitFor(() => expect(postCalls()).toHaveLength(1));
@@ -219,6 +222,49 @@ describe('ProcessoList — Novo Processo', () => {
     expect(within(dialog).getByText('2001/2000')).toBeInTheDocument();
   });
 
+  test('contador da observação conta o texto aparado que é enviado', async () => {
+    renderList();
+    const dialog = await openModal();
+    await fillRequired();
+    fireEvent.change(within(dialog).getByLabelText(/^Observação/), { target: { value: '   a   ' } });
+    expect(within(dialog).getByText('1/2000')).toBeInTheDocument();
+    submit();
+    expect(await within(dialog).findByText(/ao menos 2 caracteres/)).toBeInTheDocument();
+    expect(postCalls()).toHaveLength(0);
+  });
+
+  test('valor da causa com máscara monetária envia decimal simples', async () => {
+    renderList('advogado');
+    const dialog = await openModal();
+    await fillRequired();
+    const valor = within(dialog).getByLabelText(/^Valor da causa/);
+    fireEvent.change(valor, { target: { value: 'R$ 10.000,00' } });
+    expect(valor).toHaveValue('R$ 10.000,00');
+    submit();
+    await waitFor(() => expect(postCalls()).toHaveLength(1));
+    expect(postedBody().valor_causa).toBe('10000.00');
+  });
+
+  test('Reclamado sem nome nem razão aparece como "(sem nome)"', async () => {
+    renderList();
+    const dialog = await openModal();
+    fireEvent.focus(within(dialog).getByRole('combobox', { name: /^Reclamado/ }));
+    expect(await within(dialog).findByRole('option', { name: '(sem nome) — ***.***.***-47' })).toBeInTheDocument();
+  });
+
+  test('seta para baixo com a lista fechada abre na primeira opção', async () => {
+    renderList();
+    const dialog = await openModal();
+    const cliente = within(dialog).getByRole('combobox', { name: /^Cliente/ });
+    fireEvent.focus(cliente);
+    await within(dialog).findByRole('option', { name: /Maria da Silva/ });
+    fireEvent.keyDown(cliente, { key: 'Escape' });
+    expect(within(dialog).queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.keyDown(cliente, { key: 'ArrowDown' });
+    fireEvent.keyDown(cliente, { key: 'Enter' });
+    expect(cliente).toHaveValue('Maria da Silva — ***.***.***-25');
+  });
+
   test('assistente não vê nem envia valor da causa', async () => {
     renderList('assistente');
     const dialog = await openModal();
@@ -239,6 +285,15 @@ describe('ProcessoList — Novo Processo', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Processo cadastrado com sucesso.');
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos$/);
   });
+
+  test('o toast de sucesso some sozinho', async () => {
+    renderList();
+    await openModal();
+    await fillRequired();
+    submit();
+    await screen.findByRole('status');
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument(), { timeout: 6000 });
+  }, 10000);
 
   test('reabrir o modal após salvar começa com o formulário limpo', async () => {
     renderList();

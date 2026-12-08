@@ -106,11 +106,20 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   URL.revokeObjectURL(url);
 }
 
-/** Mensagem legível de um erro da API: `detail` do backend quando houver, senão `fallback`. */
+/**
+ * Mensagem legível de um erro da API: `detail` do backend quando for texto, as `msg` de uma
+ * lista de erros de validação (`detail: [{msg}]`) unidas por "; ", senão `fallback`.
+ */
 export const apiErrorMessage = (err: unknown, fallback: string): string => {
   if (err instanceof ApiError) {
     const detail = (err.body as { detail?: unknown } | null)?.detail;
     if (typeof detail === 'string' && detail) return detail;
+    if (Array.isArray(detail)) {
+      const messages = detail
+        .map((d) => (d as { msg?: unknown } | null)?.msg)
+        .filter((m): m is string => typeof m === 'string' && m !== '');
+      if (messages.length) return messages.join('; ');
+    }
   }
   return fallback;
 };

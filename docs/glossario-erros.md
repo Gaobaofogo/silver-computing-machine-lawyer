@@ -113,3 +113,25 @@ na listagem.
 | 422 | (validação do FastAPI) | Só PDF: `id_processo` ausente da query | Requisição semanticamente inválida |
 | 500 | `Não foi possível decifrar os dados sensíveis do cliente` | Só PDF: CPF cifrado do Cliente não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
 | 500 | `Não foi possível decifrar os dados sensíveis do reclamado` | Só PDF: CPF/CNPJ cifrado do Reclamado não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
+
+## Processos (cadastro)
+
+Rota `POST /processos` (spec `docs/specs/processo-cadastro-modal.md`).
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+| 403 | `apenas advogado ou admin pode informar valor da causa` | Assistente envia `valor_causa` | Autorização recusada (ADR-0001) |
+| 422 | `cliente não encontrado no escritório` | `id_cliente` inexistente ou de outro escritório | Corpo referencia uma entidade inválida |
+| 422 | `reclamado não encontrado no escritório` | `id_reclamado` inexistente ou de outro escritório | Corpo referencia uma entidade inválida |
+| 422 | (validação do Pydantic) | Número CNJ fora do padrão, Observação fora de 2..2000 caracteres, valor da causa negativo, acima de 99.999.999,99 ou com mais de 2 casas | Requisição semanticamente inválida |
+
+### Por que 422 e não 404 para Cliente/Reclamado
+
+O recurso da rota (`/processos`) existe; o que está errado é **um id dentro do
+corpo**, que não aponta para um Cliente ou Reclamado do escritório. Um 404
+diria que a URL não existe; aqui a requisição é bem formada mas
+semanticamente inválida — `422`. A mesma mensagem cobre "inexistente" e "de
+outro escritório", para não revelar dados de outros tenants (ADR-0008). As
+checagens rodam depois da checagem de permissão do valor da causa, então o 403
+da assistente continua tendo precedência.

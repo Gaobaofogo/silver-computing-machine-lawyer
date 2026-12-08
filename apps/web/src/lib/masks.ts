@@ -122,8 +122,30 @@ export function maskCpfLgpd(value: string | null | undefined): string {
   return `***.***.***-${digits.length >= 2 ? digits.slice(-2) : '**'}`;
 }
 
-// LGPD: CNPJ mascarado para exibição (só os 2 últimos dígitos), aceita valor cru ou já mascarado.
+/** LGPD: CNPJ mascarado para exibição (`**.***.***\/****-XX`), aceita valor cru ou já mascarado. */
 export function maskCnpjLgpd(value: string | null | undefined): string {
   const digits = (value ?? '').replace(/\D/g, '');
-  return `***.***.***/***-${digits.length >= 2 ? digits.slice(-2) : '**'}`;
+  return `**.***.***/****-${digits.length >= 2 ? digits.slice(-2) : '**'}`;
+}
+
+/** Máximo de dígitos do valor monetário: 99.999.999,99 (limite do backend). */
+const MOEDA_MAX_DIGITS = 10;
+
+/**
+ * Máscara monetária (`R$ 10.000,00`): os dígitos digitados preenchem a partir dos centavos.
+ * Vazio quando não há dígitos.
+ */
+export function formatMoeda(value: string): string {
+  const digits = value.replace(/\D/g, '').replace(/^0+/, '').slice(0, MOEDA_MAX_DIGITS);
+  if (!digits) return '';
+  const padded = digits.padStart(3, '0');
+  const reais = padded.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `R$ ${reais},${padded.slice(-2)}`;
+}
+
+/** Converte o valor mascarado (`R$ 10.000,00`) no decimal simples que a API espera (`10000.00`). */
+export function parseMoeda(value: string): string {
+  const masked = formatMoeda(value);
+  if (!masked) return '';
+  return masked.replace(/[^\d,]/g, '').replace(',', '.');
 }
