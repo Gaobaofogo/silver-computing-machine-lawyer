@@ -11,6 +11,7 @@ from apps.api.src.models.auth import Role
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.services.auth import create_user
+from apps.api.tests._partes import seed_partes
 
 PW = "Admin#2026a"
 PERSONAS = ["admin@test", "adv@test", "ass@test"]
@@ -56,8 +57,8 @@ def _cliente_body():
             "estado_civil": "Solteiro"}
 
 
-def _processo_body(com_valor=True, status="Cadastrado"):
-    p = {"id_cliente": str(uuid4()), "id_reclamado": str(uuid4()),
+def _processo_body(com_valor=True, status="Cadastrado", partes=None):
+    p = {**(partes or {"id_cliente": str(uuid4()), "id_reclamado": str(uuid4())}),
          "numero_processo": "0001234-56.2026.8.06.0001",
          "id_area": "Trabalhista", "id_rito": "Ordinario", "status": status}
     if com_valor:
@@ -77,7 +78,8 @@ def _id_cliente(client):
     return r.json()["cliente"]["id"]
 
 def _id_processo(client, login="admin@test", **kw):
-    r = client.post("/processos", json=_processo_body(**kw), cookies=_login(client, login))
+    cookies = _login(client, login)
+    r = client.post("/processos", json=_processo_body(partes=seed_partes(client, cookies), **kw), cookies=cookies)
     assert r.status_code == 201
     return r.json()["processo"]["id"]
 
@@ -129,13 +131,15 @@ def test_cliente_excluir_permissao(client, login, expected):
 
 @pytest.mark.parametrize("login", PERSONAS)
 def test_processo_criar_sem_valor_3_personas(client, login):
-    r = client.post("/processos", json=_processo_body(com_valor=False), cookies=_login(client, login))
+    cookies = _login(client, login)
+    r = client.post("/processos", json=_processo_body(com_valor=False, partes=seed_partes(client, cookies)), cookies=cookies)
     assert r.status_code == 201
 
 
 @pytest.mark.parametrize("login,expected", [("ass@test", 403), ("adv@test", 201), ("admin@test", 201)])
 def test_processo_criar_com_valor_permissao(client, login, expected):
-    r = client.post("/processos", json=_processo_body(com_valor=True), cookies=_login(client, login))
+    cookies = _login(client, login)
+    r = client.post("/processos", json=_processo_body(com_valor=True, partes=seed_partes(client, cookies)), cookies=cookies)
     assert r.status_code == expected
 
 

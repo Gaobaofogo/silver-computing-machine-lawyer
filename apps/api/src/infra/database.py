@@ -66,12 +66,13 @@ def create_processo(session, payload, escritorio_id):
         id_reclamado=payload.id_reclamado,
         numero_processo=payload.numero_processo,
         data_autua=payload.data_autua,
-        valor_causa=Decimal(str(payload.valor_causa)),
         id_area=payload.id_area,
         id_rito=payload.id_rito,
         status=payload.status,
         observacao=payload.observacao,
     )
+    if payload.valor_causa is not None:
+        row.valor_causa = Decimal(str(payload.valor_causa))
     session.add(row)
     session.commit()
     session.refresh(row)
@@ -441,6 +442,7 @@ def create_reclamado(session, payload, escritorio_id):
         cpf=_enc_sensivel(payload.cpf),
         cnpj=_enc_sensivel(payload.cnpj),
         razao=payload.razao,
+        nome=payload.nome,
         endereco=_endereco_for_payload(payload.endereco),
     )
     session.add(row)
@@ -475,6 +477,7 @@ def update_reclamado(session, reclamado_id, payload, escritorio_id=None):
     row.cpf = _enc_sensivel(payload.cpf)
     row.cnpj = _enc_sensivel(payload.cnpj)
     row.razao = payload.razao
+    row.nome = payload.nome
     row.endereco = _endereco_for_payload(payload.endereco)
     row.updated_at = datetime.now().astimezone()
     session.add(row)
@@ -508,6 +511,7 @@ def reclamado_to_dict(row) -> dict:
         "cpf": _dec_sensivel(row.cpf),
         "cnpj": _dec_sensivel(row.cnpj),
         "razao": row.razao,
+        "nome": row.nome,
         "endereco": endereco_dict,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,

@@ -270,6 +270,12 @@ def listar_reclamados(
 def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = Depends(get_db)):
     if p.valor_causa is not None and not can_alter_valor_causa(user["role"]):
         raise HTTPException(status_code=403, detail="apenas advogado ou admin pode informar valor da causa")
+    cliente = get_cliente(db, p.id_cliente)
+    if cliente is None or not _tenant_matches(cliente.escritorio_id, user):
+        raise HTTPException(status_code=422, detail="cliente não encontrado no escritório")
+    reclamado = get_reclamado(db, p.id_reclamado)
+    if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
+        raise HTTPException(status_code=422, detail="reclamado não encontrado no escritório")
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 

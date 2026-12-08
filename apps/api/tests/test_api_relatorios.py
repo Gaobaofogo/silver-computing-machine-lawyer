@@ -9,6 +9,8 @@ from apps.api.src.infra import database
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
+from apps.api.tests._partes import seed_partes
+
 TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
 TEST_CLIENTE_ID = str(uuid4())
 TEST_RECLAMADO_ID = str(uuid4())
@@ -53,7 +55,7 @@ def criar_cliente_e_processo(client):
     assert cliente_resp.status_code == 201
     
     # Cria processo
-    processo_resp = client.post("/processos", json=PAYLOAD_PROCESSO)
+    processo_resp = client.post("/processos", json={**PAYLOAD_PROCESSO, **seed_partes(client)})
     assert processo_resp.status_code == 201
     return processo_resp.json()["processo"]["id"]
 
