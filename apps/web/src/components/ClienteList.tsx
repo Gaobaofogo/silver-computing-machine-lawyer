@@ -84,6 +84,9 @@ export const ClienteList: React.FC = () => {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   // Cliente cujo diálogo "Contrato por Cliente" está aberto.
   const [contratoCliente, setContratoCliente] = useState<{ id: string; nome: string } | null>(null);
+  // Contrato do cliente aberto no diálogo está sendo gerado agora.
+  const [contratoGerando, setContratoGerando] = useState(false);
+  const reportBusy = downloading !== null || contratoGerando;
 
   const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
     e.stopPropagation();
@@ -203,20 +206,26 @@ export const ClienteList: React.FC = () => {
                           aria-label={`Gerar ${REPORTS[report].label} para ${c.nome_completo}`}
                           aria-busy={busy}
                           onClick={(e) => handleReport(e, c.cliente_id, report)}
-                          disabled={downloading !== null}
+                          disabled={reportBusy}
                         >
                           {busy ? 'Gerando...' : REPORTS[report].label}
                         </Button>
                       );
                     })}
-                    <Button
-                      variant="secondary"
-                      aria-label={`Gerar Contrato por Cliente para ${c.nome_completo}`}
-                      onClick={(e) => { e.stopPropagation(); setContratoCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
-                      disabled={downloading !== null}
-                    >
-                      Contrato por Cliente
-                    </Button>
+                    {(() => {
+                      const busy = contratoGerando && contratoCliente?.id === c.cliente_id;
+                      return (
+                        <Button
+                          variant="secondary"
+                          aria-label={`Gerar Contrato por Cliente para ${c.nome_completo}`}
+                          aria-busy={busy}
+                          onClick={(e) => { e.stopPropagation(); setContratoCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
+                          disabled={reportBusy}
+                        >
+                          {busy ? 'Gerando...' : 'Contrato por Cliente'}
+                        </Button>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))}
@@ -231,7 +240,11 @@ export const ClienteList: React.FC = () => {
       )}
 
       {contratoCliente && (
-        <ContratoPorClienteDialog cliente={contratoCliente} onClose={() => setContratoCliente(null)} />
+        <ContratoPorClienteDialog
+          cliente={contratoCliente}
+          onClose={() => setContratoCliente(null)}
+          onGeneratingChange={setContratoGerando}
+        />
       )}
     </section>
   );

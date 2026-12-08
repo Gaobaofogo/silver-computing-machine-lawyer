@@ -218,22 +218,22 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
 | Element | Position / style |
 |---|---|
 | Letterhead + rule 1 | identical to the Declaração / Procuração |
-| Title | centered, baseline ≈ 159, bold 16, grey, **no** letter-spacing |
-| "1- DAS PARTES" | x ≈ 50, ≈ 182, regular 11, grey |
-| "CONTRATANTE" | x ≈ 50, ≈ 202, regular 11, grey |
-| Author block | same columns as the Procuração (Estado Civil x ≈ 324, Profissão x ≈ 417, CPF x ≈ 433), first label row ≈ 220, then ≈ 252, ≈ 283 |
-| Rule 2 → "CONTRATADO" | rule ≈ 19 below the last Observações line, "CONTRATADO" ≈ 12 below it |
-| CONTRATADO body | x 50 → 557, regular ≈ 9.7, justified, same leading as the Procuração body; rule 3 ≈ 8.5 below the agreement paragraph |
-| "2 - O OBJETO DO CONTRATO" | ≈ 18.5 below rule 3; four rows ≈ 15 apart; labels regular grey x ≈ 50, values bold x ≈ 303 |
-| Sections 3–6 | heading regular 11 grey; body regular ≈ 9.7, justified; ≈ 18 between a heading baseline and its first line; ≈ 22 between the end of a body and the next heading |
-| Honorários table | x 50 → 542, column split ≈ 285; thin dark borders; light-green fill (≈ `#E2EFD9`); cell text regular ≈ 9.2, left column left-aligned, right column justified; padding ≈ 3; single-line row ≈ 17 high; rows grow with wrapped text |
-| Continuation page top | content starts ≈ 24 below the top of the page, with no letterhead and no title (in the reference the table's first baseline is at ≈ 24) |
-| "7 - DURAÇÃO E RESCISÃO" / "8 - FORO" | as the other sections, ≈ 10 below the table |
-| Date line | centered, regular 9, ≈ 33 below the last paragraph of 8 |
-| Cliente signature | line 173 → 420, ≈ 37 below the date line; caption italic 9, ≈ 10 below |
-| Advogado signature | line ≈ 54 below the Cliente caption; name and OAB in italics on two lines, ≈ 10 apart |
-| Witnesses | "Testemunha N:" x ≈ 53, regular 9 grey; its line 113 → 448; "CPF:" right-aligned at x ≈ 108, line 113 → 306; ≈ 16 between a Testemunha line and its CPF line, ≈ 26 between the two witnesses |
-| Footer | rule ≈ 786 (43 → 552); "Página X de Y" right-aligned, ≈ 797, regular 9 |
+| Title | centered, baseline 159, bold 16, grey, **no** letter-spacing |
+| "1- DAS PARTES" | x 50, 185, regular 11, grey |
+| "CONTRATANTE" | x 50, 205, regular 11, grey |
+| Author block | same columns as the Procuração (Estado Civil x 324, Profissão x 417, CPF x 433); label rows 223, 254.5, 286.5 (a row moves down when the previous one grew); label → value 14.5, value leading 12.1, last value line → next label ≥ 17 |
+| Rule 2 → "CONTRATADO" | rule 19.5 below the last Observações line, "CONTRATADO" 16.5 below it |
+| CONTRATADO body | x 50 → 557, regular 9.7, justified, leading 11.9; qualification 19.5 below "CONTRATADO"; agreement paragraph one leading + 6 below the qualification; rule 3 8.5 below the agreement paragraph |
+| "2 - O OBJETO DO CONTRATO" | 18.5 below rule 3; first row 19 below the heading, four rows 15 apart; size 10; labels regular grey x 50, values bold x 303 |
+| Sections 3–6 | heading regular 11 grey, x 50; body regular 9.7, justified; 20 between a heading baseline and its first line; 20.5 from the last Objeto row to "3 - ATIVIDADE"; 23.5 between the end of a body and the next heading; 22 between paragraphs of one section |
+| Honorários table | x 46.5 → 555, column split 285; borders 0.5 `#262626`; fill `#E2EFD9`; top border 14 below the "Disposição…" line; cell text regular 9.2, leading 11.8, left column left-aligned, right column justified; padding 4; first baseline 12 below the top border, bottom border 5.2 below the last baseline (single-line row 17.2 high); rows grow with wrapped text, the shorter cell centered vertically |
+| Continuation page top | no letterhead and no title; the first block starts at y 24 (a table row's top border, as in the reference, or a heading/paragraph baseline) |
+| "7 - DURAÇÃO E RESCISÃO" / "8 - FORO" | as the other sections; heading 7 is 22 below the table's bottom border |
+| Date line | centered, regular 9, 33 below the last paragraph of 8 |
+| Cliente signature | line 173 → 420.5, 37 below the date line; caption italic 9, 11.7 below the line, centered on the line |
+| Advogado signature | line 42.3 below the Cliente caption; name and OAB in italics on two lines, 11 apart |
+| Witnesses | first "Testemunha 1:" 28.5 below the OAB caption; "Testemunha N:" x 53.5, regular 9 grey, its line 114 → 448.3; "CPF:" right-aligned at x 108, line 114 → 306.5; lines 1.2 above their baseline; 21 between a Testemunha baseline and its CPF baseline, 21.7 between a CPF baseline and the next Testemunha |
+| Footer | rule 786.6 (42.5 → 558.6); "Página X de Y" right-aligned at x 551, baseline 799, regular 9 |
 
 ### Flow and pagination
 

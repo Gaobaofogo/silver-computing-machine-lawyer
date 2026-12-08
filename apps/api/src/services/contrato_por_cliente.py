@@ -13,10 +13,8 @@ from datetime import datetime
 from functools import partial
 from xml.sax.saxutils import escape
 
-from reportlab.lib.colors import HexColor, black
+from reportlab.lib.colors import HexColor
 from reportlab.lib.enums import TA_JUSTIFY, TA_LEFT
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Paragraph
 
 from apps.api.src.services.access_report import (
     AGREEMENT_TEXT,
@@ -30,6 +28,7 @@ from apps.api.src.services.access_report import (
     THIN_RULE_WIDTH,
     TITLE_SIZE,
     VALUE_GREY,
+    BaselineParagraph,
     DadosCliente,
     DadosObjetoContrato,
     DadosOutorgado,
@@ -37,7 +36,7 @@ from apps.api.src.services.access_report import (
     Flow,
     Page,
     TimbreEscritorio,
-    draw_author_block,
+    draw_cliente_block,
     draw_footer,
     draw_letterhead,
     qualification_markup,
@@ -137,15 +136,7 @@ _HEADING_X = 50
 _PARTES_Y = 185
 _CONTRATANTE_Y = 205
 
-# Ficha do contratante: mesmas colunas da Procuração.
-_LEFT_COL = 50
-_ESTADO_CIVIL_COL = 324
-_PROFISSAO_COL = 417
-_RIGHT_COL = 433  # CPF
-_COLUMN_GAP = 5
-_NOME_WIDTH = 270
-_WIDE_WIDTH = 378
-_FULL_WIDTH = 552 - _LEFT_COL
+# Ficha do contratante (colunas em `access_report.draw_cliente_block`).
 _LABEL_ROWS_Y = (223, 254.5, 286.5)
 _FIELD_STYLE = FieldStyle(label_to_value=14.5, value_leading=12.1, value_to_next_label=17)
 
@@ -219,49 +210,13 @@ _footer = partial(
 )
 
 
-class _Text:
-    """Parágrafo do ReportLab posicionado pela primeira linha base."""
-
-    def __init__(self, p: Page, markup: str, *, x: float, width: float, size: float,
-                 leading: float, alignment=TA_JUSTIFY):
-        style = ParagraphStyle(
-            "contrato", fontName=p.regular, fontSize=size, leading=leading,
-            alignment=alignment, textColor=black,
-        )
-        self._p = p
-        self._x = x
-        self._size = size
-        self._para = Paragraph(markup, style)
-        _, self._height = self._para.wrap(width, PAGE_H)
-        self.lines = max(len(self._para.blPara.lines), 1)
-        # Extensão abaixo da primeira linha base.
-        self.depth = self._height - leading
-
-    def draw(self, first_baseline: float) -> None:
-        top = first_baseline - self._size  # o Paragraph põe a 1ª linha base fontSize abaixo do topo
-        self._para.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
-
-
-def _body(p: Page, markup: str) -> _Text:
-    return _Text(p, markup, x=_BODY_X, width=_BODY_WIDTH, size=_BODY_SIZE,
+def _body(p: Page, markup: str) -> BaselineParagraph:
+    return BaselineParagraph(p, markup, x=_BODY_X, width=_BODY_WIDTH, size=_BODY_SIZE,
                  leading=_BODY_LEADING)
 
 
 def _heading(p: Page, y: float, text: str) -> None:
     p.text(_HEADING_X, y, text, p.regular, _HEADING_SIZE, LABEL_GREY)
-
-
-def _author_block(p: Page, d: DadosCliente) -> float:
-    """Desenha a ficha do contratante; devolve a última linha base usada."""
-    rows = [
-        [(_LEFT_COL, _NOME_WIDTH, "Informações do Autor", d.nome),
-         (_ESTADO_CIVIL_COL, _PROFISSAO_COL - _ESTADO_CIVIL_COL - _COLUMN_GAP, "Estado Civil", d.estado_civil),
-         (_PROFISSAO_COL, RIGHT_MARGIN - _PROFISSAO_COL, "Profissão", d.profissao)],
-        [(_LEFT_COL, _WIDE_WIDTH, "Endereço", d.endereco),
-         (_RIGHT_COL, RIGHT_MARGIN - _RIGHT_COL, "CPF", d.cpf)],
-        [(_LEFT_COL, _FULL_WIDTH, "Observações", d.observacoes)],
-    ]
-    return draw_author_block(p, _FIELD_STYLE, list(zip(_LABEL_ROWS_Y, rows)))
 
 
 class _TableRow:
@@ -272,7 +227,7 @@ class _TableRow:
 
     def __init__(self, p: Page, left: str, right: str):
         def cell(text, x0, x1, alignment):
-            return _Text(p, escape(text), x=x0 + _TABLE_PAD, width=x1 - x0 - 2 * _TABLE_PAD,
+            return BaselineParagraph(p, escape(text), x=x0 + _TABLE_PAD, width=x1 - x0 - 2 * _TABLE_PAD,
                          size=_CELL_SIZE, leading=_CELL_LEADING, alignment=alignment)
 
         self._p = p
@@ -314,7 +269,7 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, generated_at, total)
     _heading(p, _PARTES_Y, PARTES_HEADING)
     _heading(p, _CONTRATANTE_Y, CONTRATANTE_HEADING)
     flow = Flow(
-        p, _author_block(p, contratante), total,
+        p, draw_cliente_block(p, _FIELD_STYLE, _LABEL_ROWS_Y, contratante), total,
         content_limit_y=_CONTENT_LIMIT_Y, continuation_top_y=_CONTINUATION_TOP_Y,
         draw_title=None, draw_footer=_footer,
     )

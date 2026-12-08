@@ -12,29 +12,24 @@ from datetime import datetime
 from functools import partial
 from xml.sax.saxutils import escape
 
-from reportlab.lib.colors import black
-from reportlab.lib.enums import TA_JUSTIFY
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Paragraph
-
 from apps.api.src.services.access_report import (
     AGREEMENT_TEXT,
     CARLITO_FONT_DIR,
     CENTER_X,
     LABEL_GREY,
     LEFT_MARGIN,
-    PAGE_H,
     RIGHT_MARGIN,
     SIGNATURE_RULE_WIDTH,
     THIN_RULE_WIDTH,
     VALUE_GREY,
+    BaselineParagraph,
     DadosCliente,
     DadosOutorgado,
     FieldStyle,
     Flow,
     Page,
     TimbreEscritorio,
-    draw_author_block,
+    draw_cliente_block,
     draw_footer,
     draw_letterhead,
     draw_spaced_title,
@@ -83,15 +78,7 @@ _TITLE_Y = 158
 _HEADING_SIZE = 11
 _OUTORGANTE_X, _OUTORGANTE_Y = 49, 191
 
-# Ficha do outorgante (sem Telefone; Observações em toda a largura).
-_LEFT_COL = 50
-_ESTADO_CIVIL_COL = 324
-_PROFISSAO_COL = 417
-_RIGHT_COL = 433  # CPF
-_COLUMN_GAP = 5
-_NOME_WIDTH = 270
-_WIDE_WIDTH = 378
-_FULL_WIDTH = 552 - _LEFT_COL
+# Ficha do outorgante (colunas em `access_report.draw_cliente_block`).
 _LABEL_ROWS_Y = (209, 241, 273)
 _FIELD_STYLE = FieldStyle(label_to_value=14.5, value_leading=12.5, value_to_next_label=17.5)
 
@@ -137,38 +124,14 @@ _footer = partial(
 )
 
 
-def _author_block(p: Page, d: DadosCliente) -> float:
-    """Desenha a ficha do outorgante; devolve a última linha base usada."""
-    rows = [
-        [(_LEFT_COL, _NOME_WIDTH, "Informações do Autor", d.nome),
-         (_ESTADO_CIVIL_COL, _PROFISSAO_COL - _ESTADO_CIVIL_COL - _COLUMN_GAP, "Estado Civil", d.estado_civil),
-         (_PROFISSAO_COL, RIGHT_MARGIN - _PROFISSAO_COL, "Profissão", d.profissao)],
-        [(_LEFT_COL, _WIDE_WIDTH, "Endereço", d.endereco),
-         (_RIGHT_COL, RIGHT_MARGIN - _RIGHT_COL, "CPF", d.cpf)],
-        [(_LEFT_COL, _FULL_WIDTH, "Observações", d.observacoes)],
-    ]
-    return draw_author_block(p, _FIELD_STYLE, list(zip(_LABEL_ROWS_Y, rows)))
-
-
-class _BodyParagraph:
-    """Parágrafo justificado do corpo, posicionado pela primeira linha base."""
-
-    def __init__(self, p: Page, markup: str, bullet: bool = False):
-        indent = _BULLET_TEXT_X - _BODY_X if bullet else 0
-        style = ParagraphStyle(
-            "body", fontName=p.regular, fontSize=_BODY_SIZE, leading=_BODY_LEADING,
-            alignment=TA_JUSTIFY, textColor=black, leftIndent=indent,
-            bulletIndent=_BULLET_X - _BODY_X, bulletFontName=p.regular, bulletFontSize=_BODY_SIZE,
-        )
-        self._p = p
-        self._para = Paragraph(markup, style, bulletText=BULLET if bullet else None)
-        _, self._height = self._para.wrap(_BODY_WIDTH, PAGE_H)
-        # Extensão abaixo da primeira linha base.
-        self.depth = self._height - _BODY_LEADING
-
-    def draw(self, first_baseline: float) -> None:
-        top = first_baseline - _BODY_SIZE  # o Paragraph põe a 1ª linha base fontSize abaixo do topo
-        self._para.drawOn(self._p.c, _BODY_X, PAGE_H - top - self._height)
+def _body_paragraph(p: Page, markup: str, bullet: bool = False) -> BaselineParagraph:
+    """Parágrafo justificado do corpo; com `bullet`, item com marcador."""
+    return BaselineParagraph(
+        p, markup, x=_BODY_X, width=_BODY_WIDTH, size=_BODY_SIZE, leading=_BODY_LEADING,
+        bullet=BULLET if bullet else None,
+        left_indent=_BULLET_TEXT_X - _BODY_X if bullet else 0,
+        bullet_indent=_BULLET_X - _BODY_X,
+    )
 
 
 def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
@@ -177,14 +140,14 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
     _title(p)
     p.text(_OUTORGANTE_X, _OUTORGANTE_Y, OUTORGANTE_HEADING, p.regular, _HEADING_SIZE, LABEL_GREY)
     flow = Flow(
-        p, _author_block(p, outorgante), total,
+        p, draw_cliente_block(p, _FIELD_STYLE, _LABEL_ROWS_Y, outorgante), total,
         content_limit_y=_CONTENT_LIMIT_Y, continuation_top_y=_CONTINUATION_TOP_Y,
         draw_title=_title, draw_footer=_footer,
     )
 
     # Régua 2 + "2 - OUTORGADO" + qualificação: um só bloco, o título da seção
     # nunca fica separado do seu primeiro parágrafo.
-    qualification = _BodyParagraph(p, qualification_markup(outorgado, p.bold))
+    qualification = _body_paragraph(p, qualification_markup(outorgado, p.bold))
 
     def outorgado_block(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
@@ -195,11 +158,11 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
     flow.block(_AUTHOR_TO_RULE, _RULE_TO_HEADING + _HEADING_TO_BODY + qualification.depth,
                outorgado_block)
 
-    agreement = _BodyParagraph(p, escape(AGREEMENT_TEXT))
+    agreement = _body_paragraph(p, escape(AGREEMENT_TEXT))
     flow.block(_BODY_LEADING + _PARAGRAPH_GAP, agreement.depth, agreement.draw)
 
     for i, power in enumerate(POWERS):
-        item = _BodyParagraph(p, escape(power), bullet=True)
+        item = _body_paragraph(p, escape(power), bullet=True)
         gap = _BODY_LEADING + (_PARAGRAPH_GAP if i == 0 else 0)
         flow.block(gap, item.depth, item.draw)
 
