@@ -163,35 +163,82 @@ def _rodape(p, pagina, total):
     p.texto(_MARGEM_DIR - 1, 817.5, f"Página {pagina} de {total}", p.regular, 7.5, black, "dir")
 
 
-def gerar_declaracao_hipossuficiencia(
-    timbre: TimbreEscritorio, declarante: DadosDeclarante, gerado_em: datetime
-) -> bytes:
-    """Timbre + declarante + data/hora (com fuso) → bytes do PDF."""
-    buffer = BytesIO()
-    c = canvas.Canvas(buffer, pagesize=A4)
-    c.setTitle(TITULO.title())
+# Paginação: o conteúdo após a ficha flui em blocos indivisíveis. Um bloco que
+# não cabe acima do rodapé vai para uma nova página que repete o título (sem
+# timbre), como o cabeçalho de página do Access.
+_LIMITE_CONTEUDO = 790  # última linha base utilizável (rodapé em 805)
+_TOPO_CONTINUACAO = 240  # primeira linha base após o título numa página de continuação
+
+
+class _Fluxo:
+    """Posiciona blocos em sequência, quebrando página quando não cabem."""
+
+    def __init__(self, p, y, total):
+        self.p = p
+        self.y = y
+        self.total = total
+        self.pagina = 1
+
+    def fechar_pagina(self):
+        _rodape(self.p, self.pagina, self.total)
+        self.p.c.showPage()
+
+    def bloco(self, distancia, altura, desenhar):
+        """Desenha um bloco `distancia` abaixo do anterior; `altura` é sua extensão
+        abaixo da linha base inicial. Nunca divide o bloco entre páginas."""
+        y = self.y + distancia
+        if y + altura > _LIMITE_CONTEUDO:
+            self.fechar_pagina()
+            self.pagina += 1
+            _titulo(self.p)
+            y = _TOPO_CONTINUACAO
+        desenhar(y)
+        self.y = y + altura
+
+
+def _desenhar(c, timbre, declarante, gerado_em, total):
+    """Desenha o documento inteiro; devolve o número de páginas usadas."""
     p = _Pagina(c, _fontes())
     centro = _PAGE_W / 2
 
     _timbre(p, timbre)
     _titulo(p)
-    fim_ficha = _ficha_autor(p, declarante)
+    fluxo = _Fluxo(p, _ficha_autor(p, declarante), total)
 
-    y_regua = fim_ficha + 35
-    p.linha(_MARGEM_ESQ, _MARGEM_DIR, y_regua, 0.75)
+    fluxo.bloco(35, 0, lambda y: p.linha(_MARGEM_ESQ, _MARGEM_DIR, y, 0.75))
 
-    fim_declaracao = p.paragrafo(
-        _COL_ESQ, y_regua + 47, 555 - _COL_ESQ, TEXTO_DECLARACAO, p.regular, 8.5, 12.5
+    largura_declaracao = 555 - _COL_ESQ
+    linhas_declaracao = len(simpleSplit(TEXTO_DECLARACAO, p.regular, 8.5, largura_declaracao))
+    fluxo.bloco(
+        47, (linhas_declaracao - 1) * 12.5,
+        lambda y: p.paragrafo(_COL_ESQ, y, largura_declaracao, TEXTO_DECLARACAO, p.regular, 8.5, 12.5),
     )
 
-    y_data = fim_declaracao + 63
-    p.texto(centro, y_data, f"{LOCAL}, {gerado_em.strftime('%d/%m/%Y %H:%M:%S')}", p.regular, 8, black, "centro")
+    data = f"{LOCAL}, {gerado_em.strftime('%d/%m/%Y %H:%M:%S')}"
+    fluxo.bloco(63, 0, lambda y: p.texto(centro, y, data, p.regular, 8, black, "centro"))
 
-    y_assinatura = y_data + 50
-    p.linha(177, 425, y_assinatura, 0.5)
-    p.texto(centro, y_assinatura + 11, declarante.nome, p.italico, 8, black, "centro")
+    def assinatura(y):
+        p.linha(177, 425, y, 0.5)
+        p.texto(centro, y + 11, declarante.nome, p.italico, 8, black, "centro")
 
-    _rodape(p, 1, 1)
-    c.showPage()
+    fluxo.bloco(50, 11, assinatura)
+
+    fluxo.fechar_pagina()
+    return fluxo.pagina
+
+
+def gerar_declaracao_hipossuficiencia(
+    timbre: TimbreEscritorio, declarante: DadosDeclarante, gerado_em: datetime
+) -> bytes:
+    """Timbre + declarante + data/hora (com fuso) → bytes do PDF.
+
+    Duas passagens: a primeira só conta as páginas, para que o rodapé
+    "Página X de Y" saia correto em todas na segunda.
+    """
+    total = _desenhar(canvas.Canvas(BytesIO(), pagesize=A4), timbre, declarante, gerado_em, 0)
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+    c.setTitle(TITULO.title())
+    _desenhar(c, timbre, declarante, gerado_em, total)
     c.save()
     return buffer.getvalue()

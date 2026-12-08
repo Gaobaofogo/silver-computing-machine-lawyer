@@ -256,3 +256,52 @@ def test_escritorio_inexistente_retorna_404(client):
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 404
     assert "Escritório" in r.json()["detail"]
+
+
+# --- Ticket 04: paginação para Observações longas ---------------------------
+
+def _observacoes_longas(tamanho=1990):
+    base = (OBSERVACOES_REFERENCIA + " ") * 20
+    return base[:tamanho].rstrip()
+
+
+def _por_pagina(trechos, pagina):
+    return [(y, t) for n, y, _, t in trechos if n == pagina]
+
+
+def test_observacoes_longas_continuam_em_segunda_pagina_com_titulo(client):
+    cid = _criar_cliente(client, _cliente_referencia(observacao=_observacoes_longas()))
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+
+    reader = PdfReader(io.BytesIO(r.content))
+    assert len(reader.pages) == 2
+    paginas = [p.extract_text() for p in reader.pages]
+    assert "Página 1 de 2" in paginas[0]
+    assert "Página 2 de 2" in paginas[1]
+    for texto in paginas:
+        assert "DECLARAÇÃODEHIPOSSUFICIÊNCIA" in re.sub(r"\s+", "", texto)
+    # Timbre só na primeira página.
+    assert "Setor Jurídico" in paginas[0]
+    assert "Setor Jurídico" not in paginas[1]
+
+    trechos = _trechos(r.content)
+    nomes = [(n, y) for n, y, _, t in trechos if t == "Carlos Drumond de Andrade"]
+    assert len(nomes) == 2  # ficha + assinante, sem repetição
+    pagina_assinante, y_assinante = max(nomes)
+    assert pagina_assinante == 2
+    y_titulo = next(
+        y for y, t in _por_pagina(trechos, 2)
+        if "HIPOSSUFICI" in re.sub(r"\s+", "", t)
+    )
+    y_rodape = next(y for y, t in _por_pagina(trechos, 2) if t == "Página 2 de 2")
+    assert y_titulo < y_assinante < y_rodape
+
+    # Ordem de leitura preservada entre as páginas.
+    def pos(fragmento):
+        alvo = re.sub(r"\s+", "", fragmento)
+        return next(
+            (n, y) for n, y, _, t in trechos if alvo in re.sub(r"\s+", "", t)
+        )
+
+    assert pos("Declaro para os fins de direito") < pos("Mossoró - RN,") < max(nomes)
