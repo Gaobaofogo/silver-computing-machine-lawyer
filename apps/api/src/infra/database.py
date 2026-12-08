@@ -113,6 +113,27 @@ def list_processos(
     return list(session.exec(stmt.order_by(Processo.created_at)))
 
 
+def list_processos_do_cliente(session, escritorio_id, cliente_id):
+    """Processos de um Cliente no tenant, com o Reclamado de cada um (ou None).
+
+    Ordem: data de autuação decrescente (nulas por último), depois criação decrescente.
+    """
+    from apps.api.src.models.processo import Processo
+    from apps.api.src.models.reclamado import Reclamado
+    stmt = (
+        select(Processo, Reclamado)
+        .join(Reclamado, Reclamado.reclamado_id == Processo.id_reclamado, isouter=True)
+        .where(Processo.id_escritorio == _as_uuid(escritorio_id))
+        .where(Processo.id_cliente == _as_uuid(cliente_id))
+        .order_by(
+            Processo.data_autua.is_(None),
+            Processo.data_autua.desc(),
+            Processo.created_at.desc(),
+        )
+    )
+    return list(session.exec(stmt))
+
+
 def get_processo(session, processo_id: str):
     from apps.api.src.models.processo import Processo
     from uuid import UUID
