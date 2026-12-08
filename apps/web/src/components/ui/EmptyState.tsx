@@ -15,12 +15,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => (
   <div className="flex flex-col items-center justify-center p-8 text-center">
     <div className="text-4xl mb-4" aria-hidden="true">📭</div>
-    <h3 className="text-lg font-semibold text-primary mb-2">{title}</h3>
-    {description && <p className="text-muted mb-4 max-w-sm">{description}</p>}
+    <h3 className="text-lg font-semibold text-[var(--color-primary)] mb-2">{title}</h3>
+    {description && <p className="text-[var(--color-secondaryLabel)] mb-4 max-w-sm">{description}</p>}
     {actionLabel && onAction && (
       <button
         onClick={onAction}
-        className="rounded-md px-3 py-1.5 text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors"
+        className="rounded-md px-3 py-1.5 text-sm font-medium bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary)]/90 transition-colors"
       >
         {actionLabel}
       </button>

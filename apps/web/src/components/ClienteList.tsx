@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { Area } from '../types/api';
 import { ExportButtons } from './ExportButtons';
+import { Button } from './ui/Button';
+import { Input } from './ui/Input';
 
 interface ClienteListItem {
   cliente_id: string;
@@ -146,14 +148,8 @@ export const ClienteList: React.FC = () => {
       </div>
 
       <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
-        <label className="text-sm font-medium text-secondary flex flex-col">Nome Completo
-          <input type="text" value={form.nome_completo} onChange={(e) => setForm({ ...form, nome_completo: e.target.value })}
-                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por nome..." />
-        </label>
-        <label className="text-sm font-medium text-secondary flex flex-col">CPF
-          <input type="text" value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })}
-                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por CPF..." />
-        </label>
+        <Input id="nome-completo" label="Nome Completo" placeholder="Buscar por nome..." value={form.nome_completo} onChange={(e) => setForm({ ...form, nome_completo: e.target.value })} />
+        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} />
         <label className="text-sm font-medium text-secondary flex flex-col">Estado Civil
           <select aria-label="Estado Civil" value={form.estado_civil} onChange={(e) => setForm({ ...form, estado_civil: e.target.value })}
                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
@@ -181,7 +177,7 @@ export const ClienteList: React.FC = () => {
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>
-        <button type="submit" className="rounded-md px-4 py-2 text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors">Filtrar</button>
+        <Button type="submit" variant="primary">Filtrar</Button>
       </form>
 
       <div className="flex justify-end">
@@ -222,14 +218,14 @@ export const ClienteList: React.FC = () => {
                     </span>
                   </td>
                   <td className="py-2 px-3">
-                    <button onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}
-                            className="text-primary hover:text-primary/80 transition-colors">Ver</button>
-                    <button onClick={(e) => handleHipossuficiencia(e, c.cliente_id)} disabled={downloadingId !== null}>
+                    <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}
+>Ver</Button>
+                    <Button variant="secondary" onClick={(e) => handleHipossuficiencia(e, c.cliente_id)} disabled={downloadingId !== null}>
                           {downloadingId === c.cliente_id ? 'Gerando...' : 'Declaração de Hipossuficiência'}
-                        </button>
-                    <button onClick={(e) => handleProcuracao(e, c.cliente_id)} disabled={downloadingId !== null}>
+                        </Button>
+                    <Button variant="secondary" onClick={(e) => handleProcuracao(e, c.cliente_id)} disabled={downloadingId !== null}>
                           {downloadingId === c.cliente_id ? 'Gerando...' : 'Procuração por Cliente'}
-                        </button>
+                        </Button>
                   </td>
                 </tr>
               ))}

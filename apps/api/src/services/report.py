@@ -18,7 +18,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Table, TableStyle, SimpleDocTemplate, Paragraph, Spacer
+from reportlab.platypus import Table, TableStyle, SimpleDocTemplate, Paragraph, Spacer, HRFlowable
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 
@@ -42,13 +42,14 @@ def _ensure_fonts():
 
     found = {}
 
-    # 1) System DejaVuSans (host dev)
+    # 1) System DejaVuSans (host dev) — registrar TODAS as variantes da família
+    # (incluindo Bold), caso contrário a tag <b> do Paragraph não encontra a face
+    # e levanta "getTypeFace: no afm found for faceName='DejaVuSans-Bold'".
     for fam in ["DejaVuSans", "DejaVuSans-Bold", "DejaVuSans-Oblique", "DejaVuSans-BoldOblique"]:
         path = os.path.join("/usr/share/fonts/truetype/dejavu/", fam + ".ttf")
         if os.path.exists(path):
             pdfmetrics.registerFont(TTFont(fam, path))
             found[fam] = path
-            break  # one per family enough
 
     if found:
         pdfmetrics.registerFontFamily(
@@ -63,12 +64,18 @@ def _ensure_fonts():
     else:
         # 2) Bundled Vera (ships with ReportLab itself — always available in Docker)
         base_dir = os.path.join(os.path.dirname(reportlab.__file__), "fonts")
-        for fam in ["Vera", "Vera-Bold", "Vera-Oblique", "Vera-BoldOblique"]:
-            path = os.path.join(base_dir, fam + ".ttf")
+        # Nomes de arquivo reais do ReportLab: Vera.ttf, VeraBd.ttf, VeraIt.ttf, VeraBI.ttf
+        vera_files = {
+            "Vera": "Vera.ttf",
+            "Vera-Bold": "VeraBd.ttf",
+            "Vera-Oblique": "VeraIt.ttf",
+            "Vera-BoldOblique": "VeraBI.ttf",
+        }
+        for fam, filename in vera_files.items():
+            path = os.path.join(base_dir, filename)
             if os.path.exists(path):
                 pdfmetrics.registerFont(TTFont(fam, path))
                 found[fam] = path
-                break
 
         if found:
             pdfmetrics.registerFontFamily(
@@ -352,6 +359,11 @@ class ReportService:
             fontName=self.font_family, fontSize=self.title_font_size,
             alignment=TA_CENTER, spaceBefore=12, spaceAfter=12,
         )
+        center_style = ParagraphStyle(
+            'Center', parent=styles['Normal'],
+            fontName=self.font_family, fontSize=self.font_size, leading=14,
+            alignment=TA_CENTER,
+        )
 
         elements = []
         # Cabeçalho da firma (ticket 01)
@@ -364,7 +376,7 @@ class ReportService:
             "CEP 59.625-620 - Telefone: (84) 3333-4444",
             firm_sub_style,
         ))
-        elements.append(Spacer(1, 16))
+        elements.append(HRFlowable(width="100%", thickness=0.5, spaceBefore=8, spaceAfter=8))
 
         # Título do documento
         elements.append(Paragraph("Declaração de Hipossuficiência", title_style))
@@ -378,34 +390,20 @@ class ReportService:
         ))
         elements.append(Spacer(1, 12))
 
-        # Dados pessoais do cliente (ticket 02)
+        # Dados pessoais do cliente em grid de 3 colunas sem bordas,
+        # conforme layout do PDF original do Access (RptDeclaraçãoHipossuficiência.pdf)
+        # Col 1: Informações do Autor / nome / Endereço / endereço / Observações / observações
+        # Col 2: Estado Civil / valor / CPF / valor / Telefone / valor
+        # Col 3: Profissão / valor
+
         cpf_formatado = "Não informado"
         if cliente.cpf:
-            cpf_formatado = f"{cliente.cpf[:3]}.{cliente.cpf[4:7]}.{cliente.cpf[8:11]}-{cliente.cpf[12:14]}"
+            cpf_digitos = "".join(c for c in cliente.cpf if c.isdigit())
+            if len(cpf_digitos) == 11:
+                cpf_formatado = f"{cpf_digitos[:3]}.{cpf_digitos[3:6]}.{cpf_digitos[6:9]}-{cpf_digitos[9:11]}"
+            else:
+                cpf_formatado = cliente.cpf
 
-        elementos_pessoais = [
-            f"CPF: {cpf_formatado}",
-            f"Estado Civil: {cliente.estado_civil.value if cliente.estado_civil else 'Não informado'}",
-        ]
-        if cliente.profissao:
-            elementos_pessoais.append(f"Profissão: {cliente.profissao}")
-        else:
-            elementos_pessoais.append("Profissão: Não informado")
-        if cliente.telefone:
-            elementos_pessoais.append(f"Telefone: {cliente.telefone}")
-        else:
-            elementos_pessoais.append("Telefone: Não informado")
-        if cliente.observacao:
-            elementos_pessoais.append(f"Observação: {cliente.observacao}")
-        else:
-            elementos_pessoais.append("Observação: Não informado")
-
-        elements.append(Paragraph("Dados do cliente:", normal_style))
-        for item in elementos_pessoais:
-            elements.append(Paragraph(item, normal_style))
-        elements.append(Spacer(1, 12))
-
-        # Endereço concatenado (ticket 03)
         endereco = getattr(cliente, "endereco", None)
         logradouro = "Endereço não informado"
         if isinstance(endereco, dict):
@@ -414,21 +412,64 @@ class ReportService:
                 partes.append(endereco["logradouro"])
             if endereco.get("numero"):
                 partes.append(endereco["numero"])
-            if endereco.get("bairro"):
-                partes.append(endereco["bairro"])
-            if endereco.get("cidade"):
-                partes.append(endereco["cidade"])
-            if endereco.get("uf"):
-                partes.append(endereco["uf"])
-            if endereco.get("cep"):
-                partes.append(endereco["cep"])
-            if endereco.get("complemento"):
-                partes.append(endereco["complemento"])
-            if partes:
-                logradouro = ", ".join(partes)
+            for campo in ["bairro", "cidade", "uf", "cep", "complemento"]:
+                if endereco.get(campo):
+                    partes.append(endereco[campo])
+            if len(partes) >= 2:
+                logradouro = f"{partes[0]}, {partes[1]} - " + " - ".join(partes[2:])
+            elif len(partes) == 1:
+                logradouro = partes[0]
         elif isinstance(endereco, str) and endereco:
             logradouro = endereco
-        elements.append(Paragraph(f"Endereço: {logradouro}", normal_style))
+
+        nome = cliente.nome_completo if cliente.nome_completo else "Nome não informado"
+        estado_civil = cliente.estado_civil.value if cliente.estado_civil else "Não informado"
+        profissao = cliente.profissao if cliente.profissao else "Não informado"
+        telefone = cliente.telefone if cliente.telefone else "Não informado"
+
+        # Montar grid de 3 colunas: linhas pares = rótulos (negrito), ímpares = valores.
+        # Campo Observações removido do relatório.
+        dados_grid = [
+            ["Informações do Autor", "Estado Civil", "Profissão"],
+            [nome, estado_civil, profissao],
+            ["Endereço", "CPF", ""],
+            [logradouro, cpf_formatado, ""],
+        ]
+
+        # Largura disponível considerando as margens do documento (20mm cada lado)
+        avail_width = self.pagesize[0] - 40 * mm
+        col_width = avail_width / 3
+
+        # Usar Paragraph nas células para permitir quebra de linha de texto.
+        # Linhas pares (0, 2, ...) são rótulos => negrito; linhas ímpares são valores.
+        grid_cells = []
+        for row_idx, row in enumerate(dados_grid):
+            is_label_row = (row_idx % 2 == 0)
+            row_cells = []
+            for cell in row:
+                if not cell:
+                    row_cells.append("")
+                elif is_label_row:
+                    row_cells.append(Paragraph(f"<b>{cell}</b>", normal_style))
+                else:
+                    row_cells.append(Paragraph(cell, normal_style))
+            grid_cells.append(row_cells)
+
+        table = Table(grid_cells, colWidths=[col_width] * 3, hAlign='LEFT')
+        table_style = TableStyle([
+            ('FONTNAME', (0, 0), (-1, -1), self.font_family),
+            ('FONTSIZE', (0,  0), (-1, -1), self.font_size),
+            ('LEADING', (0, 0), (-1, -1), 14),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+            ('TEXTCOLOR', (0, 0), (-1, -1), colors.Color(0.251, 0.251, 0.251)),
+            # Sem bordas de grid nem linhas de divisão entre células
+            # (ReportLab Tables não renderizam bordas por default a menos que
+            # ('GRID', ...) ou ('BOX', ...) sejam explicitamente definidos)
+        ])
+        table.setStyle(table_style)
+        elements.append(table)
         elements.append(Spacer(1, 12))
 
         # Declaração formal (ticket 04)
@@ -439,7 +480,7 @@ class ReportService:
             "advocatícios e demais despesas relacionadas ao presente procedimento judicial.",
             normal_style,
         ))
-        elements.append(Spacer(1, 12))
+        elements.append(HRFlowable(width="100%", thickness=0.5, spaceBefore=6, spaceAfter=6))
 
         # Data de geração (ticket 04)
         try:
@@ -448,12 +489,12 @@ class ReportService:
             data_geracao = datetime.now(tz).strftime("%d/%m/%Y")
         except Exception:
             data_geracao = datetime.now(timezone.utc).strftime("%d/%m/%Y")
-        elements.append(Paragraph(f"Mossoró - RN, {data_geracao}", normal_style))
+        elements.append(Paragraph(f"Mossoró - RN, {data_geracao}", center_style))
         elements.append(Spacer(1, 24))
 
         # Assinatura
-        elements.append(Paragraph("_______________________________", normal_style))
-        elements.append(Paragraph(nome, normal_style))
+        elements.append(Paragraph("_______________________________", center_style))
+        elements.append(Paragraph(nome, center_style))
 
         doc.build(elements)
         return response.getvalue()

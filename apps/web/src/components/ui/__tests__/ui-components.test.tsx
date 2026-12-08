@@ -22,7 +22,7 @@ describe('UI base components', () => {
 
   test('Button supports variant primary', () => {
     render(<Button variant="primary">Primario</Button>);
-    expect(screen.getByRole('button', { name: 'Primario' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: 'Primario' })).toHaveClass('bg-[var(--color-primary)]');
   });
 
   test('Input renders label and placeholder', () => {

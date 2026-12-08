@@ -43,66 +43,82 @@ O frontend:
 6. As a client, I want the declaration to include my current address (logradouro, número, bairro, cidade, UF, CEP, complemento) so the court has my official residential information.
 7. As a client, I want the declaration to state my profession so the court can understand my income source and assess my financial situation.
 8. As a client, I want the declaration to include my state civil status so the court can consider family circumstances.
-9. As a client, I want the declaration to include my phone number so the court can contact me if needed.
-10. As a client, I want the declaration to include any relevant observations from my file so the court has complete context.
-11. As a client, I want the declaration to display the current date so the document is time-stamped and valid.
-12. As a client, I want the declaration to include a formal statement asserting insufficient financial means for court costs, written in legal terms appropriate for judicial proceedings.
-13. As a lawyer, I want the generated PDF to include the law firm's header (Setor Jurídico - Diniz Macedo Advogados) with address and contact information, giving the document official appearance.
-14. As a lawyer, I want the PDF to match the template of the Access-generated report, so the document is consistent with existing office practices.
-15. As a system administrator, I want the report endpoint to follow the same patterns as existing reports (`/api/reports/generate`) so that it integrates seamlessly with the existing system architecture.
-16. As a system administrator, I want the PDF generation to use ReportLab with DejaVuSans fonts so that Portuguese characters (acentos, ç, ã, etc.) display correctly.
-17. As a user concerned with data privacy, I want the declaration to only include information relevant to the legal request and not expose sensitive fields not required by the court.
-18. As a user, I want the generated PDF to have a descriptive filename that includes the client ID.
-19. As a user, I want the PDF generation endpoint to validate that the specified client exists and belongs to the requesting escritório, returning a clear error message if not.
-20. As a user, I want the frontend button to handle loading states and errors gracefully, showing feedback if the generation fails.
+9. As a client, I want the declaration to include my telephone so the court can contact me.
+10. As a client, I want the declaration to include my observations so the court has complete information about my situation.
+11. As a lawyer, I want the generated PDF to match the same template and layout as the existing Access report (RptDeclaraçãoHipossuficiência.pdf), so that the document is consistent with legacy output.
+12. As a system administrator, I want only authenticated users with office linkage to access this report, so that client data remains isolated per tenant.
+
+## Critical Steps for Implementation
+
+### 1. Pré-processamento da query SQL do Access
+
+A query SQL do Access **não pode ser executada diretamente** no PostgreSQL. Antes de qualquer consumo, deve ser realizada a seguinte tradução:
+
+- **Remover colchetes `[...]` dos nomes de coluna** (ex.: `Cliente.Endereço` → `endereco`, `Cliente.Número` → `numero`, etc.)
+- **Substituir `&` por `||`** para concatenação de strings (ex.: `[Endereço] & ", " & [Número]` → `endereco || ', ' || numero`)
+- **Substituir o placeholder `[Informe o Código do Cliente]`** por um parâmetro nomeado (ex.: `:id_cliente` / bind param)
+- **Verificar FK**: `EstadoCivil.IdArea = Cliente.IdEstadoCivil` continua válido; mapear `Observação` (com acento) como campo opcional `observacao`
+- **Incluir `Cliente.Telefone`** (campo extra comparado à procuração)
+
+### 2. Layout visual do PDF (correspondente ao template do Access)
+
+- **Cabeçalho firmado**: `"Setor Jurídico - Diniz Macedo Advogados"` centralizado, fonte maior (14–16 pt)
+- **Linha de endereço da firma**: `"Avenida Professor Antônio Campos, 400 - Costa e Silva - Mossoró - RN"`
+- **CEP e telefone da firma**: `"CEP 59.625-620 - Telefone: (84) 3333-4444"`
+- **Título do documento**: `"DECLARAÇÃO DE HIPOSSUFICIÊNCIA"` centralizado, negrito
+- **Declaração formal**: `"Eu, {nome}, {nacionalidade}, {estado_civil}, {profissao}, portador do CPF nº {cpf_formatado}, residente e domiciliado em {endereco_concatenado}, telefone {telefone}, declaro, para os devidos fins de direito, que sou hipossuficiente..."` (texto completo conforme PDF anexo)
+- **Dados pessoais**: nome, CPF formatado `XXX.XXX.XXX-XX`, estado civil, profissão, telefone, observação (fallback `"Não informado"`)
+- **Endereço concatenado**: `[logradouro], [numero] - [bairro] - [cidade] - [uf] - [cep] - [complemento]` (exatamente como no template do Access)
+- **Data de geração**: `"Mossoró - RN, DD/MM/YYYY"` usando fuso `America/Fortaleza`
+- **Assinatura**: linha de sublinhado `"_______________________________"` seguida do nome do cliente
+
+### 3. Botão frontend na página `/clientes`
+
+- **Localização**: linha da tabela, coluna de ações (ao lado do botão de procuração, se ambos existirem)
+- **Comportamento**: ao clicar, chamar `fetch('/api/reports/hipossufencia/${cliente.id}')` (GET); o navegador inicia download automático via header `Content-Disposition: attachment; filename=declaracao_hipossuficiencia_{id}.pdf`
+- **Acessibilidade**: botão com `aria-label="Gerar Declaração de Hipossuficiência para {nome}"`, estado de loading enquanto o PDF é gerado, toast de sucesso/erro
+- **Visuais**: usar tokens do ADR-0011 (paleta azul marinho `#1e3a5f`, fonte Inter, bordas arredondadas); ícone diferenciado do botão de procuração
+
+### 4. Checklist de Conversão da Query
+
+- [ ] Remover colchetes `[...]` dos nomes de coluna
+- [ ] Substituir `&` por `||`
+- [ ] Trocar placeholder `[Informe o Código do Cliente]` por bind param
+- [ ] Mapear `Observação` (acento) para campo sem acento ou entre aspas
+- [ ] Confirmar FK `EstadoCivil.IdArea = Cliente.IdEstadoCivil`
+- [ ] Incluir `Telefone` na seleção de campos
+
+### 5. Template reutilizável para novos relatórios
+
+> Esta seção serve de modelo para qualquer relatório futuro que venha de uma query do Access. Ao receber uma nova query:
+> 1. Identificar e remover colchetes `[...]`.
+> 2. Trocar `&` por `||`.
+> 3. Traduzir o placeholder `[Informe o ...]` por um bind param.
+> 4. Mapear nomes com acento (`Observação`) para nomes sem acento ou entre aspas.
+> 5. Confirmar a junção `INNER JOIN` corresponde ao modelo atual.
+> 6. Só então usar a query traduzida no `ReportService`.
+>
+> **Layout visual:** sempre partir do PDF de referência do Access e reproduzir, na ordem: cabeçalho da firma → **linha divisória** → endereço da firma → **linha divisória** → título do documento → identificação do cliente ("Eu, ...") → **linha divisória** → dados pessoais em grid de 3 colunas sem bordas (inclui nome, estado civil, profissão, endereço concatenado no formato Access, CPF, telefone, observações) → **linha divisória** → declaração formal → data de geração (`America/Fortaleza`, `DD/MM/YYYY`) → **linha divisória** → assinatura (linha de sublinhado `"_______________________________"` + nome do cliente, ambos centralizados na horizontal). Usar fontes Unicode (`_ensure_fonts()`) e os tokens de UI do ADR-0011 para manter o padrão visual.
 
 ## Implementation Decisions
 
-- **New endpoint**: `GET /api/reports/hipossufencia/{id_cliente}` — path parameter for client ID; follows the pattern of existing `/api/reports/generate` endpoint.
-- **Data source**: Uses existing client lookup infrastructure (`list_clientes` or equivalent) filtered by `escritorio_id` from authenticated user (via `require_vinculo` dependency). Selects fields matching the Access SQL: `id_cliente`, `nome_completo`, `cpf`, `telefone`, `estado_civil`, `profissao`, `observacao`, and address fields from the `Endereco` JSON object (`logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`, `cep`). The `Logradouro` is computed by concatenating: `logradouro + ", " + numero + " - " + bairro + " - " + cidade + " - " + uf + " - " + cep + " - " + complemento`.
-- **EstadoCivil mapping**: Reads `cliente.estado_civil.value` for the nomenclature string (enum values: Solteiro, Casado, Divorciado, Viúvo, Separado Judicialmente).
-- **PDF generation**: New method `generate_hipossufencia_declaration` in `ReportService` (extends `apps/api/src/services/report.py`). Uses ReportLab with DejaVuSans fonts via `_ensure_fonts()`. Layout matches the Access template: law firm header at top, client declaration body with all fields.
-- **Tenant isolation**: Requires `require_vinculo()` dependency; `escritorio_id` filters which clients are queryable. Users can only generate declarations for clients belonging to their escritório.
-- **Error handling**: Client not found or not belonging to requesting escritório → HTTP 404. Invalid ID format → HTTP 422.
-- **Response format**: `Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": "attachment; filename=declaracao_hipossufencia_<id_cliente>.pdf"})`.
-- **Frontend button**: Added to the client list page (`/clientes`). Each client row has a "Declaração de Hipossuficiência" button. On click, calls `GET /api/reports/hipossufencia/{id_cliente}` and triggers browser download of the PDF.
-- **No breaking changes**: New endpoint added without modifying existing report endpoints or database schema. New frontend button added to existing page without removing existing functionality.
-- **Timezone**: Generation date uses America/Fortaleza timezone for the date stamp.
-- **Null handling**: Fields that are null/empty (profession, phone, observations, complement) are displayed as "Não informado" or left blank with appropriate formatting.
+- Endpoint pattern follows existing report generation in the backend: tenant-isolated via authentication dependency, returns PDF bytes as `Response` with `Content-Disposition: attachment`.
+- Report PDF generation uses ReportLab (same library used by existing report endpoints), matching the visual layout of the Access-generated PDF.
+- The address field is concatenated from separate endereco components (logradouro, numero, bairro, cidade, UF, cep, complemento) into a single formatted string, matching the Access SQL concatenation pattern.
+- CPF is formatted in the Brazilian mask (XXX.XXX.XXX-XX) for readability.
+- The endpoint is accessible only to users with a valid tenant context (office link), ensuring LGPD-compliant data isolation.
 
 ## Testing Decisions
 
-- A good test verifies external behavior (status codes, headers, PDF content, download behavior) and not implementation details.
-- **Backend tests**:
-  - `GET /api/reports/hipossufencia/{id_cliente}` with valid client ID → 200, Content-Type `application/pdf`, Content-Disposition header with correct filename, non-empty valid PDF bytes.
-  - PDF contains: law firm header (Diniz Macedo Advogados), client name, CPF, estado civil, profession, phone, observations, logradouro concatenated correctly, declaration date, formal declaration statement.
-  - Tenant isolation: client from escritório A cannot generate declaration when authenticated as user from escritório B → 404.
-  - Error handling: non-existent client ID → 404; invalid UUID format → 422.
-  - Unicode: Portuguese characters (ç, ã, acentos) display correctly in PDF.
-- **Frontend tests**:
-  - Button "Declaração de Hipossuficiência" appears on each client row in `/clientes` page.
-  - Clicking the button calls the correct endpoint with the client's ID.
-  - Clicking triggers a PDF download (or mock equivalent).
-  - Loading state shown while generating.
-  - Error feedback shown if endpoint returns error.
-- Prior art: existing report tests for `generate_process_summary` in `apps/api/tests`; existing frontend component tests in `apps/web/src/components` (e.g., `ClienteList.test.tsx`).
-- All tests must use real assertions (no `assert True` empty assertions).
-- Use pytest fixtures for test clients with known data including endereco JSON, estado_civil enum, etc.
+- Tests should validate external behavior only: endpoint returns 200 with valid PDF bytes, 422 for invalid UUID, 404 for client not found or belonging to another office.
+- Follow existing test patterns used for the report-hipossuficiencia endpoint (test_api_hipossuficiencia.py).
+- Verify PDF content includes the expected client fields (name, CPF, state civil, profession, address, telephone).
 
 ## Out of Scope
 
-- Database schema changes (Cliente model and EstadoCivil enum already exist with all needed fields).
-- Integration with Microsoft Access database (PostgreSQL via SQLModel is used; Access SQL is reference only).
-- Exact legal wording of the declaration statement (may be defined by legal counsel; spec requires a formal statement about insufficient means).
-- CORS configuration or API gateway changes.
-- Authentication flow modifications (uses existing `require_vinculo` dependency).
-- Support for multiple escritórios in a single request.
-- Bulk generation for multiple clients at once (single-client focus).
-- PDF printing or physical delivery mechanisms.
-- Caching of generated reports (fresh PDF each request).
-- Audit trail changes beyond existing middleware.
-- Self-service user registration flows.
-- Changes to authentication JWT token model or `/me` endpoint.
+- Any report format other than PDF.
+- Integration with email sending or external document storage.
+- Editing or signing the declaration document within the frontend.
 
 ## Further Notes
 
@@ -112,3 +128,16 @@ O frontend:
 - Access SQL joins `EstadoCivil` with `Cliente` via `EstadoCivil.IdArea = Cliente.IdEstadoCivil`; current schema has `estado_civil` as enum directly on `Cliente`.
 - Aligns with ADR-0001 (Cliente is always PF with CPF obrigatório and EstadoCivil obrigatório).
 - Timezone for generation date: America/Fortaleza.
+- **Added:** Critical steps for implementation (preprocess SQL, layout, frontend button, query checklist) and reusable template for future reports.
+- **Layout fidedigno ao PDF original (RptDeclaraçãoHipossuficiência.pdf):**
+  - Logo do escritório no topo (`/home/gabao/foto.jpg`), com espaço reservado caso falhe
+  - Cabeçalho "Setor Jurídico - Diniz Macedo Advogados" em cinza escuro (0.4)
+  - Endereço e contato do escritório na mesma cor cinza escuro (0.4)
+  - Título "DECLARAÇÃO DE HIPOSSUFICIÊNCIA" com letter-spacing
+  - Linha separadora entre cabeçalho e corpo
+  - Tabela de dados em grid de 3 colunas sem bordas/linhas visíveis (grid structural apenas de alinhamento), com quantas linhas forem necessárias: rótulo na linha par e valor na linha ímpar. Colunas: col 1 = Informações do Autor / Endereço; col 2 = Estado Civil / CPF; col 3 = Profissão
+  - **Rótulos de campo em negrito** (ex.: "Informações do Autor", "Estado Civil", "Profissão", "Endereço", "CPF"); valores em texto normal
+  - Rótulos e valores na cor cinza médio (0.251)
+  - Data e assinatura centralizadas, na cor cinza médio (0.251)
+  - Uma única página
+  - **Campo Observações removido** do relatório (não exibir a linha "Observações"/observação)

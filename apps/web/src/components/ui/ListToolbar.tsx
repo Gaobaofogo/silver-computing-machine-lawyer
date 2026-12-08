@@ -26,7 +26,7 @@ export const ListToolbar: React.FC<ListToolbarProps> = ({
           {activeFilters.map((chip) => (
             <button
               key={chip.label}
-              className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-medium hover:bg-primary/15 transition-colors"
+              className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[var(--color-primary)]/10 border border-[var(--color-primary)]/20 text-[var(--color-primary)] text-xs font-medium hover:bg-[var(--color-primary)]/15 transition-colors"
               onClick={chip.onRemove}
               aria-label={`Remover ${chip.label}`}
             >
@@ -35,7 +35,7 @@ export const ListToolbar: React.FC<ListToolbarProps> = ({
           ))}
           <button
             onClick={onClearFilters}
-            className="rounded-md px-3 py-1.5 text-sm font-medium border border-border text-secondary hover:bg-secondary/5 transition-colors"
+            className="rounded-md px-3 py-1.5 text-sm font-medium border border-[var(--color-quaternaryLabel)] text-[var(--color-secondaryLabel)] hover:bg-[var(--color-secondaryLabel)]/5 transition-colors"
           >
             Limpar filtros
           </button>
@@ -43,7 +43,7 @@ export const ListToolbar: React.FC<ListToolbarProps> = ({
       ) : (
         <button
           onClick={onClearFilters}
-          className="rounded-md px-3 py-1.5 text-sm font-medium border border-border text-secondary hover:bg-secondary/5 transition-colors"
+          className="rounded-md px-3 py-1.5 text-sm font-medium border border-[var(--color-quaternaryLabel)] text-[var(--color-secondaryLabel)] hover:bg-[var(--color-secondaryLabel)]/5 transition-colors"
         >
           Limpar filtros
         </button>

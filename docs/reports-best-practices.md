@@ -70,6 +70,92 @@ O sistema FastAPI expõe um endpoint `GET /api/reports/generate` (hoje genérico
 | **Timestamps sem timezone** | `datetime.now(timezone.utc)` no footer; alguns campos de `createdAt/updatedAt` assumem UTC mas não declaram explicitamente. | Explicitamente anotar `tz=timezone.utc` nos modelos e documentar que todos os timestamps são UTC. |
 | **Repositórios reais (busca de clientes/reclamados/movimentos)** | `list_processos`, `get_cliente`, `get_all_reclamados` levantam `NotImplementedError`. | Implementar repositórios com SQLModel/SQLAlchemy 2.0 `select()` nas funções de infra (`infra/database.py`). |
 | **Margens fixas 20mm** | `SimpleDocTemplate(..., rightMargin=20*mm, ...)` hardcoded. | Caso haja necessidade de layout diferente (ex.: A5, impressão continua), parametrizar nas configs do `ReportService`. |
+| **Query SQL do Access executada "como está"** | Colchetes `[...]` nos nomes de coluna, operador `&` para concatenação, placeholder `[Informe o Código do Cliente]` — sintaxe nativa do Access não reconhecida pelo PostgreSQL. | **Obrigatório:** pré-processar a query antes de usar no backend: (1) remover colchetes, (2) trocar `&` por `||`, (3) substituir placeholder por bind param (`:id_cliente`), (4) mapear nomes com acento (`Observação` → `observacao`), (5) confirmar FKs do INNER JOIN. Ver seção "Pré-processamento de queries SQL do Access" abaixo. |
+
+---
+
+## Pré-processamento de queries SQL do Access (padrão obrigatório)
+
+Toda query SQL oriunda do Microsoft Access **deve passar por pré-processamento** antes de ser usada em código Python/PostgreSQL. As queries do Access usam sintaxe proprietária que falha ou produz resultados errados no PostgreSQL.
+
+### Transformações obrigatórias
+
+| Sintaxe Access | Conversão PostgreSQL | Exemplo |
+|---|---|---|
+| `[Tabela.Campo]` (colchetes) | `campo` (sem aspas, minúsculo, snake_case) | `[Cliente.Endereço]` → `endereco` |
+| `string1 & string2` (concatenação) | `string1 || string2` | `[Endereço] & ", " & [Número]` → `endereco || ', ' || numero` |
+| `WHERE (...) = [Informe o Código do Cliente]` | `WHERE campo = :param` (bind param) | `[Informe o Código do Cliente]` → `:id_cliente` |
+| Nomes com acento (`Observação`, `Profissão`) | Sem acento ou entre aspas duplas (`"Observação"`) | `Observação` → `observacao` |
+| `INNER JOIN` com nomes de tabela/campo Access | Verificar FK no modelo SQLAlchemy atual | `EstadoCivil.IdArea = Cliente.IdEstadoCivil` → validar |
+
+### Exemplo de conversão completa
+
+**Access (original):**
+```sql
+SELECT Cliente.IdCliente, Cliente.Nome, Cliente.CPF, EstadoCivil.Nomenclatura, Cliente.Profissão, 
+[Cliente.Endereço] & ", " & [Cliente.Número] & " - " & [Cliente.Bairro] & " - " & [Cliente.Cidade] & " - " & [Cliente.UF] & " - " & [Cliente.Cep] & " - " & [Cliente.Complemento] AS Logradouro, 
+Cliente.Observação
+FROM EstadoCivil INNER JOIN Cliente ON EstadoCivil.IdArea = Cliente.IdEstadoCivil
+WHERE (((Cliente.IdCliente)=[Informe o Código do Cliente]));
+```
+
+**PostgreSQL (convertida):**
+```sql
+SELECT 
+    cliente.id_cliente, 
+    cliente.nome, 
+    cliente.cpf, 
+    estado_civil.nomenclatura, 
+    cliente.profissao, 
+    (cliente.endereco || ', ' || cliente.numero || ' - ' || 
+     cliente.bairro || ' - ' || cliente.cidade || ' - ' || 
+     cliente.uf || ' - ' || cliente.cep || ' - ' || 
+     cliente.complemento) AS logradouro, 
+    cliente.observacao
+FROM estado_civil INNER JOIN cliente ON estado_civil.id_area = cliente.id_estado_civil
+WHERE cliente.id_cliente = :id_cliente
+```
+
+### Layout visual padrão (para relatórios baseados em template do Access)
+
+Ao recriar um relatório do Access no ReportLab, **reproduza a ordem e formatação exatas do PDF original**:
+
+1. **Cabeçalho da firma** — centralizado, fonte 14–16 pt (ex.: "Setor Jurídico - Diniz Macedo Advogados")
+2. **Endereço da firma** — mesma largura, fonte 10–11 pt (ex.: "Avenida Professor Antônio Campos, 400 - Costa e Silva - Mossoró - RN")
+3. **CEP/Telefone da firma** — mesma linha ou abaixo, fonte 10 pt (ex.: "CEP 59.625-620 - Telefone: (84) 3333-4444")
+4. **Título do documento** — centralizado, negrito, 12–14 pt (ex.: "PROCURAÇÃO POR CLIENTE" / "DECLARAÇÃO DE HIPOSSUFICIÊNCIA")
+5. **Declaração formal** — parágrafo principal com placeholders preenchidos dos dados do cliente
+6. **Dados pessoais** — grid de 3 colunas com rótulos em negrito e valores normais: nome, CPF formatado `XXX.XXX.XXX-XX`, estado civil, profissão, telefone — fallback `"Não informado"`
+7. **Endereço concatenado** — **formato exato do Access**: `[logradouro], [numero] - [bairro] - [cidade] - [uf] - [cep] - [complemento]`
+8. **Data de geração** — `"Mossoró - RN, DD/MM/YYYY"` usando fuso `America/Fortaleza` (obrigatório)
+9. **Assinatura** — linha `"_______________________________"` + nome do cliente em linha abaixo, ambos **centralizados horizontalmente**. Linha divisória opcional entre assinatura e nome para reforçar o layout padrão (opcional conforme especificação de layout visual).
+
+**Fontes:** sempre chamar `_ensure_fonts()` no `ReportService.__init__` para registrar DejaVuSans/Vera/Helvetica (suporte a acentos). Ver `apps/api/src/services/report.py`.
+
+### Nota: grid de dados pessoais no relatório de hipossuficiência
+
+O relatório de hipossuficiência deve renderizar os dados pessoais do cliente em um **grid de 3 colunas sem bordas visíveis**, conforme o PDF original do Access (`RptDeclaraçãoHipossuficiência.pdf`):
+
+- **Não usar** parágrafos verticais (lista de linhas com `Paragraph` um abaixo do outro) — isso fazia todos os dados ficarem em uma única coluna/linha.
+- **Usar** `reportlab.platypus.Table` com 3 colunas e quantas linhas forem necessárias (mínimo 4 linhas: rótulo/valor alternados, já que Observações foi removido).
+- Células vazias (`""` ou string vazia) são permitidas na coluna 3 quando não há conteúdo.
+- Sem `('GRID', ...)` nem `('BOX', ...)` no `TableStyle` — ReportLab não renderiza bordas por padrão.
+- Usar `Paragraph` dentro das células do Table para permitir quebra automática de texto longo (ex.: endereço com várias linhas).
+- Texto dos rótulos e valores na cor cinza médio (0.251), alinhamento à esquerda.
+- **Rótulos de campo em negrito** (linhas pares do grid, ex.: "Informações do Autor", "Estado Civil", "Profissão", "Endereço", "CPF") e valores em texto normal (linhas ímpares). Implementação: renderizar as células de rótulo com `<b>...</b>` no `Paragraph` (a família de fontes registrada em `_ensure_fonts()` já mapeia a face bold).
+- Endereço integrado dentro da célula da coluna 1 (não como parágrafo separado abaixo da tabela).
+- **Observações removidas** do relatório (excluídas da lista de dados pessoais e da tabela).
+
+### Checklist reutilizável (copie para cada nova spec de relatório)
+
+- [ ] Query Access identificada e convertida (colchetes, `&`, placeholder, acentos, FKs)
+- [ ] Layout visual mapeado: 9 elementos acima confirmados contra PDF de referência
+- [ ] Endpoint backend com tenant isolation (`require_vinculo()` + `_tenant_matches`)
+- [ ] CPF formatado `XXX.XXX.XXX-XX` no PDF
+- [ ] Data `DD/MM/YYYY` em `America/Fortaleza`
+- [ ] Botão frontend na lista (`/clientes`), `fetch` GET, download automático via `Content-Disposition: attachment`
+- [ ] Acessibilidade: `aria-label`, loading state, toast de sucesso/erro
+- [ ] Testes: 200 + PDF válido, 422 UUID inválido, 404 cross-tenant, conteúdo PDF validado
 
 ---
 

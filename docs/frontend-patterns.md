@@ -264,6 +264,8 @@ Referencia: `.claude/skills/baseline-ui`, `baseline-ui` (design tokens, composi�
 
 *Escrito com assistencia de `/grill-with-docs`, `/writing-for-agents`, alinhado a `GLOSSARY.md` e `ADR-0001`. Atualizar quando `GLOSSARY.md` ou ADRs mudarem.*
 
+> **Nota:** A UI do frontend agora segue o **Apple Design System**. Consulte a documentação completa em `docs/ui/apple-design.md` para padrões, tokens e exemplos de componentes reutilizáveis em `components/ui/`.
+
 ---
 
 ## 9. Data layer (react-query v5, RHF)
