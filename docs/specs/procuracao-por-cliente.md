@@ -1,5 +1,7 @@
 # Spec Review: procuração-por-cliente (v2 — ajustada)
 
+> **Status:** `superseded` — substituída por [`docs/specs/procuracao-por-cliente-access.md`](procuracao-por-cliente-access.md). O layout, o conteúdo jurídico e o outorgado (advogado logado) seguem a nova spec. A orientação de "template reutilizável" abaixo (tradução do SQL do Access, "Não informado" em campos vazios, cabeçalho fixo da firma) não se aplica mais. Mantida apenas como histórico.
+
 ## Problem Statement
 
 O usuário precisa de um relatório PDF que gera a formal "Procuração por Cliente". Este documento é utilizado em procedimentos judiciais para comprovação de que o cliente está autorizado a atuar em processos. O relatório deve conter os dados do cliente conforme solicitado no Access e seguir o mesmo molde e template do relatório gerado no Access.
