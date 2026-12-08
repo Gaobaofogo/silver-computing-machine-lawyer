@@ -58,3 +58,59 @@ export async function apiFetch<T = unknown>(path: string, init: ApiFetchOptions 
   }
   return body as T;
 }
+
+/** Extrai o nome do arquivo de um header Content-Disposition (`filename*=` ou `filename=`). */
+const filenameFromDisposition = (header: string | null): string | null => {
+  if (!header) return null;
+  const star = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      // valor malformado — tenta filename= abaixo
+    }
+  }
+  const plain = /filename=([^;]+)/i.exec(header);
+  return plain ? plain[1].trim().replace(/^"|"$/g, '') : null;
+};
+
+/**
+ * apiDownload — baixa um arquivo binário da API (ex.: relatórios PDF) e dispara o
+ * download no navegador, com o mesmo contrato de erros/401 de `apiFetch`.
+ * O nome do arquivo vem do `Content-Disposition` do servidor; `fallbackName` só
+ * é usado quando o header não traz um.
+ */
+export async function apiDownload(path: string, fallbackName: string): Promise<void> {
+  const resp = await fetch(path, { credentials: 'include' });
+  if (!resp.ok) {
+    let body: unknown = null;
+    const text = await resp.text();
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+    }
+    if (resp.status === 401) clearAuthAndRedirect();
+    throw new ApiError(resp.status, body);
+  }
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filenameFromDisposition(resp.headers.get('Content-Disposition')) ?? fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/** Mensagem legível de um erro da API: `detail` do backend quando houver, senão `fallback`. */
+export const apiErrorMessage = (err: unknown, fallback: string): string => {
+  if (err instanceof ApiError) {
+    const detail = (err.body as { detail?: unknown } | null)?.detail;
+    if (typeof detail === 'string' && detail) return detail;
+  }
+  return fallback;
+};

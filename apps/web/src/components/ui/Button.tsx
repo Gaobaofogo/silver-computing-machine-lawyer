@@ -1,10 +1,7 @@
 import React from 'react';
 
-export interface ButtonProps {
-  className?: string;
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
-  onClick?: (e: React.MouseEvent) => void;
-  children?: React.ReactNode;
 }
 
 export const Button: React.FC<ButtonProps> = ({
@@ -12,6 +9,8 @@ export const Button: React.FC<ButtonProps> = ({
   variant = 'primary',
   onClick,
   children = '',
+  disabled,
+  ...rest
 }) => {
   const baseClass = 'rounded-[var(--radius-medium)] px-3 py-1.5 text-sm font-medium transition-colors';
   const variantClass = {
@@ -23,9 +22,10 @@ export const Button: React.FC<ButtonProps> = ({
 
   return (
     <button
+      {...rest}
       className={`${className} ${baseClass} ${variantClass[variant]}`}
       onClick={onClick}
-      disabled={className.includes('disabled')}
+      disabled={disabled ?? className.includes('disabled')}
     >
       {children}
     </button>

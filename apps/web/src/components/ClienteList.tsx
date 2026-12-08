@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../lib/api';
+import { apiDownload, apiErrorMessage, apiFetch } from '../lib/api';
 import { Area } from '../types/api';
 import { ExportButtons } from './ExportButtons';
 import { Button } from './ui/Button';
@@ -32,6 +32,30 @@ interface Filtros {
 const VAZIO: Filtros = { nome_completo: '', cpf: '', estado_civil: '', status: '', area: '' };
 const EXPORT_COLUMNS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'];
 
+type ReportKind = 'hipossuficiencia' | 'procuracao';
+
+// Relatórios PDF por cliente. O nome do arquivo vem do Content-Disposition do
+// backend; fallbackName só é usado se o header faltar.
+const REPORTS: Record<ReportKind, {
+  label: string;
+  path: (id: string) => string;
+  fallbackName: (id: string) => string;
+  errorMessage: string;
+}> = {
+  hipossuficiencia: {
+    label: 'Declaração de Hipossuficiência',
+    path: (id) => `/reports/hipossufencia/${id}`,
+    fallbackName: (id) => `declaracao_hipossufencia_${id}.pdf`,
+    errorMessage: 'Erro ao gerar declaração de hipossuficiência',
+  },
+  procuracao: {
+    label: 'Procuração por Cliente',
+    path: (id) => `/reports/procuracao/${id}`,
+    fallbackName: (id) => `procuracao_por_cliente_${id}.pdf`,
+    errorMessage: 'Erro ao gerar procuração por cliente',
+  },
+};
+
 const buildQuery = (f: Filtros) => {
   const p = new URLSearchParams();
   if (f.nome_completo) p.set('nome_completo', f.nome_completo);
@@ -54,80 +78,27 @@ export const ClienteList: React.FC = () => {
     retry: false,
   });
 
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
+  const [downloading, setDownloading] = useState<{ clienteId: string; report: ReportKind } | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  const handleProcuracao = async (e: React.MouseEvent, clienteId: string) => {
+  const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
     e.stopPropagation();
+    const { path, fallbackName, errorMessage } = REPORTS[report];
     setDownloadError(null);
-    setDownloadingId(clienteId);
+    setDownloading({ clienteId, report });
     try {
-      const response = await fetch(`/reports/procuracao/${clienteId}`, {
-        credentials: 'include',
-      });
-      if (!response.ok) {
-        let detail = 'Erro ao gerar procuração por cliente';
-        try {
-          const body = await response.json();
-          if (body?.detail) detail = body.detail;
-        } catch {
-          // corpo não-JSON — mantém mensagem padrão
-        }
-        throw new Error(detail);
-      }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `procuracao_por_cliente_${clienteId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      await apiDownload(path(clienteId), fallbackName(clienteId));
     } catch (err) {
-      setDownloadError(err instanceof Error ? err.message : 'Erro ao gerar procuração por cliente');
+      setDownloadError(apiErrorMessage(err, errorMessage));
     } finally {
-      setDownloadingId(null);
+      setDownloading(null);
     }
   };
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFiltros(form);
-  };
-
-  const handleHipossuficiencia = async (e: React.MouseEvent, clienteId: string) => {
-    e.stopPropagation();
-    setDownloadError(null);
-    setDownloadingId(clienteId);
-    try {
-      const response = await fetch(`/reports/hipossufencia/${clienteId}`, {
-        credentials: 'include',
-      });
-      if (!response.ok) {
-        let detail = 'Erro ao gerar declaração de hipossuficiência';
-        try {
-          const body = await response.json();
-          if (body?.detail) detail = body.detail;
-        } catch {
-          // corpo não-JSON — mantém mensagem padrão
-        }
-        throw new Error(detail);
-      }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `declaração_hipossuficiencia_${clienteId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setDownloadError(err instanceof Error ? err.message : 'Erro ao gerar declaração de hipossuficiência');
-    } finally {
-      setDownloadingId(null);
-    }
   };
 
   const clientes = data?.clientes ?? [];
@@ -220,12 +191,21 @@ export const ClienteList: React.FC = () => {
                   <td className="py-2 px-3">
                     <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}
 >Ver</Button>
-                    <Button variant="secondary" onClick={(e) => handleHipossuficiencia(e, c.cliente_id)} disabled={downloadingId !== null}>
-                          {downloadingId === c.cliente_id ? 'Gerando...' : 'Declaração de Hipossuficiência'}
+                    {(Object.keys(REPORTS) as ReportKind[]).map((report) => {
+                      const busy = downloading?.clienteId === c.cliente_id && downloading?.report === report;
+                      return (
+                        <Button
+                          key={report}
+                          variant="secondary"
+                          aria-label={`Gerar ${REPORTS[report].label} para ${c.nome_completo}`}
+                          aria-busy={busy}
+                          onClick={(e) => handleReport(e, c.cliente_id, report)}
+                          disabled={downloading !== null}
+                        >
+                          {busy ? 'Gerando...' : REPORTS[report].label}
                         </Button>
-                    <Button variant="secondary" onClick={(e) => handleProcuracao(e, c.cliente_id)} disabled={downloadingId !== null}>
-                          {downloadingId === c.cliente_id ? 'Gerando...' : 'Procuração por Cliente'}
-                        </Button>
+                      );
+                    })}
                   </td>
                 </tr>
               ))}
