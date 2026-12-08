@@ -18,6 +18,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph
 
 from apps.api.src.services.access_report import (
+    AGREEMENT_TEXT,
     CARLITO_FONT_DIR,
     CENTER_X,
     LABEL_GREY,
@@ -37,6 +38,7 @@ from apps.api.src.services.access_report import (
     draw_footer,
     draw_letterhead,
     draw_spaced_title,
+    qualification_markup,
     render_pdf,
     select_fonts,
 )
@@ -47,11 +49,6 @@ __all__ = ["CARLITO_FONT_DIR", "generate_procuracao_por_cliente"]
 TITLE = "PROCURAÇÃO"
 OUTORGANTE_HEADING = "1 - OUTORGANTE"
 OUTORGADO_HEADING = "2 - OUTORGADO"
-AGREEMENT_TEXT = (
-    "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
-    "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
-    "e sucessores:"
-)
 POWERS = (
     "Pelo presente instrumento particular de procuração passada nesta cidade de Mossoró, "
     "Município do RN, o (a) outorgante acima qualificado (a) firmando esta, de seu próprio "
@@ -153,21 +150,6 @@ def _author_block(p: Page, d: DadosCliente) -> float:
     return draw_author_block(p, _FIELD_STYLE, list(zip(_LABEL_ROWS_Y, rows)))
 
 
-def _qualification(o: DadosOutorgado, bold_font: str) -> str:
-    """Frase de qualificação do outorgado (markup do Paragraph; valores escapados)."""
-    clauses = [
-        f'<font name="{bold_font}">{escape(o.nome.upper())}</font>',
-        "advogado(a)",
-        f"inscrito(a) na OAB/{escape(o.oab_uf)} sob o nº {escape(o.oab_numero)}",
-        f"com escritório profissional situado à {escape(o.endereco_profissional)}",
-    ]
-    if o.telefone:
-        clauses.append(f"Fone: {escape(o.telefone)}")
-    if o.email:
-        clauses.append(f"e-mail {escape(o.email)}")
-    return ", ".join(clauses) + "."
-
-
 class _BodyParagraph:
     """Parágrafo justificado do corpo, posicionado pela primeira linha base."""
 
@@ -202,7 +184,7 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
 
     # Régua 2 + "2 - OUTORGADO" + qualificação: um só bloco, o título da seção
     # nunca fica separado do seu primeiro parágrafo.
-    qualification = _BodyParagraph(p, _qualification(outorgado, p.bold))
+    qualification = _BodyParagraph(p, qualification_markup(outorgado, p.bold))
 
     def outorgado_block(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)

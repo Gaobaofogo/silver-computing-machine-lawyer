@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color, HexColor, black
 from reportlab.lib.fonts import tt2ps
@@ -35,13 +36,18 @@ from apps.api.src.infra.database import decrypt_sensitive
 from apps.api.src.models.auth import User
 from apps.api.src.models.cliente import Cliente
 from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.processo import Processo
+from apps.api.src.models.reclamado import Reclamado
 from apps.api.src.services.report import ensure_fonts
 from apps.api.src.services.report_format import (
+    format_area,
+    format_cnpj,
     format_cpf,
     format_endereco,
     format_estado_civil,
     format_office_contact,
     format_phone,
+    format_rito,
 )
 
 logger = logging.getLogger(__name__)
@@ -75,6 +81,15 @@ class DadosOutorgado:
     endereco_profissional: str
     telefone: str
     email: str
+
+
+@dataclass(frozen=True)
+class DadosObjetoContrato:
+    """Objeto do Contrato por Cliente: strings prontas para exibição, vazias se ausentes."""
+    rito: str
+    reclamado_nome: str
+    reclamado_documento: str
+    area: str
 
 
 Fonts = tuple[str, str, str]  # (regular, negrito, itálico)
@@ -259,15 +274,44 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
+# --- Qualificação do advogado (Procuração e Contrato) --------------------------
+# Parágrafo de acordo que segue a qualificação nos dois relatórios (palavra por
+# palavra do Access; erros mantidos de propósito).
+AGREEMENT_TEXT = (
+    "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
+    "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
+    "e sucessores:"
+)
+
+
+def qualification_markup(o: DadosOutorgado, bold_font: str, ending: str = ".") -> str:
+    """Frase de qualificação do advogado (markup do Paragraph; valores escapados).
+
+    "Fone" e "e-mail" são omitidos quando vazios; `ending` fecha a frase.
+    """
+    clauses = [
+        f'<font name="{bold_font}">{escape(o.nome.upper())}</font>',
+        "advogado(a)",
+        f"inscrito(a) na OAB/{escape(o.oab_uf)} sob o nº {escape(o.oab_numero)}",
+        f"com escritório profissional situado à {escape(o.endereco_profissional)}",
+    ]
+    if o.telefone:
+        clauses.append(f"Fone: {escape(o.telefone)}")
+    if o.email:
+        clauses.append(f"e-mail {escape(o.email)}")
+    return ", ".join(clauses) + ending
+
+
 # Paginação: o conteúdo após a ficha flui em blocos indivisíveis. Um bloco que
-# não cabe acima do rodapé vai para uma nova página que repete o título (sem
-# timbre), como o cabeçalho de página do Access.
+# não cabe acima do rodapé vai para uma nova página que começa com
+# `draw_title` (sem timbre), como o cabeçalho de página do Access; com
+# `draw_title=None` a página de continuação começa direto no conteúdo.
 class Flow:
     """Posiciona blocos em sequência, quebrando página quando não cabem."""
 
     def __init__(self, p: Page, y: float, total: int, *,
                  content_limit_y: float, continuation_top_y: float,
-                 draw_title: Callable[[Page], None],
+                 draw_title: Callable[[Page], None] | None,
                  draw_footer: Callable[[Page, int, int], None]):
         self.p = p
         self.y = y
@@ -289,7 +333,8 @@ class Flow:
         if y + height > self._content_limit_y:
             self.close_page()
             self.page += 1
-            self._draw_title(self.p)
+            if self._draw_title is not None:
+                self._draw_title(self.p)
             y = self._continuation_top_y
         draw(y)
         self.y = y + height
@@ -369,4 +414,24 @@ def build_outorgado(user: User, escritorio: Escritorio) -> DadosOutorgado:
         endereco_profissional=escritorio.endereco or "",
         telefone=format_phone(escritorio.telefone),
         email=escritorio.email or "",
+    )
+
+
+def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObjetoContrato:
+    """Processo + Reclamado → objeto do Contrato por Cliente.
+
+    Pessoa física: `nome` + CPF; pessoa jurídica: `razao` + CNPJ. Levanta
+    `SensitiveDataError` se o documento cifrado do Reclamado não puder ser decifrado.
+    """
+    if reclamado.tipo == "pf":
+        nome = reclamado.nome or ""
+        documento = format_cpf(decrypt_sensitive(reclamado.cpf))
+    else:
+        nome = reclamado.razao or ""
+        documento = format_cnpj(decrypt_sensitive(reclamado.cnpj))
+    return DadosObjetoContrato(
+        rito=format_rito(processo.id_rito),
+        reclamado_nome=nome,
+        reclamado_documento=documento,
+        area=format_area(processo.id_area),
     )
