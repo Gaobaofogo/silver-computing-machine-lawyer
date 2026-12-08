@@ -253,6 +253,7 @@ classDiagram
 - **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação.
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9).
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
+- **Procuração por Cliente** é o documento (PDF) em que o **CadastroCliente** é o **outorgante** e o **advogado vinculado** que a emite é o **outorgado** (nome, OAB e endereço do Escritório). Só um usuário com vínculo `advogado` e **Oab** cadastrada pode emiti-la; `assistente` não emite, e o admin só emite após auto-vincular-se como advogado.
 
 ### 6.2 Modelo detalhado — namespace `Processos`
 

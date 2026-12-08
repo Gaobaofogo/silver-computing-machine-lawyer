@@ -121,6 +121,7 @@ WHERE cliente.id_cliente = :id_cliente
 Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos e a formatação exatos do PDF original** — não invente campos, parágrafos ou dados que não estejam nele.
 
 - **Declaração de Hipossuficiência:** a fonte da verdade do layout (timbre, ficha do autor com Observações, texto da declaração, data, assinatura, rodapé e coordenadas) é a spec [`docs/specs/declaracao-hipossuficiencia.md`](specs/declaracao-hipossuficiencia.md), conferida contra `docs/specs/RptDeclaraçãoHipossuficiência.pdf`.
+- **Procuração por Cliente:** a fonte da verdade do layout (título espaçado, seções "1 - OUTORGANTE" e "2 - OUTORGADO", qualificação do advogado outorgado, poderes com marcador, data, assinatura, paginação e coordenadas) é a spec [`docs/specs/procuracao-por-cliente-access.md`](specs/procuracao-por-cliente-access.md), conferida contra `docs/specs/RptProcuraçãoPorCliente.pdf`. Ela substitui `docs/specs/procuracao-por-cliente.md`. Timbre, ficha, rodapé e fontes são compartilhados com a Declaração.
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
@@ -223,6 +224,25 @@ curl -O http://localhost:8000/api/reports/hipossufencia/00000000-0000-0000-0000-
 # Relatório filtrado por cliente (exemplo com cliente válido)
 curl -O http://localhost:8000/api/reports/hipossufencia/1fe3660b-9391-4776-a099-4cb126fb1930
 ```
+
+## Endpoint da Procuração por Cliente
+
+### URL e Parâmetros
+- **GET** `/reports/procuracao/{id_cliente}` (no frontend, via proxy: `/api/reports/procuracao/{id_cliente}`)
+- `id_cliente` (UUID): Cliente do escritório do usuário logado.
+- **Autorização:** exige vínculo `advogado` com o escritório. O advogado logado é o **outorgado** da procuração (nome, OAB e endereço do escritório). Admin global só gera depois de se autovincular como `advogado`.
+
+### Respostas
+- **200** `application/pdf`, `Content-Disposition: attachment; filename=procuracao_por_cliente_{id_cliente}.pdf`. O PDF traz o CPF completo do outorgante (descriptografado).
+- **403** sem vínculo com o escritório, ou com vínculo `assistente` ("apenas advogados vinculados ao escritório podem gerar a procuração").
+- **404** Cliente inexistente ou de outro escritório.
+- **404** Escritório do usuário não encontrado (o vínculo aponta para um Escritório inexistente): "Escritório do usuário não encontrado".
+- **409** advogado sem OAB cadastrada (número ou UF): "OAB do advogado não cadastrada".
+- **422** `id_cliente` fora do formato UUID.
+- **500** CPF do cliente não decifra com a chave atual: "Não foi possível decifrar os dados sensíveis do cliente" (nenhum dado sensível é exposto).
+
+### Auditoria LGPD
+Cada geração grava uma linha em `logs_acesso` pelo middleware de `/reports`, só com metadados (usuário, rota, método, status). Nunca são registrados os bytes do PDF, o CPF descriptografado nem a OAB do advogado.
 
 ### Tarefas Futuras
 - Implementar repositórios reais para busca de clientes, reclamados e movimentos.

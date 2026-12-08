@@ -8,8 +8,27 @@ from apps.api.src.auth.dependencies import current_user
 from apps.api.src.infra import database
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.cliente import Cliente, EstadoCivil
+from apps.api.src.models.auth import Role, User
+from apps.api.src.models.vinculo import VinculoEscritorio
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
+
+
+ADVOGADO_ID = UUID("00000000-0000-0000-0000-000000000001")
+
+
+def seed_advogado(session, escritorio_id):
+    """Advogado logado com OAB e vínculo `advogado` (a rota lê ambos do banco)."""
+    session.add(User(
+        user_id=ADVOGADO_ID,
+        login="adv@test",
+        nome="Advogado Teste",
+        role=Role.ADVOGADO,
+        senha_hash="$2b$12$" + "x" * 53,
+        oab_uf="RN",
+        oab_numero="1.851",
+    ))
+    session.add(VinculoEscritorio(user_id=ADVOGADO_ID, escritorio_id=escritorio_id, role="advogado"))
 
 
 def create_test_data(escritorio_id=None, cliente_id=None):
@@ -44,6 +63,7 @@ def create_test_data(escritorio_id=None, cliente_id=None):
     )
     session.add(escritorio)
     session.flush()
+    seed_advogado(session, escritorio.escritorio_id)
 
     cliente_obj = Cliente(
         escritorio_id=escritorio.escritorio_id,
@@ -173,6 +193,7 @@ def test_procuracao_declaration_different_escritorio():
         observacao="Outro escritório",
     )
     session.add(cliente2)
+    seed_advogado(session, UUID("00000000-0000-0000-0000-000000000099"))
     session.commit()
 
     def mock_current_user():

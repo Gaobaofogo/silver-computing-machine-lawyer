@@ -592,6 +592,16 @@ def escritorio_to_dict(row) -> dict:
     }
 
 
+def get_user(session, user_id):
+    from apps.api.src.models.auth import User
+    from uuid import UUID
+    try:
+        uid = UUID(str(user_id))
+    except Exception:
+        return None
+    return session.get(User, uid)
+
+
 def create_vinculo(session, payload):
     from apps.api.src.models.vinculo import VinculoEscritorio
     row = VinculoEscritorio(
