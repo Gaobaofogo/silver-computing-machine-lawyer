@@ -53,6 +53,15 @@ from decimal import Decimal
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_reclamado
+from zoneinfo import ZoneInfo
+from apps.api.src.services.crypto import decrypt, is_encrypted
+from apps.api.src.services.declaracao_hipossuficiencia import (
+    DadosDeclarante, TimbreEscritorio, gerar_declaracao_hipossuficiencia,
+)
+from apps.api.src.services.report_format import (
+    formatar_contato_escritorio, formatar_cpf, formatar_endereco,
+    formatar_estado_civil, formatar_telefone,
+)
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -676,7 +685,6 @@ def relatorio_hipossufencia(
 
     Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
     """
-    from apps.api.src.services.report import ReportService
 
     # Valida formato do UUID do cliente
     try:
@@ -693,12 +701,27 @@ def relatorio_hipossufencia(
     if not _tenant_matches(row.escritorio_id, user):
         raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
 
-    # Gera PDF da declaração de hipossuficiência (existe método que já contém o cabeçalho da firma)
-    service = ReportService()
-    pdf_bytes = service.generate_hipossufencia_declaration(row)
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
 
-    if not pdf_bytes:
-        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+    timbre = TimbreEscritorio(
+        nome=escritorio.nome_fantasia or "",
+        endereco=escritorio.endereco or "",
+        contato=formatar_contato_escritorio(escritorio.telefone),
+    )
+    declarante = DadosDeclarante(
+        nome=row.nome_completo or "",
+        estado_civil=formatar_estado_civil(row.estado_civil),
+        profissao=row.profissao or "",
+        endereco=formatar_endereco(row.endereco),
+        cpf=formatar_cpf(decrypt(row.cpf) if is_encrypted(row.cpf) else row.cpf),
+        telefone=formatar_telefone(row.telefone),
+        observacoes=row.observacao or "",
+    )
+    pdf_bytes = gerar_declaracao_hipossuficiencia(
+        timbre, declarante, datetime.now(ZoneInfo("America/Fortaleza"))
+    )
 
     # Usa apenas filename= (sem filename=*) para compatibilidade com o test client;
     # o filename*= pode ser adicionado futuramente quando o client for corrigido.

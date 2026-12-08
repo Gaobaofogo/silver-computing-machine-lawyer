@@ -1,0 +1,258 @@
+"""Declaração de Hipossuficiência — layout fiel ao Access (spec declaracao-hipossuficiencia, ticket 01).
+
+Seam único: o endpoint HTTP `GET /reports/hipossufencia/{id}`. O PDF devolvido é
+inspecionado com pypdf (texto e posição vertical de cada trecho desenhado).
+"""
+import io
+import re
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from sqlmodel import Session
+
+from apps.api.src.auth.dependencies import current_user
+from apps.api.src.infra import database
+from apps.api.src.main import app
+from apps.api.src.models.cliente import Cliente
+from apps.api.src.models.escritorio import Escritorio
+
+ESCRITORIO_A = "00000000-0000-0000-0000-0000000000a1"
+ESCRITORIO_B = "00000000-0000-0000-0000-0000000000b2"
+
+OBSERVACOES_REFERENCIA = (
+    "O tipo de campo Autonumeração ID de Replicação no Microsoft Access (também "
+    "conhecido como Replication ID ou GUID - Globally Unique Identifier) é uma forma "
+    "especial de numeração automática criada para identificar registros de maneira."
+)
+
+DECLARACAO = (
+    "Declaro para os fins de direito, que devido ao estado de hipossuficiência que me "
+    "encontro, não tenho recursos financeiros para litigar ou peticionar em juízo, sem "
+    "prejuízo próprio e/ou da família."
+)
+
+LABELS = [
+    "Informações do Autor", "Estado Civil", "Profissão", "Endereço",
+    "CPF", "Observações", "Telefone",
+]
+
+
+def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone):
+    with Session(database.engine) as s:
+        s.add(Escritorio(
+            escritorio_id=UUID(escritorio_id),
+            razao_social=f"{nome_fantasia} Ltda",
+            nome_fantasia=nome_fantasia,
+            cnpj="11.111.111/0001-11",
+            endereco=endereco,
+            telefone=telefone,
+            email="contato@escritorio.test",
+            responsavel_id=UUID("00000000-0000-0000-0000-000000000001"),
+        ))
+        s.commit()
+
+
+def _login_como(escritorio_id):
+    app.dependency_overrides[current_user] = lambda: {
+        "user_id": "00000000-0000-0000-0000-000000000001",
+        "login": "adv@test",
+        "nome": "Advogado Teste",
+        "role": "advogado",
+        "escritorio_id": escritorio_id,
+    }
+
+
+def _cliente_referencia(**overrides):
+    payload = {
+        "nome_completo": "Carlos Drumond de Andrade",
+        "cpf": "123.456.789-00",
+        "telefone": "84999991234",
+        "endereco": {
+            "logradouro": "Rua das Acácias",
+            "numero": "123",
+            "complemento": "Apartamento 1001",
+            "bairro": "Petrópolis",
+            "cidade": "Natal",
+            "uf": "RN",
+            "cep": "59064-365",
+        },
+        "estado_civil": "Casado",
+        "profissao": "Escritor",
+        "observacao": OBSERVACOES_REFERENCIA,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _criar_cliente(client, payload):
+    r = client.post("/clientes", json=payload)
+    assert r.status_code == 201, r.text
+    return r.json()["cliente"]["id"]
+
+
+def _trechos(pdf_bytes):
+    """Lista de (página, y a partir do topo, x, texto) de cada trecho desenhado."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    trechos = []
+    for n, page in enumerate(reader.pages, start=1):
+        altura = float(page.mediabox.height)
+
+        def visitor(text, cm, tm, font_dict, font_size, n=n, altura=altura):
+            if text.strip():
+                x = tm[4] * cm[0] + cm[4]
+                y = tm[5] * cm[3] + cm[5]
+                trechos.append((n, altura - y, x, text.strip()))
+
+        page.extract_text(visitor_text=visitor)
+    return trechos
+
+
+def _texto(pdf_bytes):
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    return "\n".join(p.extract_text() for p in reader.pages)
+
+
+def _normaliza(s):
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _y_de(trechos, fragmento):
+    """y (topo) do primeiro trecho que contém o fragmento (espaços ignorados)."""
+    alvo = re.sub(r"\s+", "", fragmento)
+    for _, y, _, t in trechos:
+        if alvo in re.sub(r"\s+", "", t):
+            return y
+    raise AssertionError(f"{fragmento!r} não encontrado no PDF")
+
+
+@pytest.fixture
+def client():
+    _seed_escritorio(
+        ESCRITORIO_A,
+        "Diniz Macedo Advogados",
+        "Avenida Professor Antônio Campos, 400 - Costa e Silva - Mossoró - RN – CEP 59.625-620",
+        "(84) 3321-4225",
+    )
+    _login_como(ESCRITORIO_A)
+    return TestClient(app)
+
+
+@pytest.fixture
+def pdf_referencia(client):
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    return r
+
+
+def test_pdf_tem_uma_pagina_com_timbre_do_escritorio_e_rodape(pdf_referencia):
+    assert pdf_referencia.content.startswith(b"%PDF")
+    reader = PdfReader(io.BytesIO(pdf_referencia.content))
+    assert len(reader.pages) == 1
+    texto = _texto(pdf_referencia.content)
+    assert "Setor Jurídico - Diniz Macedo Advogados" in texto
+    assert "Avenida Professor Antônio Campos, 400 - Costa e Silva - Mossoró - RN" in texto
+    assert "Telefone (84) 3321-4225" in texto
+    assert "Página 1 de 1" in texto
+
+
+def test_titulo_e_todos_os_rotulos_presentes(pdf_referencia):
+    texto = _texto(pdf_referencia.content)
+    assert "DECLARAÇÃODEHIPOSSUFICIÊNCIA" in re.sub(r"\s+", "", texto)
+    for label in LABELS:
+        assert label in texto, label
+
+
+def test_valores_formatados_com_cpf_decifrado(pdf_referencia):
+    texto = _normaliza(_texto(pdf_referencia.content))
+    assert "Carlos Drumond de Andrade" in texto
+    assert "Casado(a)" in texto
+    assert "Escritor" in texto
+    assert (
+        "Rua das Acácias, 123 - Petrópolis - Natal - RN - 59064365 - Apartamento 1001"
+        in texto
+    )
+    assert "123.456.789-00" in texto
+    assert "(84) 99999-1234" in texto
+    assert _normaliza(OBSERVACOES_REFERENCIA) in texto
+    assert "enc:v1:" not in texto
+    assert "Não informado" not in texto
+
+
+def test_cpf_esta_cifrado_em_repouso(client, pdf_referencia):
+    # Garante que o teste anterior realmente exercita a decifração.
+    with Session(database.engine) as s:
+        row = s.query(Cliente).one()
+        assert row.cpf.startswith("enc:v1:")
+
+
+def test_declaracao_exata_e_linha_de_data(pdf_referencia):
+    texto = _normaliza(_texto(pdf_referencia.content))
+    assert DECLARACAO in texto
+    assert re.search(r"Mossoró - RN, \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}", texto)
+    assert "Eu, " not in texto
+
+
+def test_ordem_de_leitura(pdf_referencia):
+    trechos = _trechos(pdf_referencia.content)
+    ys = [
+        _y_de(trechos, "Setor Jurídico - Diniz Macedo Advogados"),
+        _y_de(trechos, "DECLARAÇÃO DE HIPOSSUFICIÊNCIA"),
+        _y_de(trechos, "Informações do Autor"),
+        _y_de(trechos, "Observações"),
+        _y_de(trechos, "Declaro para os fins de direito"),
+        _y_de(trechos, "Mossoró - RN,"),
+    ]
+    nomes = [y for _, y, _, t in trechos if t == "Carlos Drumond de Andrade"]
+    assert len(nomes) == 2  # valor na ficha + assinante
+    ys.append(max(nomes))
+    ys.append(_y_de(trechos, "Página 1 de 1"))
+    assert ys == sorted(ys), ys
+
+
+def test_valor_fica_abaixo_e_alinhado_ao_rotulo(pdf_referencia):
+    trechos = _trechos(pdf_referencia.content)
+    por_texto = {t: (y, x) for _, y, x, t in trechos}
+    y_label, x_label = por_texto["CPF"]
+    y_valor, x_valor = por_texto["123.456.789-00"]
+    assert 0 < y_valor - y_label < 20
+    assert abs(x_valor - x_label) < 2
+
+
+def test_cliente_sem_campos_opcionais_gera_sem_traco_final(client):
+    payload = _cliente_referencia(profissao=None, telefone=None, observacao=None)
+    payload["endereco"]["complemento"] = None
+    cid = _criar_cliente(client, payload)
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    texto = _texto(r.content)
+    for label in LABELS:
+        assert label in texto, label
+    assert "Não informado" not in texto
+    linha = next(l for l in texto.splitlines() if "Rua das Acácias" in l)
+    assert linha.strip().endswith("59064365"), linha
+
+
+def test_segundo_escritorio_usa_o_proprio_timbre(client):
+    _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "Rua Outra, 10 - Natal - RN", "(84) 98888-7777")
+    _login_como(ESCRITORIO_B)
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    texto = _texto(r.content)
+    assert "Setor Jurídico - Silva & Souza" in texto
+    assert "Rua Outra, 10 - Natal - RN" in texto
+    assert "Telefone (84) 98888-7777" in texto
+    assert "Diniz Macedo" not in texto
+
+
+def test_escritorio_inexistente_retorna_404(client):
+    cid = _criar_cliente(client, _cliente_referencia())
+    with Session(database.engine) as s:
+        s.delete(s.get(Escritorio, UUID(ESCRITORIO_A)))
+        s.commit()
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 404
+    assert "Escritório" in r.json()["detail"]

@@ -10,3 +10,4 @@ cryptography>=42
 alembic
 reportlab
 weasyprint  # opcional, para integração com templates HTML
+pypdf  # testes: inspeção dos PDFs gerados

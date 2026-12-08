@@ -305,6 +305,7 @@ def create_cliente(session, payload, escritorio_id):
         estado_civil=payload.estado_civil,
         status=payload.status,
         observacao=payload.observacao,
+        profissao=payload.profissao,
     )
     session.add(row)
     session.commit()
