@@ -1,4 +1,4 @@
-"""Procuração por Cliente — layout fiel ao Access (spec procuracao-por-cliente-access, ticket 02).
+"""Procuração por Cliente — layout fiel ao Access (spec procuracao-por-cliente-access, tickets 02 e 03).
 
 Seam único: o endpoint HTTP `GET /reports/procuracao/{id}`. O PDF devolvido é
 inspecionado com pypdf (texto e posição de cada trecho desenhado). O usuário
@@ -517,3 +517,149 @@ def test_com_e_sem_logotipo(client, tmp_path, monkeypatch):
     assert com.status_code == 200, com.text
     assert len(_imagens(com.content)) == 1
     assert len(PdfReader(io.BytesIO(com.content)).pages) == 1
+
+
+# --- Paginação para Observações longas (ticket 03) --------------------------------
+
+NOME_ASSINANTE = "Carlos Drumond de Andrade"
+
+
+def _observacoes_longas(tamanho=2000):
+    return ((OBSERVACOES_REFERENCIA + " ") * 20)[:tamanho].rstrip()
+
+
+def _procuracao(client, observacao):
+    cid = _criar_cliente(client, _cliente_referencia(observacao=observacao))
+    r = client.get(f"/reports/procuracao/{cid}")
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def _paginas(pdf_bytes):
+    return [p.extract_text() for p in PdfReader(io.BytesIO(pdf_bytes)).pages]
+
+
+def test_observacoes_longas_continuam_em_segunda_pagina_com_titulo(client):
+    pdf = _procuracao(client, _observacoes_longas())
+
+    paginas = _paginas(pdf)
+    assert len(paginas) == 2
+    assert "Página 1 de 2" in paginas[0]
+    assert "Página 2 de 2" in paginas[1]
+    for texto in paginas:
+        assert "PROCURAÇÃO" in _sem_espacos(texto)
+    # Timbre e ficha só na primeira página.
+    assert "Setor Jurídico" in paginas[0]
+    assert "Setor Jurídico" not in paginas[1]
+    assert "1 - OUTORGANTE" not in paginas[1]
+
+    trechos = _trechos(pdf)
+    nomes = [(n, y) for n, y, _, t in trechos if t == NOME_ASSINANTE]
+    assert len(nomes) == 2  # ficha + assinante, sem repetição
+    pagina_assinante, y_assinante = max(nomes)
+    assert pagina_assinante == 2
+    y_titulo = next(y for n, y, _, t in trechos if n == 2 and "PROCURAÇÃO" in _sem_espacos(t))
+    y_rodape = next(y for n, y, _, t in trechos if n == 2 and t == "Página 2 de 2")
+    assert y_titulo < y_assinante < y_rodape
+
+
+def _reguas(pdf_bytes):
+    """(página, y a partir do topo, largura) de cada linha horizontal desenhada."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    reguas = []
+    for n, page in enumerate(reader.pages, start=1):
+        altura = float(page.mediabox.height)
+        inicio = {}
+
+        def antes(op, args, cm, tm, n=n, altura=altura, inicio=inicio):
+            if op == b"m":
+                inicio["p"] = (float(args[0]), float(args[1]))
+            elif op == b"l" and "p" in inicio:
+                (x1, y1), x2, y2 = inicio["p"], float(args[0]), float(args[1])
+                if abs(y1 - y2) < 0.01:
+                    reguas.append((n, altura - (y1 * cm[3] + cm[5]), abs(x2 - x1)))
+
+        page.extract_text(visitor_operand_before=antes)
+    return reguas
+
+
+def test_bloco_do_outorgado_passa_inteiro_para_a_pagina_seguinte(client):
+    # Ficha alta o bastante para a régua 2 e o título caberem na página 1, mas não a qualificação.
+    pdf = _procuracao(client, "linha\n" * 34)
+    trechos = _trechos(pdf)
+    pagina, y_titulo_secao = next((n, y) for n, y, _, t in trechos if t == "2 - OUTORGADO")
+    assert pagina == 2
+    assert _pagina_de(trechos, "JOEL MARTINS DE MACEDO FILHO") == 2
+    y_titulo = next(y for n, y, _, t in trechos if n == 2 and "PROCURAÇÃO" in _sem_espacos(t))
+    reguas_largas = [(n, y) for n, y, largura in _reguas(pdf) if largura > 500]
+    # A régua 2 vai junto: fica entre o título repetido e "2 - OUTORGADO" e não
+    # sobra nenhuma régua na página 1 entre as Observações e o rodapé.
+    assert any(n == 2 and y_titulo < y < y_titulo_secao for n, y in reguas_largas)
+    y_ultima_obs = max(y for n, y, _, t in trechos if n == 1 and t == "linha")
+    assert not any(n == 1 and y_ultima_obs < y < 780 for n, y in reguas_largas)
+
+
+def _pagina_de(trechos, fragmento):
+    alvo = _sem_espacos(fragmento)
+    return next(n for n, _, _, t in trechos if alvo in _sem_espacos(t))
+
+
+# Observações de tamanhos variados (até o limite de 2000 do cadastro) para a
+# quebra cair em cada um dos blocos; as com muitas quebras de linha fazem a
+# ficha crescer tanto que o bloco do "2 - OUTORGADO" chega ao fim da página 1
+# ou passa para a página 2.
+_OBSERVACOES_VARIADAS = {
+    **{f"texto-{n}": _observacoes_longas(n) for n in range(500, 2001, 50)},
+    **{f"linhas-{n}": "linha\n" * n for n in range(28, 39)},
+}
+
+
+@pytest.mark.parametrize("observacao", _OBSERVACOES_VARIADAS.values(), ids=_OBSERVACOES_VARIADAS.keys())
+def test_quebra_de_pagina_nunca_divide_um_bloco(client, observacao):
+    pdf = _procuracao(client, observacao)
+    paginas = _paginas(pdf)
+    total = len(paginas)
+    for i, texto in enumerate(paginas, start=1):
+        assert f"Página {i} de {total}" in texto
+    texto_por_pagina = [_sem_espacos(t) for t in paginas]
+
+    def pagina_inteira(trecho):
+        """Página única onde o trecho aparece inteiro (falha se foi dividido)."""
+        alvo = _sem_espacos(trecho)
+        onde = [i for i, t in enumerate(texto_por_pagina, start=1) if alvo in t]
+        assert len(onde) == 1, (trecho[:40], onde)
+        return onde[0]
+
+    # Cada item com marcador e o parágrafo de acordo ficam inteiros numa página.
+    for poder in PODERES:
+        pagina_inteira(poder)
+    pagina_inteira(ACORDO)
+
+    # "2 - OUTORGADO" nunca fica sozinho: régua 2, título e qualificação juntos.
+    trechos = _trechos(pdf)
+    pagina_outorgado = pagina_inteira("2 - OUTORGADO")
+    pagina_qualificacao = pagina_inteira(
+        "JOEL MARTINS DE MACEDO FILHO, advogado(a), inscrito(a) na OAB/RN"
+    )
+    assert pagina_outorgado == pagina_qualificacao
+    y_outorgado = _y_de([t for t in trechos if t[0] == pagina_outorgado], "2 - OUTORGADO")
+    reguas = _reguas(pdf)
+    assert any(
+        n == pagina_outorgado and largura > 500 and 0 < y_outorgado - y < 20
+        for n, y, largura in reguas
+    )
+
+    # Linha de assinatura e nome do assinante na mesma página, o nome logo abaixo.
+    assinante = [(n, y) for n, y, _, t in trechos if t == NOME_ASSINANTE][-1]
+    assinaturas = [(n, y) for n, y, largura in reguas if 200 < largura < 300]
+    assert len(assinaturas) == 1
+    assert assinaturas[0][0] == assinante[0]
+    assert 0 < assinante[1] - assinaturas[0][1] < 20
+
+    # Nada invade o rodapé; as páginas de continuação começam abaixo do título.
+    for n, y, _, t in trechos:
+        if not t.startswith("Página"):
+            assert y < 780, (n, y, t)
+        if n > 1 and "PROCURAÇÃO" not in _sem_espacos(t):
+            y_titulo = _y_de([x for x in trechos if x[0] == n], "PROCURAÇÃO")
+            assert y > y_titulo + 20, (n, y, t)
