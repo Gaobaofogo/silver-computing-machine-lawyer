@@ -168,7 +168,7 @@ Os dados do Cliente chegam ao layout já descriptografados e formatados. O timbr
     7. "Poderes para Substabelecimento: O outorgado, poderá substabelecer os poderes aqui estabelecidos, com ou sem reserva de Poderes."
     8. "Tudo pelo qual o outorgante, dar como firme e valioso, para que produza seus efeitos legais."
   - The original's typos and wording ("mutualmente", "processos administrativo", "dar como firme") are kept on purpose: this spec reproduces the legacy legal text and doesn't revise it. Typographic quotes “ ” are kept.
-- **Geometry**, measured from the reference PDF (A4 = 595 × 842 pt, y counted from the top of the page, baselines unless noted). Treat these as targets, ±3 pt. Colors and font sizes match the Hipossuficiência constants: letterhead and title grey `#666666`, labels `#666666`, values `#404040`.
+- **Geometry**, measured from the reference PDF (body leading, paragraph gaps and date offset re-measured in ticket 02; the table holds the values in `procuracao_por_cliente.py`) (A4 = 595 × 842 pt, y counted from the top of the page, baselines unless noted). Treat these as targets, ±3 pt. Colors and font sizes match the Hipossuficiência constants: letterhead and title grey `#666666`, labels `#666666`, values `#404040`.
 
   | Element | Position / style |
   |---|---|
@@ -181,10 +181,10 @@ Os dados do Cliente chegam ao layout já descriptografados e formatados. O timbr
   | Row 3 (≈ 273) | Observações x ≈ 50, full width to ≈ 552 |
   | Rule 2 | ≈ 19 below the last Observações line (≈ 331 with 3 lines), 43 → 552, thin |
   | "2 - OUTORGADO" | x ≈ 50, ≈ 17 below rule 2 (≈ 348), regular 11, grey |
-  | Outorgado body | x 50 → 557, regular ≈ 9.7, black, leading ≈ 11, justified, first baseline ≈ 17 below the heading; ≈ 6 pt between paragraphs; bullets: "•" at x ≈ 52, item text indented to x ≈ 69, wrapped lines aligned with the text, not the bullet |
-  | Place/date line | centered, ≈ 30 below the last power (≈ 699), regular 9 |
-  | Signature line | centered, 172 → 419, ≈ 36 below the date line (≈ 735), thin |
-  | Signer name | centered, ≈ 13 below the signature line (≈ 748), italic 9 |
+  | Outorgado body | x 50 → 557, regular ≈ 9.7, black, leading ≈ 11.8, justified, first baseline ≈ 17 below the heading; ≈ 6 pt extra gap only after the qualificação and after the agreement paragraph (bullet items follow each other with the plain leading, no gap); bullets: "•" at x ≈ 52, item text indented to x ≈ 69, wrapped lines aligned with the text, not the bullet |
+  | Place/date line | centered, ≈ 40 below the last power's baseline (≈ 699 in the reference), regular 9 |
+  | Signature line | centered, 172 → 419, ≈ 36 below the date line, thin |
+  | Signer name | centered, ≈ 13 below the signature line, italic 9 |
   | Footer | rule at ≈ 787 (43 → 552); "Página X de Y" right-aligned at x ≈ 551, baseline ≈ 799, regular 9 |
 
 - **Flow and pagination:** the author block grows with Observações. Everything after it flows as indivisible blocks, using the shared flow:

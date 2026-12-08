@@ -1,7 +1,8 @@
-"""Ticket declaracao-hipossuficiencia/05 — auditoria LGPD em /reports.
+"""Auditoria LGPD em /reports (declaracao-hipossuficiencia/05, procuracao-por-cliente-access/04).
 
-Um GET à Declaração de Hipossuficiência gera uma linha em logs_acesso com
-apenas metadados: nenhum conteúdo do PDF nem CPF é registrado."""
+Um GET à Declaração de Hipossuficiência ou à Procuração por Cliente gera uma
+linha em logs_acesso com apenas metadados: nenhum conteúdo do PDF, CPF ou OAB
+do advogado outorgado é registrado."""
 import json
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from apps.api.src.services.auth import create_user
 
 PW = "Admin#2026a"
 CPF = "123.456.789-09"
+OAB_NUMERO = "7.984"
 CLIENTE_ID = UUID("00000000-0000-0000-0000-0000000000c1")
 
 
@@ -39,6 +41,8 @@ def client():
     app.dependency_overrides[database.get_db] = override_db
     with Session(test_engine) as s:
         adm = create_user(s, "admin@test", "Administrador", Role.ADMIN, PW)
+        adm.oab_uf, adm.oab_numero = "RN", OAB_NUMERO
+        s.add(adm)
         esc = Escritorio(
             razao_social="Escritório Teste", nome_fantasia="Teste", cnpj="11.111.111/1111-11",
             endereco="Rua de Teste, 123", telefone="(11) 11111-1111", email="a@b.com",
@@ -83,3 +87,22 @@ def test_get_declaracao_hipossuficiencia_gera_log_de_acesso_sem_conteudo(client)
     dump = json.dumps(logs[0])
     assert "123.456.789" not in dump and "12345678909" not in dump
     assert "%PDF" not in dump
+
+
+def test_get_procuracao_por_cliente_gera_log_de_acesso_sem_conteudo(client):
+    cookie = _login(client)
+    report_path = f"/reports/procuracao/{CLIENTE_ID}"
+
+    r = client.get(report_path, cookies={"access_token": cookie})
+    assert r.status_code == 200
+
+    r = client.get("/admin/logs_acesso", cookies={"access_token": cookie})
+    assert r.status_code == 200
+    logs = [l for l in r.json()["logs"] if l["path"] == report_path]
+    assert len(logs) == 1
+    assert logs[0]["op"] == "GET"
+
+    dump = json.dumps(logs[0])
+    assert "123.456.789" not in dump and "12345678909" not in dump
+    assert "%PDF" not in dump
+    assert OAB_NUMERO not in dump and "7984" not in dump
