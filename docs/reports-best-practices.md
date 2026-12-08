@@ -118,38 +118,19 @@ WHERE cliente.id_cliente = :id_cliente
 
 ### Layout visual padrão (para relatórios baseados em template do Access)
 
-Ao recriar um relatório do Access no ReportLab, **reproduza a ordem e formatação exatas do PDF original**:
+Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos e a formatação exatos do PDF original** — não invente campos, parágrafos ou dados que não estejam nele.
 
-1. **Cabeçalho da firma** — centralizado, fonte 14–16 pt (ex.: "Setor Jurídico - Diniz Macedo Advogados")
-2. **Endereço da firma** — mesma largura, fonte 10–11 pt (ex.: "Avenida Professor Antônio Campos, 400 - Costa e Silva - Mossoró - RN")
-3. **CEP/Telefone da firma** — mesma linha ou abaixo, fonte 10 pt (ex.: "CEP 59.625-620 - Telefone: (84) 3333-4444")
-4. **Título do documento** — centralizado, negrito, 12–14 pt (ex.: "PROCURAÇÃO POR CLIENTE" / "DECLARAÇÃO DE HIPOSSUFICIÊNCIA")
-5. **Declaração formal** — parágrafo principal com placeholders preenchidos dos dados do cliente
-6. **Dados pessoais** — grid de 3 colunas com rótulos em negrito e valores normais: nome, CPF formatado `XXX.XXX.XXX-XX`, estado civil, profissão, telefone — fallback `"Não informado"`
-7. **Endereço concatenado** — **formato exato do Access**: `[logradouro], [numero] - [bairro] - [cidade] - [uf] - [cep] - [complemento]`
-8. **Data de geração** — `"Mossoró - RN, DD/MM/YYYY"` usando fuso `America/Fortaleza` (obrigatório)
-9. **Assinatura** — linha `"_______________________________"` + nome do cliente em linha abaixo, ambos **centralizados horizontalmente**. Linha divisória opcional entre assinatura e nome para reforçar o layout padrão (opcional conforme especificação de layout visual).
+- **Declaração de Hipossuficiência:** a fonte da verdade do layout (timbre, ficha do autor com Observações, texto da declaração, data, assinatura, rodapé e coordenadas) é a spec [`docs/specs/declaracao-hipossuficiencia.md`](specs/declaracao-hipossuficiencia.md), conferida contra `docs/specs/RptDeclaraçãoHipossuficiência.pdf`.
+- Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
+- Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
+- Data de geração em `America/Fortaleza`, formato `DD/MM/YYYY`.
 
 **Fontes:** sempre chamar `_ensure_fonts()` no `ReportService.__init__` para registrar DejaVuSans/Vera/Helvetica (suporte a acentos). Ver `apps/api/src/services/report.py`.
-
-### Nota: grid de dados pessoais no relatório de hipossuficiência
-
-O relatório de hipossuficiência deve renderizar os dados pessoais do cliente em um **grid de 3 colunas sem bordas visíveis**, conforme o PDF original do Access (`RptDeclaraçãoHipossuficiência.pdf`):
-
-- **Não usar** parágrafos verticais (lista de linhas com `Paragraph` um abaixo do outro) — isso fazia todos os dados ficarem em uma única coluna/linha.
-- **Usar** `reportlab.platypus.Table` com 3 colunas e quantas linhas forem necessárias (mínimo 4 linhas: rótulo/valor alternados, já que Observações foi removido).
-- Células vazias (`""` ou string vazia) são permitidas na coluna 3 quando não há conteúdo.
-- Sem `('GRID', ...)` nem `('BOX', ...)` no `TableStyle` — ReportLab não renderiza bordas por padrão.
-- Usar `Paragraph` dentro das células do Table para permitir quebra automática de texto longo (ex.: endereço com várias linhas).
-- Texto dos rótulos e valores na cor cinza médio (0.251), alinhamento à esquerda.
-- **Rótulos de campo em negrito** (linhas pares do grid, ex.: "Informações do Autor", "Estado Civil", "Profissão", "Endereço", "CPF") e valores em texto normal (linhas ímpares). Implementação: renderizar as células de rótulo com `<b>...</b>` no `Paragraph` (a família de fontes registrada em `_ensure_fonts()` já mapeia a face bold).
-- Endereço integrado dentro da célula da coluna 1 (não como parágrafo separado abaixo da tabela).
-- **Observações removidas** do relatório (excluídas da lista de dados pessoais e da tabela).
 
 ### Checklist reutilizável (copie para cada nova spec de relatório)
 
 - [ ] Query Access identificada e convertida (colchetes, `&`, placeholder, acentos, FKs)
-- [ ] Layout visual mapeado: 9 elementos acima confirmados contra PDF de referência
+- [ ] Layout visual mapeado e confirmado contra o PDF de referência (ver spec do relatório)
 - [ ] Endpoint backend com tenant isolation (`require_vinculo()` + `_tenant_matches`)
 - [ ] CPF formatado `XXX.XXX.XXX-XX` no PDF
 - [ ] Data `DD/MM/YYYY` em `America/Fortaleza`
