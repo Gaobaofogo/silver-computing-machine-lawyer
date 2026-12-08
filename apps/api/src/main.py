@@ -55,9 +55,8 @@ from fastapi.responses import JSONResponse
 from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_reclamado
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
-from apps.api.src.services.declaracao_hipossuficiencia import (
-    build_declaracao_inputs, generate_declaracao_hipossuficiencia, read_report_logo,
-)
+from apps.api.src.services.access_report import build_report_inputs, read_report_logo
+from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -702,7 +701,7 @@ def relatorio_hipossufencia(
         raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
 
     try:
-        timbre, declarante = build_declaracao_inputs(row, escritorio, read_report_logo())
+        timbre, declarante = build_report_inputs(row, escritorio, read_report_logo())
     except SensitiveDataError:
         raise HTTPException(
             status_code=500,
