@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiDownload, apiErrorMessage, apiFetch } from '../lib/api';
 import { Area } from '../types/api';
+import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
 import { ExportButtons } from './ExportButtons';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
@@ -81,6 +82,8 @@ export const ClienteList: React.FC = () => {
   // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
   const [downloading, setDownloading] = useState<{ clienteId: string; report: ReportKind } | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  // Cliente cujo diálogo "Contrato por Cliente" está aberto.
+  const [contratoCliente, setContratoCliente] = useState<{ id: string; nome: string } | null>(null);
 
   const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
     e.stopPropagation();
@@ -206,6 +209,14 @@ export const ClienteList: React.FC = () => {
                         </Button>
                       );
                     })}
+                    <Button
+                      variant="secondary"
+                      aria-label={`Gerar Contrato por Cliente para ${c.nome_completo}`}
+                      onClick={(e) => { e.stopPropagation(); setContratoCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
+                      disabled={downloading !== null}
+                    >
+                      Contrato por Cliente
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -217,6 +228,10 @@ export const ClienteList: React.FC = () => {
             </tbody>
           </table>
         </div>
+      )}
+
+      {contratoCliente && (
+        <ContratoPorClienteDialog cliente={contratoCliente} onClose={() => setContratoCliente(null)} />
       )}
     </section>
   );
