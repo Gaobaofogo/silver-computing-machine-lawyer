@@ -16,7 +16,7 @@ from pathlib import Path
 from reportlab.lib.colors import HexColor, black
 from reportlab.lib.fonts import tt2ps
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.utils import simpleSplit
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfbase.pdfmetrics import (
     getRegisteredFontNames,
     registerFont,
@@ -162,13 +162,35 @@ def _fontes():
     return (regular, variante(1, 0), variante(0, 1))
 
 
+# Caixa do logotipo: centralizada, topo ≈ 22 pt, ≈ 100 × 62 pt, proporção preservada.
+_LOGO_TOPO, _LOGO_LARGURA, _LOGO_ALTURA = 22, 100, 62
+
+
+def _logo(p, logo):
+    """Desenha o logotipo na caixa do timbre; devolve False se não houver imagem válida."""
+    if not logo:
+        return False
+    try:
+        imagem = ImageReader(BytesIO(logo))
+        largura, altura = imagem.getSize()
+    except Exception:
+        return False
+    escala = min(_LOGO_LARGURA / largura, _LOGO_ALTURA / altura)
+    w, h = largura * escala, altura * escala
+    x = (_PAGE_W - w) / 2
+    y_base = _LOGO_TOPO + (_LOGO_ALTURA - h) / 2 + h
+    p.c.drawImage(imagem, x, _PAGE_H - y_base, w, h, mask="auto")
+    return True
+
+
 def _timbre(p, timbre):
-    # Espaço do logotipo reservado (topo ≈ 22 pt, caixa ≈ 100 × 62 pt).
+    # Sem logotipo, o texto do timbre sobe para o espaço da caixa.
+    dy = 0 if _logo(p, timbre.logo) else -_LOGO_ALTURA
     centro = _CENTRO
-    p.texto(centro, 102.4, f"Setor Jurídico - {timbre.nome}", p.negrito, _CORPO_TIMBRE_NOME, _CINZA_ESCURO, "centro")
-    p.texto(centro, 116.7, timbre.endereco, p.regular, _CORPO_TIMBRE_LINHA, _CINZA_ESCURO, "centro")
-    p.texto(centro, 127.6, timbre.contato, p.regular, _CORPO_TIMBRE_LINHA, _CINZA_ESCURO, "centro")
-    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 134.2, _FILETE_TIMBRE)
+    p.texto(centro, 102.4 + dy, f"Setor Jurídico - {timbre.nome}", p.negrito, _CORPO_TIMBRE_NOME, _CINZA_ESCURO, "centro")
+    p.texto(centro, 116.7 + dy, timbre.endereco, p.regular, _CORPO_TIMBRE_LINHA, _CINZA_ESCURO, "centro")
+    p.texto(centro, 127.6 + dy, timbre.contato, p.regular, _CORPO_TIMBRE_LINHA, _CINZA_ESCURO, "centro")
+    p.linha(_MARGEM_ESQ, _MARGEM_DIR, 134.2 + dy, _FILETE_TIMBRE)
 
 
 def _titulo(p):
@@ -209,37 +231,87 @@ def _rodape(p, pagina, total):
     p.texto(_X_PAGINACAO, 817.2, f"Página {pagina} de {total}", p.regular, _CORPO_RODAPE, _CINZA_VALOR, "dir")
 
 
-def gerar_declaracao_hipossuficiencia(
-    timbre: TimbreEscritorio, declarante: DadosDeclarante, gerado_em: datetime
-) -> bytes:
-    """Timbre + declarante + data/hora (com fuso) → bytes do PDF."""
-    buffer = BytesIO()
-    fontes = _fontes()
-    # Fonte inicial = a do relatório, para o PDF não embutir a Helvetica padrão.
-    c = canvas.Canvas(buffer, pagesize=A4, initialFontName=fontes[0])
-    c.setTitle(TITULO.title())
+# Paginação: o conteúdo após a ficha flui em blocos indivisíveis. Um bloco que
+# não cabe acima do rodapé vai para uma nova página que repete o título (sem
+# timbre), como o cabeçalho de página do Access.
+_LIMITE_CONTEUDO = 790  # última linha base utilizável (rodapé em 805)
+_TOPO_CONTINUACAO = 240  # primeira linha base após o título numa página de continuação
+
+
+class _Fluxo:
+    """Posiciona blocos em sequência, quebrando página quando não cabem."""
+
+    def __init__(self, p, y, total):
+        self.p = p
+        self.y = y
+        self.total = total
+        self.pagina = 1
+
+    def fechar_pagina(self):
+        _rodape(self.p, self.pagina, self.total)
+        self.p.c.showPage()
+
+    def bloco(self, distancia, altura, desenhar):
+        """Desenha um bloco `distancia` abaixo do anterior; `altura` é sua extensão
+        abaixo da linha base inicial. Nunca divide o bloco entre páginas."""
+        y = self.y + distancia
+        if y + altura > _LIMITE_CONTEUDO:
+            self.fechar_pagina()
+            self.pagina += 1
+            _titulo(self.p)
+            y = _TOPO_CONTINUACAO
+        desenhar(y)
+        self.y = y + altura
+
+
+def _desenhar(c, fontes, timbre, declarante, gerado_em, total):
+    """Desenha o documento inteiro; devolve o número de páginas usadas."""
     p = _Pagina(c, fontes)
     centro = _CENTRO
 
     _timbre(p, timbre)
     _titulo(p)
-    fim_ficha = _ficha_autor(p, declarante)
+    fluxo = _Fluxo(p, _ficha_autor(p, declarante), total)
 
-    y_regua = fim_ficha + 34.4
-    p.linha(_MARGEM_ESQ, _MARGEM_DIR, y_regua, _FILETE_FINO)
+    fluxo.bloco(34.4, 0, lambda y: p.linha(_MARGEM_ESQ, _MARGEM_DIR, y, _FILETE_FINO))
 
-    fim_declaracao = p.paragrafo(
-        _COL_ESQ, y_regua + 50, 555 - _COL_ESQ, TEXTO_DECLARACAO, p.regular, _CORPO_DECLARACAO, 12
+    largura_declaracao = 555 - _COL_ESQ
+    linhas_declaracao = len(simpleSplit(TEXTO_DECLARACAO, p.regular, _CORPO_DECLARACAO, largura_declaracao))
+    fluxo.bloco(
+        50, (linhas_declaracao - 1) * 12,
+        lambda y: p.paragrafo(_COL_ESQ, y, largura_declaracao, TEXTO_DECLARACAO, p.regular, _CORPO_DECLARACAO, 12),
     )
 
-    y_data = fim_declaracao + 62.2
-    p.texto(centro, y_data, f"{LOCAL}, {gerado_em.strftime('%d/%m/%Y %H:%M:%S')}", p.regular, _CORPO_DATA, _CINZA_VALOR, "centro")
+    data = f"{LOCAL}, {gerado_em.strftime('%d/%m/%Y %H:%M:%S')}"
+    fluxo.bloco(62.2, 0, lambda y: p.texto(centro, y, data, p.regular, _CORPO_DATA, _CINZA_VALOR, "centro"))
 
-    y_assinatura = y_data + 49
-    p.linha(176, 423.3, y_assinatura, _FILETE_ASSINATURA)
-    p.texto(centro, y_assinatura + 11.4, declarante.nome, p.italico, _CORPO_ASSINANTE, _CINZA_VALOR, "centro")
+    def assinatura(y):
+        p.linha(176, 423.3, y, _FILETE_ASSINATURA)
+        p.texto(centro, y + 11.4, declarante.nome, p.italico, _CORPO_ASSINANTE, _CINZA_VALOR, "centro")
 
-    _rodape(p, 1, 1)
-    c.showPage()
+    fluxo.bloco(49, 11.4, assinatura)
+
+    fluxo.fechar_pagina()
+    return fluxo.pagina
+
+
+def gerar_declaracao_hipossuficiencia(
+    timbre: TimbreEscritorio, declarante: DadosDeclarante, gerado_em: datetime
+) -> bytes:
+    """Timbre + declarante + data/hora (com fuso) → bytes do PDF.
+
+    Duas passagens: a primeira só conta as páginas, para que o rodapé
+    "Página X de Y" saia correto em todas na segunda.
+    """
+    fontes = _fontes()
+    # Fonte inicial = a do relatório, para o PDF não embutir a Helvetica padrão.
+    def novo_canvas(destino):
+        return canvas.Canvas(destino, pagesize=A4, initialFontName=fontes[0])
+
+    total = _desenhar(novo_canvas(BytesIO()), fontes, timbre, declarante, gerado_em, 0)
+    buffer = BytesIO()
+    c = novo_canvas(buffer)
+    c.setTitle(TITULO.title())
+    _desenhar(c, fontes, timbre, declarante, gerado_em, total)
     c.save()
     return buffer.getvalue()
