@@ -293,6 +293,18 @@ def _dec_sensivel(v):
     return decrypt(v) if is_encrypted(v) else v
 
 
+class SensitiveDataError(Exception):
+    """Um campo sensível cifrado (ADR-0009) não pôde ser decifrado."""
+
+
+def decrypt_sensitive(v):
+    """Wrapper público de `_dec_sensivel` que traduz falhas de decifração."""
+    try:
+        return _dec_sensivel(v)
+    except Exception as exc:  # InvalidTag, base64 inválido, chave ausente…
+        raise SensitiveDataError(type(exc).__name__) from exc
+
+
 def create_cliente(session, payload, escritorio_id):
     from apps.api.src.models.cliente import Cliente
     row = Cliente(

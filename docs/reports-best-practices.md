@@ -123,9 +123,10 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - **Declaração de Hipossuficiência:** a fonte da verdade do layout (timbre, ficha do autor com Observações, texto da declaração, data, assinatura, rodapé e coordenadas) é a spec [`docs/specs/declaracao-hipossuficiencia.md`](specs/declaracao-hipossuficiencia.md), conferida contra `docs/specs/RptDeclaraçãoHipossuficiência.pdf`.
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
-- Data de geração em `America/Fortaleza`, formato `DD/MM/YYYY`.
+- Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
+- **Logotipo:** lido do arquivo em `REPORT_LOGO_PATH` (variável de ambiente) e centralizado no eixo do timbre. Sem a variável, com arquivo ilegível (registra um aviso no log, sem o conteúdo) ou com imagem inválida, o relatório sai sem logo e o texto do timbre sobe para o espaço da caixa.
 
-**Fontes:** sempre chamar `_ensure_fonts()` no `ReportService.__init__` para registrar DejaVuSans/Vera/Helvetica (suporte a acentos). Ver `apps/api/src/services/report.py`.
+**Fontes:** a Declaração de Hipossuficiência usa primeiro a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/`. Se os TTFs não existirem, cai na cadeia de `_ensure_fonts()` (DejaVuSans → Vera → Helvetica) via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada. Os demais relatórios do `ReportService` continuam chamando `_ensure_fonts()` no `__init__`.
 
 ### Checklist reutilizável (copie para cada nova spec de relatório)
 
@@ -133,7 +134,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - [ ] Layout visual mapeado e confirmado contra o PDF de referência (ver spec do relatório)
 - [ ] Endpoint backend com tenant isolation (`require_vinculo()` + `_tenant_matches`)
 - [ ] CPF formatado `XXX.XXX.XXX-XX` no PDF
-- [ ] Data `DD/MM/YYYY` em `America/Fortaleza`
+- [ ] Data/hora `DD/MM/AAAA HH:MM:SS` no fuso `America/Fortaleza`
 - [ ] Botão frontend na lista (`/clientes`), `fetch` GET, download automático via `Content-Disposition: attachment`
 - [ ] Acessibilidade: `aria-label`, loading state, toast de sucesso/erro
 - [ ] Testes: 200 + PDF válido, 422 UUID inválido, 404 cross-tenant, conteúdo PDF validado

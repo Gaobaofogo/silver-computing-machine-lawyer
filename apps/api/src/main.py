@@ -54,13 +54,9 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_reclamado
 from zoneinfo import ZoneInfo
-from apps.api.src.services.crypto import decrypt, is_encrypted
+from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.declaracao_hipossuficiencia import (
-    DadosDeclarante, TimbreEscritorio, gerar_declaracao_hipossuficiencia,
-)
-from apps.api.src.services.report_format import (
-    formatar_contato_escritorio, formatar_cpf, formatar_endereco,
-    formatar_estado_civil, formatar_telefone,
+    build_declaracao_inputs, generate_declaracao_hipossuficiencia, read_report_logo,
 )
 
 app.add_middleware(LGPDAuditMiddleware)
@@ -675,18 +671,6 @@ def generate_process_report(
         headers={"Content-Disposition": "attachment; filename=relatorio_processos.pdf"}
     )
 
-def _ler_logo_relatorio() -> bytes | None:
-    """Bytes do logotipo em REPORT_LOGO_PATH; None se não configurado ou ilegível."""
-    caminho = os.getenv("REPORT_LOGO_PATH")
-    if not caminho:
-        return None
-    try:
-        with open(caminho, "rb") as f:
-            return f.read()
-    except OSError:
-        return None
-
-
 @app.get("/reports/hipossufencia/{id_cliente}", dependencies=[Depends(require_vinculo())])
 def relatorio_hipossufencia(
     id_cliente: str,
@@ -717,22 +701,14 @@ def relatorio_hipossufencia(
     if escritorio is None:
         raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
 
-    timbre = TimbreEscritorio(
-        nome=escritorio.nome_fantasia or "",
-        endereco=escritorio.endereco or "",
-        contato=formatar_contato_escritorio(escritorio.telefone),
-        logo=_ler_logo_relatorio(),
-    )
-    declarante = DadosDeclarante(
-        nome=row.nome_completo or "",
-        estado_civil=formatar_estado_civil(row.estado_civil),
-        profissao=row.profissao or "",
-        endereco=formatar_endereco(row.endereco),
-        cpf=formatar_cpf(decrypt(row.cpf) if is_encrypted(row.cpf) else row.cpf),
-        telefone=formatar_telefone(row.telefone),
-        observacoes=row.observacao or "",
-    )
-    pdf_bytes = gerar_declaracao_hipossuficiencia(
+    try:
+        timbre, declarante = build_declaracao_inputs(row, escritorio, read_report_logo())
+    except SensitiveDataError:
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível decifrar os dados sensíveis do cliente",
+        )
+    pdf_bytes = generate_declaracao_hipossuficiencia(
         timbre, declarante, datetime.now(ZoneInfo("America/Fortaleza"))
     )
 

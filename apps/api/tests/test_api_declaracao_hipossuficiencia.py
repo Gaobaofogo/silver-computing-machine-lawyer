@@ -291,7 +291,7 @@ def test_texto_acentuado_extrai_corretamente_com_carlito(pdf_referencia):
 def test_sem_arquivos_da_carlito_usa_fonte_de_reserva(client, monkeypatch, tmp_path):
     from apps.api.src.services import declaracao_hipossuficiencia as layout
 
-    monkeypatch.setattr(layout, "DIR_FONTES_CARLITO", tmp_path / "inexistente")
+    monkeypatch.setattr(layout, "CARLITO_FONT_DIR", tmp_path / "inexistente")
     cid = _criar_cliente(client, _cliente_referencia())
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
@@ -408,3 +408,96 @@ def test_sem_logo_valido_gera_uma_pagina_sem_imagem_e_timbre_sobe(client, tmp_pa
     assert _imagens_desenhadas(r.content) == []
     # O nome do escritório ocupa o espaço da caixa do logotipo (topo 22 pt, altura 62 pt).
     assert _y_de(_trechos(r.content), "Setor Jurídico - Diniz Macedo Advogados") < 22 + 62
+
+
+def _centros_x_das_imagens(pdf_bytes):
+    """Lista de (página, x do centro da imagem) por `Do`."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    centros = []
+    for n, page in enumerate(reader.pages, start=1):
+        xobjs = page["/Resources"].get("/XObject", {})
+
+        def antes(op, args, cm, tm, n=n, xobjs=xobjs):
+            if op == b"Do" and xobjs[args[0]].get_object()["/Subtype"] == "/Image":
+                centros.append((n, cm[4] + cm[0] / 2))
+
+        page.extract_text(visitor_operand_before=antes)
+    return centros
+
+
+def test_logo_fica_centralizado_no_eixo_do_timbre(client, logo_png, monkeypatch):
+    # Eixo das réguas do Access (42,5 → 558,6 pt), não o meio da folha (297,6 pt).
+    eixo_timbre = (42.5 + 558.6) / 2
+    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo_png))
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    [(_, centro_x)] = _centros_x_das_imagens(r.content)
+    assert abs(centro_x - eixo_timbre) < 0.5, centro_x
+
+
+def test_logo_ilegivel_registra_aviso(client, tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("REPORT_LOGO_PATH", str(tmp_path / "nao-existe.png"))
+    cid = _criar_cliente(client, _cliente_referencia())
+    with caplog.at_level("WARNING"):
+        r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    avisos = [rec.getMessage() for rec in caplog.records if rec.levelname == "WARNING"]
+    assert any("REPORT_LOGO_PATH" in m for m in avisos), avisos
+
+
+# --- Falha de decifração (ADR-0009) -----------------------------------------
+
+
+def test_cpf_que_nao_decifra_retorna_erro_em_portugues(client):
+    cid = _criar_cliente(client, _cliente_referencia())
+    with Session(database.engine) as s:
+        row = s.get(Cliente, UUID(cid))
+        row.cpf = "enc:v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        s.add(row)
+        s.commit()
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 500
+    assert r.json() == {"detail": "Não foi possível decifrar os dados sensíveis do cliente"}
+
+
+# --- Ticket 04: a régua 2 nunca fica sozinha no fim da página ----------------
+
+
+def _reguas_largas(pdf_bytes):
+    """(página, y a partir do topo) de cada linha horizontal que cobre a largura útil."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    reguas = []
+    for n, page in enumerate(reader.pages, start=1):
+        altura = float(page.mediabox.height)
+        inicio = {}
+
+        def antes(op, args, cm, tm, n=n, altura=altura, inicio=inicio):
+            if op == b"m":
+                inicio["p"] = (float(args[0]), float(args[1]))
+            elif op == b"l" and "p" in inicio:
+                (x1, y1), x2, y2 = inicio["p"], float(args[0]), float(args[1])
+                if abs(y1 - y2) < 0.01 and abs(x2 - x1) > 500:
+                    reguas.append((n, altura - (y1 * cm[3] + cm[5])))
+
+        page.extract_text(visitor_operand_before=antes)
+    return reguas
+
+
+def test_regua_apos_a_ficha_acompanha_a_declaracao_na_quebra_de_pagina(client):
+    # Observações longas o bastante para a régua 2 caber na página 1, mas não a declaração.
+    observacoes = ("WWWWWWWW " * 200)[:1480].rstrip()
+    cid = _criar_cliente(client, _cliente_referencia(observacao=observacoes))
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+
+    trechos = _trechos(r.content)
+    pagina_decl, y_decl = next(
+        (n, y) for n, y, _, t in trechos if "Declaro para os fins" in t
+    )
+    assert pagina_decl == 2
+    reguas_acima = [
+        y for n, y in _reguas_largas(r.content) if n == pagina_decl and y < y_decl
+    ]
+    assert reguas_acima, "régua 2 ficou sozinha na página anterior"
+    assert 0 < y_decl - max(reguas_acima) < 60

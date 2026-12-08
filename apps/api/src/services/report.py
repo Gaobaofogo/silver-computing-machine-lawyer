@@ -101,6 +101,11 @@ def _ensure_fonts():
             _FONT_FAMILY = "Helvetica"
 
 
+def ensure_fonts() -> str:
+    """Registra a cadeia DejaVu → Vera → Helvetica e devolve o nome da família registrada."""
+    _ensure_fonts()
+    return _FONT_FAMILY
+
 _FONT_FAMILY = "Helvetica"
 
 

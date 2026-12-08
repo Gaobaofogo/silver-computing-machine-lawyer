@@ -232,6 +232,7 @@ def test_observacoes_nao_expostas_em_log():
 
 - Minimo 80% nos modulos de dominio backend (`cliente`, `reclamado`, `processo`, `area`, `rito`).
 - Testes de integracao: usar `pytest` + banco de teste (SQLite em memoria ou PostgreSQL de teste via Docker Compose).
+- Dependencias de teste (`pytest`, `pypdf`, `Pillow`) ficam em `apps/api/requirements-dev.txt` (inclui `requirements.txt`): `pip install -r apps/api/requirements-dev.txt`.
 
 ---
 
