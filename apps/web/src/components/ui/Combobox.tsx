@@ -1,4 +1,5 @@
 import React, { useId, useMemo, useState } from 'react';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from './formClasses';
 
 export interface ComboboxOption {
   value: string;
@@ -51,8 +52,10 @@ export const Combobox: React.FC<ComboboxProps> = ({
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      // Lista fechada: abre na primeira opção; aberta: avança uma.
+      if (!open) setActive(0);
+      else setActive((i) => Math.min(i + 1, filtered.length - 1));
       setOpen(true);
-      setActive((i) => Math.min(i + 1, filtered.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActive((i) => Math.max(i - 1, 0));
@@ -67,11 +70,10 @@ export const Combobox: React.FC<ComboboxProps> = ({
   };
 
   const activeId = open && filtered[active] ? `${id}-opt-${active}` : undefined;
-  const inputCls = 'w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary';
 
   return (
     <div className="relative">
-      <label htmlFor={id} className="text-xs font-semibold text-secondary">
+      <label htmlFor={id} className={FORM_LABEL_CLASS}>
         {label}{required && <span className="text-error"> *</span>}
       </label>
       <input
@@ -85,7 +87,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         autoComplete="off"
-        className={inputCls}
+        className={FORM_INPUT_CLASS}
         placeholder={placeholder}
         value={query}
         onFocus={() => setOpen(true)}

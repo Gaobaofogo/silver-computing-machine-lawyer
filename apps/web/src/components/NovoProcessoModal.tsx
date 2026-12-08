@@ -7,15 +7,16 @@ import { Link } from 'react-router-dom';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../hooks/useAuth';
-import { ApiError, apiFetch } from '../lib/api';
-import { maskCnpjLgpd, maskCpfLgpd } from '../lib/masks';
-import { Area, Rito } from '../types/api';
+import { apiErrorMessage, apiFetch } from '../lib/api';
+import { formatMoeda, maskCnpjLgpd, maskCpfLgpd, parseMoeda } from '../lib/masks';
+import { Area, AREA_LABELS, type CriarProcessoPayload, Rito, RITO_LABELS } from '../types/api';
 import { Button } from './ui/Button';
 import { Combobox, type ComboboxOption } from './ui/Combobox';
+import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from './ui/formClasses';
 import { Modal } from './ui/Modal';
 
-interface ClienteOpcao { cliente_id: string; nome_completo: string; cpf?: string | null }
-interface ReclamadoOpcao {
+interface ClienteOption { cliente_id: string; nome_completo: string; cpf?: string | null }
+interface ReclamadoOption {
   reclamado_id: string; tipo: 'pf' | 'pj'; nome?: string | null; razao?: string | null;
   cpf?: string | null; cnpj?: string | null;
 }
@@ -34,73 +35,43 @@ interface NovoProcessoForm {
 interface CriarProcessoResponse { status: string; processo: Record<string, unknown> }
 
 const CNJ_REGEX = /^\d{7}-\d{2}\.\d{4}\.\d{1}\.\d{2}\.\d{4}$/;
-const VALOR_REGEX = /^\d{1,8}(\.\d{1,2})?$/;
 const OBS_MAX = 2000;
-
-const AREA_LABELS: Record<Area, string> = {
-  [Area.Trabalhista]: 'Trabalhista',
-  [Area.Civel]: 'Cível',
-  [Area.Previdenciario]: 'Previdenciário',
-  [Area.Tributario]: 'Tributário',
-  [Area.Penal]: 'Penal',
-};
-const RITO_LABELS: Record<Rito, string> = {
-  [Rito.Ordinario]: 'Ordinário',
-  [Rito.Sumario]: 'Sumário',
-  [Rito.Especial]: 'Especial',
-};
 
 const VAZIO: NovoProcessoForm = {
   id_cliente: '', id_reclamado: '', id_area: '', id_rito: '',
   numero_processo: '', data_autua: '', valor_causa: '', observacao: '',
 };
 
-const clienteLabel = (c: ClienteOpcao) => `${c.nome_completo} — ${maskCpfLgpd(c.cpf)}`;
-const reclamadoLabel = (r: ReclamadoOpcao) =>
+const clienteLabel = (c: ClienteOption) => `${c.nome_completo} — ${maskCpfLgpd(c.cpf)}`;
+/** Linhas legadas podem não ter nome nem razão social: o rótulo nunca fica vazio. */
+const reclamadoLabel = (r: ReclamadoOption) =>
   r.tipo === 'pj' || (!r.nome && r.razao)
-    ? `${r.razao ?? ''} — ${maskCnpjLgpd(r.cnpj)}`
-    : `${r.nome ?? ''} — ${maskCpfLgpd(r.cpf)}`;
-
-/** Mensagem de erro da API em português: `detail` string ou lista de erros de validação. */
-const erroDaApi = (err: unknown): string => {
-  if (err instanceof ApiError) {
-    const detail = (err.body as { detail?: unknown } | null)?.detail;
-    if (typeof detail === 'string' && detail) return detail;
-    if (Array.isArray(detail)) {
-      const msgs = detail
-        .map((d) => (d as { msg?: unknown } | null)?.msg)
-        .filter((m): m is string => typeof m === 'string');
-      if (msgs.length) return msgs.join('; ');
-    }
-  }
-  return 'Erro ao cadastrar processo.';
-};
-
-const inputCls = 'w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary';
-const labelCls = 'text-xs font-semibold text-secondary';
+    ? `${r.razao || '(sem nome)'} — ${maskCnpjLgpd(r.cnpj)}`
+    : `${r.nome || '(sem nome)'} — ${maskCpfLgpd(r.cpf)}`;
 
 const FieldError: React.FC<{ id: string; message?: string }> = ({ id, message }) =>
   message ? <p id={id} role="alert" className="text-error text-xs mt-1">{message}</p> : null;
 
 export interface NovoProcessoModalProps {
-  onClose: () => void;
   /** Chamado depois que o Processo foi salvo e a lista invalidada. */
-  onCreated: () => void;
+  onSuccess: () => void;
+  /** Chamado quando o usuário fecha o modal sem salvar. */
+  onCancel: () => void;
 }
 
-export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, onCreated }) => {
+export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess, onCancel }) => {
   const { user } = useAuth();
   const canValorCausa = user?.role === 'advogado' || user?.role === 'admin';
   const qc = useQueryClient();
-  const [erro, setErro] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
 
   const clientes = useQuery({
     queryKey: ['clientes', 'opcoes-ativos'],
-    queryFn: () => apiFetch<{ clientes: ClienteOpcao[] }>('/clientes?status=Ativo'),
+    queryFn: () => apiFetch<{ clientes: ClienteOption[] }>('/clientes?status=Ativo'),
   });
   const reclamados = useQuery({
     queryKey: ['reclamados', 'opcoes'],
-    queryFn: () => apiFetch<{ reclamados: ReclamadoOpcao[] }>('/reclamados'),
+    queryFn: () => apiFetch<{ reclamados: ReclamadoOption[] }>('/reclamados'),
   });
   const clienteOptions: ComboboxOption[] = (clientes.data?.clientes ?? [])
     .map((c) => ({ value: c.cliente_id, label: clienteLabel(c) }));
@@ -113,7 +84,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
   const observacao = useWatch({ control, name: 'observacao' });
 
   const mutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
+    mutationFn: (body: CriarProcessoPayload) =>
       apiFetch<CriarProcessoResponse>('/processos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -121,24 +92,25 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['processos'] });
-      onCreated();
+      onSuccess();
     },
-    onError: (e) => setErro(erroDaApi(e)),
+    onError: (err) => setApiError(apiErrorMessage(err, 'Erro ao cadastrar processo.')),
   });
   const busy = mutation.isPending;
 
   const onSubmit = (v: NovoProcessoForm) => {
     if (busy) return;
-    setErro(null);
-    const body: Record<string, unknown> = {
+    setApiError(null);
+    const body: CriarProcessoPayload = {
       id_cliente: v.id_cliente,
       id_reclamado: v.id_reclamado,
-      id_area: v.id_area,
-      id_rito: v.id_rito,
+      id_area: v.id_area as Area,
+      id_rito: v.id_rito as Rito,
     };
+    const valorCausa = parseMoeda(v.valor_causa);
     if (v.numero_processo.trim()) body.numero_processo = v.numero_processo.trim();
     if (v.data_autua) body.data_autua = v.data_autua;
-    if (canValorCausa && v.valor_causa.trim()) body.valor_causa = v.valor_causa.trim();
+    if (canValorCausa && valorCausa) body.valor_causa = valorCausa;
     if (v.observacao.trim()) body.observacao = v.observacao.trim();
     mutation.mutate(body);
   };
@@ -149,7 +121,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
   });
 
   return (
-    <Modal open onClose={onClose} closeDisabled={busy} title="Novo Processo">
+    <Modal open onClose={onCancel} closeDisabled={busy} title="Novo Processo">
       <form aria-label="Novo Processo" noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-3">
         <div>
           <Controller
@@ -184,8 +156,8 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="novo-processo-area" className={labelCls}>Área<span className="text-error"> *</span></label>
-            <select id="novo-processo-area" className={inputCls} aria-required {...a11y('id_area')}
+            <label htmlFor="novo-processo-area" className={FORM_LABEL_CLASS}>Área<span className="text-error"> *</span></label>
+            <select id="novo-processo-area" className={FORM_INPUT_CLASS} aria-required {...a11y('id_area')}
                     {...register('id_area', { required: 'Selecione a área.' })}>
               <option value="">Selecione…</option>
               {Object.values(Area).map((a) => <option key={a} value={a}>{AREA_LABELS[a]}</option>)}
@@ -193,8 +165,8 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
             <FieldError id="novo-processo-id_area-erro" message={errors.id_area?.message} />
           </div>
           <div>
-            <label htmlFor="novo-processo-rito" className={labelCls}>Rito<span className="text-error"> *</span></label>
-            <select id="novo-processo-rito" className={inputCls} aria-required {...a11y('id_rito')}
+            <label htmlFor="novo-processo-rito" className={FORM_LABEL_CLASS}>Rito<span className="text-error"> *</span></label>
+            <select id="novo-processo-rito" className={FORM_INPUT_CLASS} aria-required {...a11y('id_rito')}
                     {...register('id_rito', { required: 'Selecione o rito.' })}>
               <option value="">Selecione…</option>
               {Object.values(Rito).map((r) => <option key={r} value={r}>{RITO_LABELS[r]}</option>)}
@@ -202,8 +174,8 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
             <FieldError id="novo-processo-id_rito-erro" message={errors.id_rito?.message} />
           </div>
           <div>
-            <label htmlFor="novo-processo-numero" className={labelCls}>Número do processo (CNJ)</label>
-            <input id="novo-processo-numero" className={inputCls} maxLength={25}
+            <label htmlFor="novo-processo-numero" className={FORM_LABEL_CLASS}>Número do processo (CNJ)</label>
+            <input id="novo-processo-numero" className={FORM_INPUT_CLASS} maxLength={25}
                    placeholder="1234567-89.2026.1.23.4567" {...a11y('numero_processo')}
                    {...register('numero_processo', {
                      validate: (v) => !v.trim() || CNJ_REGEX.test(v.trim())
@@ -212,26 +184,28 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
             <FieldError id="novo-processo-numero_processo-erro" message={errors.numero_processo?.message} />
           </div>
           <div>
-            <label htmlFor="novo-processo-data" className={labelCls}>Data de autuação</label>
-            <input id="novo-processo-data" type="date" className={inputCls} {...register('data_autua')} />
+            <label htmlFor="novo-processo-data" className={FORM_LABEL_CLASS}>Data de autuação</label>
+            <input id="novo-processo-data" type="date" className={FORM_INPUT_CLASS} {...register('data_autua')} />
           </div>
           {canValorCausa && (
             <div>
-              <label htmlFor="novo-processo-valor" className={labelCls}>Valor da causa (R$)</label>
-              <input id="novo-processo-valor" type="number" inputMode="decimal" step="0.01" min="0"
-                     className={inputCls} {...a11y('valor_causa')}
-                     {...register('valor_causa', {
-                       validate: (v) => !v.trim() || VALOR_REGEX.test(v.trim())
-                         || 'Valor da causa deve ser um valor em reais com até duas casas decimais.',
-                     })} />
-              <FieldError id="novo-processo-valor_causa-erro" message={errors.valor_causa?.message} />
+              <label htmlFor="novo-processo-valor" className={FORM_LABEL_CLASS}>Valor da causa (R$)</label>
+              <Controller
+                control={control}
+                name="valor_causa"
+                render={({ field }) => (
+                  <input id="novo-processo-valor" type="text" inputMode="numeric" placeholder="R$ 0,00"
+                         className={FORM_INPUT_CLASS} name={field.name} ref={field.ref} value={field.value}
+                         onBlur={field.onBlur} onChange={(e) => field.onChange(formatMoeda(e.target.value))} />
+                )}
+              />
             </div>
           )}
         </div>
 
         <div>
-          <label htmlFor="novo-processo-observacao" className={labelCls}>Observação</label>
-          <textarea id="novo-processo-observacao" className={inputCls} rows={3} maxLength={OBS_MAX}
+          <label htmlFor="novo-processo-observacao" className={FORM_LABEL_CLASS}>Observação</label>
+          <textarea id="novo-processo-observacao" className={FORM_INPUT_CLASS} rows={3} maxLength={OBS_MAX}
                     {...a11y('observacao')}
                     aria-describedby={`novo-processo-observacao-contador${errors.observacao ? ' novo-processo-observacao-erro' : ''}`}
                     {...register('observacao', {
@@ -244,12 +218,12 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onClose, o
                       },
                     })} />
           <p id="novo-processo-observacao-contador" className="text-xs text-muted text-right">
-            {(observacao ?? '').length}/{OBS_MAX}
+            {(observacao ?? '').trim().length}/{OBS_MAX}
           </p>
           <FieldError id="novo-processo-observacao-erro" message={errors.observacao?.message} />
         </div>
 
-        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
+        {apiError && <p role="alert" className="text-error text-sm">{apiError}</p>}
 
         <div className="flex justify-end">
           <Button type="submit" variant="primary" disabled={busy} aria-busy={busy}>
