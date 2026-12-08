@@ -675,6 +675,18 @@ def generate_process_report(
         headers={"Content-Disposition": "attachment; filename=relatorio_processos.pdf"}
     )
 
+def _ler_logo_relatorio() -> bytes | None:
+    """Bytes do logotipo em REPORT_LOGO_PATH; None se não configurado ou ilegível."""
+    caminho = os.getenv("REPORT_LOGO_PATH")
+    if not caminho:
+        return None
+    try:
+        with open(caminho, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
 @app.get("/reports/hipossufencia/{id_cliente}", dependencies=[Depends(require_vinculo())])
 def relatorio_hipossufencia(
     id_cliente: str,
@@ -709,6 +721,7 @@ def relatorio_hipossufencia(
         nome=escritorio.nome_fantasia or "",
         endereco=escritorio.endereco or "",
         contato=formatar_contato_escritorio(escritorio.telefone),
+        logo=_ler_logo_relatorio(),
     )
     declarante = DadosDeclarante(
         nome=row.nome_completo or "",

@@ -256,3 +256,64 @@ def test_escritorio_inexistente_retorna_404(client):
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 404
     assert "Escritório" in r.json()["detail"]
+
+
+# --- Logo via REPORT_LOGO_PATH (ticket 03) ---------------------------------
+
+
+def _imagens_desenhadas(pdf_bytes):
+    """Lista de (página, y do topo da imagem a partir do topo da página) por `Do`."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    desenhos = []
+    for n, page in enumerate(reader.pages, start=1):
+        altura = float(page.mediabox.height)
+        xobjs = page["/Resources"].get("/XObject", {})
+
+        def antes(op, args, cm, tm, n=n, altura=altura, xobjs=xobjs):
+            if op == b"Do" and xobjs[args[0]].get_object()["/Subtype"] == "/Image":
+                topo = cm[5] + cm[3]  # imagem ocupa o quadrado unitário escalado por cm
+                desenhos.append((n, altura - topo))
+
+        page.extract_text(visitor_operand_before=antes)
+    return desenhos
+
+
+@pytest.fixture
+def logo_png(tmp_path):
+    from PIL import Image
+
+    caminho = tmp_path / "logo.png"
+    Image.new("RGB", (40, 25), (90, 90, 90)).save(caminho)
+    return caminho
+
+
+def test_logo_configurado_aparece_uma_vez_acima_do_nome_do_escritorio(client, logo_png, monkeypatch):
+    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo_png))
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    imagens = _imagens_desenhadas(r.content)
+    assert len(imagens) == 1, imagens
+    pagina, y_topo_logo = imagens[0]
+    assert pagina == 1
+    y_nome = _y_de(_trechos(r.content), "Setor Jurídico - Diniz Macedo Advogados")
+    assert y_topo_logo < y_nome
+
+
+@pytest.mark.parametrize("logo", ["nao-configurado", "inexistente", "nao-e-imagem"])
+def test_sem_logo_valido_gera_uma_pagina_sem_imagem_e_timbre_sobe(client, tmp_path, monkeypatch, logo):
+    if logo == "nao-configurado":
+        monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
+    elif logo == "inexistente":
+        monkeypatch.setenv("REPORT_LOGO_PATH", str(tmp_path / "nao-existe.png"))
+    else:
+        lixo = tmp_path / "logo.png"
+        lixo.write_bytes(b"isto nao e uma imagem")
+        monkeypatch.setenv("REPORT_LOGO_PATH", str(lixo))
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    assert len(PdfReader(io.BytesIO(r.content)).pages) == 1
+    assert _imagens_desenhadas(r.content) == []
+    # O nome do escritório ocupa o espaço da caixa do logotipo (topo 22 pt, altura 62 pt).
+    assert _y_de(_trechos(r.content), "Setor Jurídico - Diniz Macedo Advogados") < 22 + 62
