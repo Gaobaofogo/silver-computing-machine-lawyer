@@ -26,7 +26,7 @@ from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSch
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
-    list_processos,
+    list_processos, list_processos_do_cliente,
     create_cliente, delete_cliente, get_cliente, update_cliente, list_clientes,
     create_reclamado, delete_reclamado, get_reclamado, update_reclamado, list_reclamados,
     cliente_to_dict, reclamado_to_dict,
@@ -64,6 +64,7 @@ from apps.api.src.services.access_report import (
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
+from apps.api.src.services.report_format import format_area, format_rito
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -781,7 +782,50 @@ def relatorio_procuracao(
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
-@app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
+@app.get(
+    "/reports/contrato/{id_cliente}/processos",
+    dependencies=[Depends(require_vinculo_role(
+        "advogado", "apenas advogados vinculados ao escritório podem gerar o contrato",
+    ))],
+)
+def relatorio_contrato_processos(
+    id_cliente: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Processos selecionáveis do Cliente para o diálogo do Contrato por Cliente.
+
+    Só rótulos de exibição e o nome do Reclamado: nunca valor da causa,
+    documentos ou observações.
+    """
+    try:
+        cliente_uuid = UUID(id_cliente)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
+
+    row = get_cliente(db, str(cliente_uuid))
+    if row is None or not _tenant_matches(row.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+
+    processos = []
+    for processo, reclamado in list_processos_do_cliente(db, user["escritorio_id"], cliente_uuid):
+        if reclamado is None:
+            reclamado_nome = ""
+        elif reclamado.tipo == "pf":
+            reclamado_nome = reclamado.nome or ""
+        else:
+            reclamado_nome = reclamado.razao or ""
+        processos.append({
+            "processo_id": str(processo.processo_id),
+            "numero_processo": processo.numero_processo,
+            "data_autua": processo.data_autua.isoformat() if processo.data_autua else None,
+            "area": format_area(processo.id_area),
+            "rito": format_rito(processo.id_rito),
+            "reclamado_nome": reclamado_nome,
+        })
+    return {"processos": processos}
+
+@app.get("/admin/logs_acesso",dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(db: Session = Depends(get_db)):
     """LogsAcesso — somente Administrador (ADR-0007)."""
     from sqlmodel import select
