@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Request
 from sqlmodel import Session, select
 
-from apps.api.src.infra.database import get_db
+from apps.api.src.infra.database import get_db, get_vinculo_by_user_escritorio
 from apps.api.src.models.auth import Role, User
 from apps.api.src.models.audit import LogsAcesso
 from apps.api.src.models.vinculo import VinculoEscritorio
@@ -81,6 +81,24 @@ def require_vinculo(role: str | list[str] | None = None):
             if user["role"] not in allowed:
                 raise HTTPException(status_code=403, detail="papel inadequado para o escritório")
 
+        return user
+
+    return check
+
+
+def require_papel_vinculo(papel: str, detail: str):
+    """Dependency — exige vínculo com o escritório do usuário com o `papel` dado.
+
+    Lê `VinculoEscritorio.role` do escritório resolvido por `current_user`, e não o
+    papel global do `User`: um admin global auto-vinculado como `advogado` passa."""
+    def check(user=Depends(current_user), db: Session = Depends(get_db)):
+        if user["escritorio_id"] is None:
+            raise HTTPException(status_code=403, detail="sem vínculo com o escritório")
+        vinculo = get_vinculo_by_user_escritorio(db, user["user_id"], user["escritorio_id"])
+        if vinculo is None:
+            raise HTTPException(status_code=403, detail="sem vínculo com o escritório")
+        if vinculo.role != papel:
+            raise HTTPException(status_code=403, detail=detail)
         return user
 
     return check

@@ -34,11 +34,13 @@ from apps.api.src.infra.database import (
     get_escritorio, list_vinculos_by_escritorio, list_vinculos_by_user,
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
     list_escritorios, update_escritorio, delete_escritorio,
-    create_vinculo, delete_vinculo, get_vinculo,
+    create_vinculo, delete_vinculo, get_vinculo, get_user,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
-from apps.api.src.auth.dependencies import require_vinculo, current_user, require_role, middleware_log
+from apps.api.src.auth.dependencies import (
+    current_user, middleware_log, require_papel_vinculo, require_role, require_vinculo,
+)
 from apps.api.src.models.processo import Processo
 from apps.api.src.middleware.lgpd_audit import LGPDAuditMiddleware
 from apps.api.src.services.processo_access import can_alter_valor_causa
@@ -55,8 +57,13 @@ from fastapi.responses import JSONResponse
 from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_reclamado
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
-from apps.api.src.services.access_report import build_report_inputs, read_report_logo
+from apps.api.src.services.access_report import (
+    build_outorgado,
+    build_report_inputs,
+    read_report_logo,
+)
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
+from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -723,48 +730,55 @@ def relatorio_hipossufencia(
         headers=headers
     )
 
-@app.get("/reports/procuracao/{id_cliente}", dependencies=[Depends(require_vinculo())])
+@app.get(
+    "/reports/procuracao/{id_cliente}",
+    dependencies=[Depends(require_papel_vinculo(
+        "advogado", "apenas advogados vinculados ao escritório podem gerar a procuração",
+    ))],
+)
 def relatorio_procuracao(
     id_cliente: str,
     user=Depends(current_user),
     db: Session = Depends(get_db)
 ):
-    """Gera Procuração por Cliente em PDF para um cliente específico.
+    """Gera a Procuração por Cliente em PDF; o outorgado é o advogado logado.
 
     Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
     """
-    from apps.api.src.services.report import ReportService
-
-    # Valida formato do UUID do cliente
     try:
-        cliente_uuid = UUID(id_cliente)
+        UUID(id_cliente)
     except (ValueError, AttributeError):
         raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
 
-    # Busca cliente com isolamento de tenant
     row = get_cliente(db, str(id_cliente))
-    if row is None:
+    if row is None or not _tenant_matches(row.escritorio_id, user):
         raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
 
-    # Isolamento cross-tenant: 404 se registro pertencer a outro escritório
-    if not _tenant_matches(row.escritorio_id, user):
-        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
 
-    # Gera PDF da procuração por cliente
-    service = ReportService()
-    pdf_bytes = service.generate_procuracao_declaration(row)
+    advogado = get_user(db, user["user_id"])
+    if advogado is None or not advogado.oab_numero or not advogado.oab_uf:
+        raise HTTPException(status_code=409, detail="OAB do advogado não cadastrada")
 
-    if not pdf_bytes:
-        raise HTTPException(status_code=404, detail="cliente nao encontrado")
+    try:
+        timbre, outorgante = build_report_inputs(row, escritorio, read_report_logo())
+    except SensitiveDataError:
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível decifrar os dados sensíveis do cliente",
+        )
+    pdf_bytes = generate_procuracao_por_cliente(
+        timbre, outorgante, build_outorgado(advogado, escritorio),
+        datetime.now(ZoneInfo("America/Fortaleza")),
+    )
 
     filename = f"procuracao_por_cliente_{id_cliente}.pdf"
-    headers = {
-        "Content-Disposition": f"attachment; filename={filename}"
-    }
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers=headers
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])

@@ -32,6 +32,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from apps.api.src.infra.database import decrypt_sensitive
+from apps.api.src.models.auth import User
 from apps.api.src.models.cliente import Cliente
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.services.report import ensure_fonts
@@ -63,6 +64,17 @@ class DadosDeclarante:
     cpf: str
     telefone: str
     observacoes: str
+
+
+@dataclass(frozen=True)
+class DadosOutorgado:
+    """Advogado que recebe os poderes: strings prontas para exibição, vazias se ausentes."""
+    nome: str
+    oab_uf: str
+    oab_numero: str
+    endereco_profissional: str
+    telefone: str
+    email: str
 
 
 Fonts = tuple[str, str, str]  # (regular, negrito, itálico)
@@ -303,7 +315,7 @@ def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], in
     return buffer.getvalue()
 
 
-# --- Entrada: Cliente + Escritório → DTOs ------------------------------------
+# --- Entrada: Cliente/User + Escritório → DTOs -------------------------------
 def read_report_logo() -> bytes | None:
     """Bytes do logotipo em REPORT_LOGO_PATH; None se não configurado ou ilegível."""
     path = os.getenv("REPORT_LOGO_PATH")
@@ -343,3 +355,18 @@ def build_report_inputs(
         observacoes=cliente.observacao or "",
     )
     return timbre, declarante
+
+
+def build_outorgado(user: User, escritorio: Escritorio) -> DadosOutorgado:
+    """User + Escritório → outorgado da procuração (endereço e contatos do Escritório).
+
+    A OAB é texto puro hoje; se passar a ser cifrada, a decifração entra aqui.
+    """
+    return DadosOutorgado(
+        nome=user.nome or "",
+        oab_uf=user.oab_uf or "",
+        oab_numero=user.oab_numero or "",
+        endereco_profissional=escritorio.endereco or "",
+        telefone=format_phone(escritorio.telefone),
+        email=escritorio.email or "",
+    )
