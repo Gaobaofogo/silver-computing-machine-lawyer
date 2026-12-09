@@ -210,34 +210,45 @@ def create_movimento(session, payload):
     return row
 
 
-def list_movimentos(session, processo_id=None, escritorio_id=None):
-    from apps.api.src.models.processo import MovimentoProcessual, Processo
+def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=None, data_de=None, data_ate=None, limit=None, offset=None):
+    """Página de movimentos do escritório: `(linhas, total)`.
+
+    Cada linha é `(MovimentoProcessual, numero_processo)`. Mais recentes
+    primeiro por `created_at`, `movimento_id` como desempate (ADR-0012). O
+    tenant vem do Processo dono do movimento. Os filtros se somam; `busca`
+    casa tipo, descrição ou número do processo.
+    """
     from uuid import UUID
-    if escritorio_id is not None:
+
+    from sqlalchemy import or_
+
+    from apps.api.src.models.processo import MovimentoProcessual, Processo
+
+    stmt = (
+        select(MovimentoProcessual, Processo.numero_processo)
+        .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+        .where(Processo.id_escritorio == _as_uuid(escritorio_id))
+    )
+    if processo_id:
         try:
-            eid = UUID(str(escritorio_id))
+            stmt = stmt.where(MovimentoProcessual.processo_id == UUID(str(processo_id)))
         except ValueError:
-            return []
-        stmt = (
-            select(MovimentoProcessual)
-            .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
-            .where(Processo.id_escritorio == eid)
-        )
-        if processo_id is not None:
-            try:
-                pid = UUID(processo_id)
-            except ValueError:
-                return []
-            stmt = stmt.where(MovimentoProcessual.processo_id == pid)
-        return list(session.exec(stmt))
-    stmt = select(MovimentoProcessual)
-    if processo_id is not None:
-        try:
-            pid = UUID(processo_id)
-        except ValueError:
-            return []
-        stmt = stmt.where(MovimentoProcessual.processo_id == pid)
-    return list(session.exec(stmt))
+            return [], 0
+    if busca:
+        termo = f"%{busca}%"
+        stmt = stmt.where(or_(
+            MovimentoProcessual.tipo.ilike(termo),
+            MovimentoProcessual.descricao.ilike(termo),
+            Processo.numero_processo.ilike(termo),
+        ))
+    if tipo:
+        stmt = stmt.where(MovimentoProcessual.tipo.ilike(f"%{tipo}%"))
+    if data_de:
+        stmt = stmt.where(MovimentoProcessual.data_movimento >= data_de)
+    if data_ate:
+        stmt = stmt.where(MovimentoProcessual.data_movimento <= data_ate)
+    stmt = stmt.order_by(MovimentoProcessual.created_at.desc(), MovimentoProcessual.movimento_id.desc())
+    return paginate(session, stmt, limit, offset)
 
 
 def processo_to_dict(row) -> dict:
