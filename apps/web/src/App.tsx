@@ -25,7 +25,7 @@ import { ReclamadoList } from './features/reclamados/ReclamadoList';
 import { WelcomePage } from './layout/WelcomePage';
 import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
 import Dashboard from './components/Dashboard';
-import { RelatoriosPage } from './components/RelatoriosPage';
+import { RelatoriosPage } from './features/relatorios/RelatoriosPage';
 import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
 import { ToastProvider } from './ui/Toast';
 

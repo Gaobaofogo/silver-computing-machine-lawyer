@@ -3,13 +3,13 @@ import { describe, expect, test, vi } from 'vitest';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ProcessoList } from '../../../features/processos/ProcessoList';
-import { ClienteList } from '../../../features/clientes/ClienteList';
-import { ReclamadoList } from '../../../features/reclamados/ReclamadoList';
-import { MovimentacaoList } from '../../../features/movimentos/MovimentacaoList';
-import { RelatoriosPage } from '../../RelatoriosPage';
-import { toCSV, reportFilename } from '../../../lib/export';
-import { ToastProvider } from '../../../ui/Toast';
+import { ProcessoList } from '../processos/ProcessoList';
+import { ClienteList } from '../clientes/ClienteList';
+import { ReclamadoList } from '../reclamados/ReclamadoList';
+import { MovimentacaoList } from '../movimentos/MovimentacaoList';
+import { RelatoriosPage } from './RelatoriosPage';
+import { toCSV, reportFilename } from '../../lib/export';
+import { ToastProvider } from '../../ui/Toast';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -21,7 +21,7 @@ const CLIENTES = [{ id: 'c1', nome_completo: 'Cliente Um', cpf: '123.456.789-00'
 const RECLAMADOS = [{ id: 'r1', tipo: 'pf', nome: 'Réu Um', cpf: '987.654.321-00', razao: null, cnpj: null }];
 const MOVIMENTOS = [{ movimento_id: 'm1', processo_id: 'p1', descricao: 'Andamento inicial', data_movimento: '2026-01-15', tipo: 'andamento', status_novo: null }];
 
-vi.mock('../../../contexts/OfficeContext', () => ({
+vi.mock('../../contexts/OfficeContext', () => ({
   useCurrentOffice: vi.fn(),
   OfficeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
