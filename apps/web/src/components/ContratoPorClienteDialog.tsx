@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
+import { RadioGroupField } from '../fields';
 import { apiDownload, apiErrorMessage, apiFetch } from '../lib/api';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -25,8 +27,11 @@ const processoLabel = (p: ProcessoContrato): string => {
   return parts.join(' ');
 };
 
+const FORM_ID = 'contrato-por-cliente-form';
+
 export const ContratoPorClienteDialog: React.FC<ContratoPorClienteDialogProps> = ({ cliente, onClose, onGeneratingChange }) => {
-  const [selected, setSelected] = useState<string | null>(null);
+  const form = useForm<{ processo_id: string }>({ defaultValues: { processo_id: '' } });
+  const selected = useWatch({ control: form.control, name: 'processo_id' }) || null;
   const { data, error, isLoading } = useQuery({
     queryKey: ['contrato-processos', cliente.id],
     queryFn: () => apiFetch<ProcessosContratoResponse>(`/reports/contrato/${cliente.id}/processos`),
@@ -40,8 +45,8 @@ export const ContratoPorClienteDialog: React.FC<ContratoPorClienteDialogProps> =
     onGeneratingChange?.(busy);
   };
 
-  const gerar = async () => {
-    if (selected === null || generating) return;
+  const gerar = async ({ processo_id: selected }: { processo_id: string }) => {
+    if (!selected || generating) return;
     setGenerateError(null);
     setBusy(true);
     try {
@@ -66,21 +71,13 @@ export const ContratoPorClienteDialog: React.FC<ContratoPorClienteDialogProps> =
     body = <p className="text-sm text-muted">Este cliente não possui processos cadastrados.</p>;
   } else {
     body = (
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium text-secondary mb-2">Escolha o processo</legend>
-        {processos.map((p) => (
-          <label key={p.processo_id} className="flex items-start gap-2 text-sm">
-            <input
-              type="radio"
-              name="contrato-processo"
-              value={p.processo_id}
-              checked={selected === p.processo_id}
-              onChange={() => setSelected(p.processo_id)}
-            />
-            <span>{processoLabel(p)}</span>
-          </label>
-        ))}
-      </fieldset>
+      <RadioGroupField
+        name="processo_id"
+        id="contrato-processo"
+        label="Escolha o processo"
+        required
+        options={processos.map((p) => ({ value: p.processo_id, label: processoLabel(p) }))}
+      />
     );
   }
 
@@ -92,14 +89,18 @@ export const ContratoPorClienteDialog: React.FC<ContratoPorClienteDialogProps> =
       title={`Contrato por Cliente — ${cliente.nome}`}
       footer={
         <>
-          <Button variant="outline" disabled={generating} onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" disabled={selected === null || generating} aria-busy={generating} onClick={gerar}>
+          <Button type="button" variant="outline" disabled={generating} onClick={onClose}>Cancelar</Button>
+          <Button type="submit" form={FORM_ID} variant="primary" disabled={selected === null || generating} aria-busy={generating}>
             {generating ? 'Gerando...' : 'Gerar'}
           </Button>
         </>
       }
     >
-      {body}
+      <FormProvider {...form}>
+        <form id={FORM_ID} aria-label="Contrato por Cliente" noValidate onSubmit={form.handleSubmit(gerar)}>
+          {body}
+        </form>
+      </FormProvider>
       {generateError && <p role="alert" className="text-error text-sm mt-3">Erro: {generateError}</p>}
     </Modal>
   );

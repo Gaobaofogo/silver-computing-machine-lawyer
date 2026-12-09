@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useForm, FormProvider } from 'react-hook-form';
 import { vi } from 'vitest';
-import { SelectField, TextareaField } from '.';
+import { RadioGroupField, SelectField, TextareaField } from '.';
 
 type Values = Record<string, string>;
 
@@ -118,5 +118,39 @@ describe('TextareaField', () => {
     submit();
     expect(await screen.findByRole('alert')).toHaveTextContent('Mínimo de 5 caracteres.');
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('RadioGroupField', () => {
+  test('o grupo leva o nome do label; cada opção é um radio com o próprio rótulo', () => {
+    render(
+      <TestForm onSubmit={vi.fn()}>
+        <RadioGroupField name="estado_civil" label="Estado Civil" options={OPCOES} required />
+      </TestForm>,
+    );
+    const group = screen.getByRole('radiogroup', { name: 'Estado Civil' });
+    expect(group).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByRole('radio', { name: 'Solteiro(a)' })).toHaveAttribute('value', 'Solteiro');
+    expect(screen.getByRole('radio', { name: 'Casado(a)' })).not.toBeChecked();
+  });
+
+  test('obrigatório sem escolha bloqueia o envio; escolhido envia o valor', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <TestForm onSubmit={onSubmit}>
+        <RadioGroupField name="estado_civil" label="Estado Civil" options={OPCOES} required />
+      </TestForm>,
+    );
+    submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Estado Civil: campo obrigatório.');
+    const group = screen.getByRole('radiogroup', { name: 'Estado Civil' });
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAccessibleDescription('Estado Civil: campo obrigatório.');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Casado(a)' }));
+    submit();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ estado_civil: 'Casado' });
   });
 });

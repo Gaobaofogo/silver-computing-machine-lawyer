@@ -55,6 +55,18 @@ export function buildRules(
   } as RegisterOptions;
 }
 
+/** Estado de erro do campo `name` no formulário do contexto. */
+export function useFieldError(name: string): { hasError: boolean; errorText: string | undefined } {
+  const { control } = useFormContext();
+  const { errors } = useFormState({ control, name });
+  const error = get(errors, name) as { message?: unknown } | undefined;
+  const message = error?.message;
+  return {
+    hasError: error !== undefined,
+    errorText: typeof message === 'string' && message ? message : undefined,
+  };
+}
+
 /** Invólucro compartilhado: label (com asterisco), controle com ARIA e erro com role=alert. */
 export function FieldShell({
   name,
@@ -71,11 +83,7 @@ export function FieldShell({
   hint?: React.ReactNode;
   children: (control: ControlProps) => React.ReactNode;
 }) {
-  const { control } = useFormContext();
-  const { errors } = useFormState({ control, name });
-  const message = (get(errors, name) as { message?: unknown } | undefined)?.message;
-  const errorText = typeof message === 'string' && message ? message : undefined;
-  const hasError = get(errors, name) !== undefined;
+  const { hasError, errorText } = useFieldError(name);
   const controlId = id ?? name;
   const errorId = `${controlId}-erro`;
   const hintId = `${controlId}-dica`;
