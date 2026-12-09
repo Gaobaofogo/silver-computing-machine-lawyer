@@ -1,5 +1,5 @@
 import dataclasses
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import os
 import secrets
@@ -418,9 +418,34 @@ def criar_movimento(m: MovimentoProcessualSchema, user=Depends(current_user), db
     return {"status": "criado", "movimento": {**movimento_to_dict(row), "id": row.movimento_id}}
 
 @app.get("/movimentos", dependencies=[Depends(require_vinculo())])
-def listar_movimentos(processo_id: str | None = None, user=Depends(current_user), db: Session = Depends(get_db)):
-    rows = list_movimentos(db, processo_id, user["escritorio_id"])
-    return {"status": "listado", "movimentos": [movimento_to_dict(r) for r in rows]}
+def listar_movimentos(
+    processo_id: str | None = None,
+    busca: str | None = None,
+    tipo: str | None = None,
+    data_de: date | None = None,
+    data_ate: date | None = None,
+    limit: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0),
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista movimentos do escritório do usuário logado com filtros opcionais.
+
+    ADR-0012: mais recentes primeiro, `limit`/`offset` opcionais e `total`
+    (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
+    rows, total = list_movimentos(
+        db,
+        user["escritorio_id"],
+        processo_id=processo_id,
+        busca=busca,
+        tipo=tipo,
+        data_de=data_de,
+        data_ate=data_ate,
+        limit=limit,
+        offset=offset,
+    )
+    movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
+    return {"status": "listado", "movimentos": movimentos, "total": total}
 
 # Rotas Escritório/Vínculo (ADR-0008) — admin global OU membro do escritório
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])

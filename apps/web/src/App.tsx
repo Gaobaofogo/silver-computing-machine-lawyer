@@ -26,6 +26,7 @@ import { WelcomePage } from './components/WelcomePage';
 import { NoVinculoRedirect } from './components/NoVinculoRedirect';
 import Dashboard from './components/Dashboard';
 import { RelatoriosPage } from './components/RelatoriosPage';
+import { MovimentacaoList } from './components/MovimentacaoList';
 import { ToastProvider } from './components/ui/Toast';
 
 const CadastroClientePage: React.FC = () => {
@@ -79,6 +80,7 @@ function App() {
                 <Route path="/processos" element={<ProcessoList />} />
                 <Route path="/processos/novo" element={<Navigate to="/processos?novo=1" replace />} />
                 <Route path="/processos/:id" element={<ProcessoDetalhePage />} />
+                <Route path="/movimentacoes" element={<MovimentacaoList />} />
                 <Route path="/clientes" element={<ClienteList />} />
                 <Route path="/clientes/novo" element={<RequireRole roles={['admin', 'advogado']}><CadastroClientePage /></RequireRole>} />
                 <Route path="/clientes/:id" element={<ClienteDetalhePage />} />

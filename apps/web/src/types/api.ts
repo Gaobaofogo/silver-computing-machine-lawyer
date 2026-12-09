@@ -133,8 +133,10 @@ export interface Processo {
 }
 
 export interface Movimento {
-  id: string;
+  movimento_id: string;
   processo_id: string;
+  /** Só em GET /movimentos (lista): número do Processo dono do movimento. */
+  numero_processo?: string | null;
   tipo: string;
   descricao?: string | null;
   data_movimento: string;
