@@ -21,14 +21,22 @@ const renderForm = () => render(
 );
 
 describe('AdminEscritorioForm — máscaras e integração', () => {
-  it('renderiza só os campos do Escritório (sem CEP)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => okJson({ users: [] }, 200)));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('renderiza só os campos do Escritório (sem CEP), com nomes vindos dos rótulos', () => {
     renderForm();
-    expect(screen.getByLabelText(/Razão Social/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Nome Fantasia/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/CNPJ/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Endereço/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Telefone/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/E-mail/i)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Razão Social' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Nome Fantasia' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'CNPJ' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Endereço' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Telefone' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'E-mail' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Responsável' })).toBeInTheDocument();
     expect(screen.queryByLabelText(/CEP/i)).not.toBeInTheDocument();
     expect(screen.getAllByRole('textbox')).toHaveLength(6);
   });
@@ -48,13 +56,14 @@ describe('AdminEscritorioForm — máscaras e integração', () => {
   });
 
   it('não envia payload sem CNPJ válido', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = vi.fn(async () => okJson({ users: [] }, 200));
     vi.stubGlobal('fetch', fetchMock);
-    
+
     renderForm();
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: 'INVALIDCNPJ' } });
     fireEvent.submit(screen.getByRole('button', { name: /Salvar/i }));
-    await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
+    expect(await screen.findByText('CNPJ é obrigatório.')).toBeInTheDocument();
+    expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 });
 
@@ -69,6 +78,13 @@ const ESCRITORIO = {
   responsavel_id: '6f1c2a9e-1b2c-4d5e-8f90-123456789abc',
   created_at: null,
   updated_at: null,
+};
+
+const USERS = {
+  users: [
+    { user_id: ESCRITORIO.responsavel_id, login: 'ana', nome: 'Ana Silva', role: 'admin', ativo: true, oab_numero: null, oab_uf: null },
+    { user_id: 'u-2', login: 'bruno', nome: 'Bruno Inativo', role: 'advogado', ativo: false, oab_numero: null, oab_uf: null },
+  ],
 };
 
 const renderEdit = () => render(
@@ -88,7 +104,8 @@ describe('AdminEscritorioForm — edição', () => {
   });
 
   it('preenche o formulário com os valores atuais do Escritório', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200)));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url === '/users' ? okJson(USERS, 200) : okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200)));
     renderEdit();
 
     expect(await screen.findByDisplayValue('Silva & Associados Ltda')).toBeInTheDocument();
@@ -97,11 +114,15 @@ describe('AdminEscritorioForm — edição', () => {
     expect(screen.getByDisplayValue('Rua das Flores, 100')).toBeInTheDocument();
     expect(screen.getByDisplayValue('(11) 98765-4321')).toBeInTheDocument();
     expect(screen.getByDisplayValue('contato@silva.adv.br')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Responsável' })).toHaveValue(ESCRITORIO.responsavel_id));
   });
 
   it('após salvar com sucesso volta para a lista de Escritórios do admin', async () => {
-    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
-      init?.method === 'PUT'
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      url === '/users'
+        ? okJson(USERS, 200)
+        : init?.method === 'PUT'
         ? okJson({ status: 'atualizado', escritorio: ESCRITORIO }, 200)
         : okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200));
     vi.stubGlobal('fetch', fetchMock);
@@ -117,5 +138,95 @@ describe('AdminEscritorioForm — edição', () => {
       razao_social: 'Silva & Associados Ltda',
       responsavel_id: ESCRITORIO.responsavel_id,
     });
+  });
+});
+
+const renderCreate = () => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter initialEntries={['/admin/escritorios/new']}>
+      <Routes>
+        <Route path="/admin/escritorios/new" element={<AdminEscritorioForm />} />
+        <Route path="/admin/escritorios" element={<h1>Lista de Escritórios</h1>} />
+      </Routes>
+    </MemoryRouter>
+  </QueryClientProvider>
+);
+
+const createFetch = () =>
+  vi.fn(async (url: string, init?: RequestInit) =>
+    url === '/users'
+      ? okJson(USERS, 200)
+      : init?.method === 'POST'
+      ? okJson({ status: 'criado', escritorio: ESCRITORIO }, 201)
+      : okJson({}, 404));
+
+const preencherObrigatorios = () => {
+  fireEvent.change(screen.getByLabelText(/Razão Social/i), { target: { value: 'Silva & Associados Ltda' } });
+  fireEvent.change(screen.getByLabelText(/Nome Fantasia/i), { target: { value: 'Silva Advocacia' } });
+  fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: '11222333000181' } });
+  fireEvent.change(screen.getByLabelText(/Endereço/i), { target: { value: 'Rua das Flores, 100' } });
+};
+
+describe('AdminEscritorioForm — criação', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lista os usuários ativos no select Responsável', async () => {
+    vi.stubGlobal('fetch', createFetch());
+    renderCreate();
+
+    const select = screen.getByRole('combobox', { name: 'Responsável' });
+    expect(await screen.findByRole('option', { name: 'Ana Silva (ana)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Inativo/ })).not.toBeInTheDocument();
+    expect(select).toHaveValue('');
+  });
+
+  it('cria o Escritório com responsavel_id e Telefone/E-mail em branco como null', async () => {
+    const fetchMock = createFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    await screen.findByRole('option', { name: 'Ana Silva (ana)' });
+    preencherObrigatorios();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Responsável' }), {
+      target: { value: ESCRITORIO.responsavel_id },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(post?.[0]).toBe('/escritorios');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      razao_social: 'Silva & Associados Ltda',
+      nome_fantasia: 'Silva Advocacia',
+      cnpj: '11.222.333/0001-81',
+      endereco: 'Rua das Flores, 100',
+      telefone: null,
+      email: null,
+      responsavel_id: ESCRITORIO.responsavel_id,
+    });
+  });
+
+  it('sem Responsável não envia e mostra o erro', async () => {
+    const fetchMock = createFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    preencherObrigatorios();
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByText('Responsável é obrigatório.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('CNPJ inválido mostra o erro no campo', async () => {
+    vi.stubGlobal('fetch', createFetch());
+    renderCreate();
+
+    fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: '11222333000100' } });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByText('CNPJ inválido.')).toBeInTheDocument();
   });
 });

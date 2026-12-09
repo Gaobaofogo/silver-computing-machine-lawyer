@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { FormProvider, useForm } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
-import { CnpjField } from './CnpjField';
-import { TelefoneField } from './TelefoneField';
-import { EmailField } from './EmailField';
+import { useUsers } from '../hooks/useUsers';
+import { Field, SelectField, masks, type SelectOption } from '../fields';
 
 interface FormData {
   razao_social: string;
@@ -42,8 +41,17 @@ const EMPTY_FORM: FormData = {
   responsavel_id: '',
 };
 
-const INPUT_CLASS =
-  'w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary';
+const minLength = (label: string, value: number) => ({
+  value,
+  message: `${label} deve ter ao menos ${value} caracteres.`,
+});
+
+/** Campos opcionais em branco vão como null: o backend rejeita '' (tamanho mínimo). */
+const toPayload = (data: FormData) => ({
+  ...data,
+  telefone: data.telefone.trim() || null,
+  email: data.email.trim() || null,
+});
 
 export const AdminEscritorioForm: React.FC = () => {
   const navigate = useNavigate();
@@ -51,36 +59,45 @@ export const AdminEscritorioForm: React.FC = () => {
   const qc = useQueryClient();
   const isEdit = !!id;
 
-  const {
-    register,
-    control,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<FormData>({ defaultValues: EMPTY_FORM });
+  const form = useForm<FormData>({ defaultValues: EMPTY_FORM });
+  const { handleSubmit, reset } = form;
 
   const { data: existing } = useQuery<EscritorioResponse>({
     queryKey: ['escritorio', id],
     queryFn: () => apiFetch(`/escritorios/${encodeURIComponent(id!)}`),
     enabled: isEdit,
   });
+  const { data: usersData, isLoading: usersLoading } = useUsers();
 
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
+  const responsavelAtual = existing?.escritorio?.responsavel_id;
+  const responsaveis = useMemo<SelectOption[]>(() => {
+    const users = usersData?.users ?? [];
+    const options = users
+      .filter((u) => u.ativo || u.user_id === responsavelAtual)
+      .map((u) => ({ value: u.user_id, label: `${u.nome} (${u.login})` }));
+    if (responsavelAtual && !options.some((o) => o.value === responsavelAtual)) {
+      options.push({ value: responsavelAtual, label: responsavelAtual });
+    }
+    return options;
+  }, [usersData, responsavelAtual]);
+
+  // Reset only after the users list settles, so the Responsável option exists when its value is set.
   useEffect(() => {
     const e = existing?.escritorio;
-    if (!e) return;
+    if (!e || usersLoading) return;
     reset({
       razao_social: e.razao_social,
       nome_fantasia: e.nome_fantasia,
-      cnpj: e.cnpj,
+      cnpj: masks.cnpj.format(e.cnpj ?? ''),
       endereco: e.endereco ?? '',
-      telefone: e.telefone ?? '',
+      telefone: masks.telefone.format(e.telefone ?? ''),
       email: e.email ?? '',
       responsavel_id: e.responsavel_id ?? '',
     });
-  }, [existing, reset]);
+  }, [existing, usersLoading, reset]);
 
   const onSubmit = async (data: FormData) => {
     setErro(null);
@@ -89,7 +106,7 @@ export const AdminEscritorioForm: React.FC = () => {
       const init = {
         method: isEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify(toPayload(data)),
       };
       await apiFetch(isEdit ? `/escritorios/${encodeURIComponent(id!)}` : '/escritorios', init);
       await Promise.all([
@@ -105,53 +122,46 @@ export const AdminEscritorioForm: React.FC = () => {
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <div className="space-y-2">
-        <label htmlFor="razao_social">Razão Social <span className="text-error ml-1">*</span></label>
-        <input id="razao_social" className={INPUT_CLASS} {...register('razao_social', { required: true })} />
-        {errors.razao_social && <p role="alert" className="text-error text-sm">Razão Social é obrigatória.</p>}
-      </div>
+    <FormProvider {...form}>
+      <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <Field
+          name="razao_social"
+          label="Razão Social"
+          required
+          maxLength={100}
+          rules={{ minLength: minLength('Razão Social', 2) }}
+        />
+        <Field
+          name="nome_fantasia"
+          label="Nome Fantasia"
+          required
+          maxLength={100}
+          rules={{ minLength: minLength('Nome Fantasia', 2) }}
+        />
+        <Field name="cnpj" label="CNPJ" mask={masks.cnpj} required />
+        <Field
+          name="endereco"
+          label="Endereço"
+          required
+          maxLength={200}
+          rules={{ minLength: minLength('Endereço', 3) }}
+        />
+        <Field name="telefone" label="Telefone" mask={masks.telefone} />
+        <Field name="email" label="E-mail" mask={masks.email} maxLength={120} />
+        <SelectField
+          name="responsavel_id"
+          label="Responsável"
+          required
+          options={responsaveis}
+          placeholder={usersLoading ? 'Carregando usuários...' : 'Selecione'}
+        />
 
-      <div className="space-y-2">
-        <label htmlFor="nome_fantasia">Nome Fantasia <span className="text-error ml-1">*</span></label>
-        <input id="nome_fantasia" className={INPUT_CLASS} {...register('nome_fantasia', { required: true })} />
-        {errors.nome_fantasia && <p role="alert" className="text-error text-sm">Nome Fantasia é obrigatório.</p>}
-      </div>
+        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
-      <CnpjField
-        name="cnpj"
-        control={control}
-        label="CNPJ"
-        required={true}
-        error={errors.cnpj?.message ?? undefined}
-      />
-
-      <div className="space-y-2">
-        <label htmlFor="endereco">Endereço <span className="text-error ml-1">*</span></label>
-        <input id="endereco" className={INPUT_CLASS} {...register('endereco', { required: true })} />
-        {errors.endereco && <p role="alert" className="text-error text-sm">Endereço é obrigatório.</p>}
-      </div>
-
-      <TelefoneField
-        name="telefone"
-        control={control}
-        label="Telefone"
-        required={true}
-        error={errors.telefone?.message ?? undefined}
-      />
-
-      <EmailField
-        name="email"
-        control={control}
-        label="E-mail"
-        error={errors.email?.message ?? undefined}
-      />
-
-      {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
-
-      <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
-        {carregando ? 'Salvando...' : 'Salvar'}
-      </button>
-    </form>
+        <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
+          {carregando ? 'Salvando...' : 'Salvar'}
+        </button>
+      </form>
+    </FormProvider>
   );
 };
