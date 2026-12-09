@@ -24,7 +24,7 @@ import { ClienteList } from './features/clientes/ClienteList';
 import { ReclamadoList } from './features/reclamados/ReclamadoList';
 import { WelcomePage } from './layout/WelcomePage';
 import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
-import Dashboard from './components/Dashboard';
+import Dashboard from './features/dashboard/Dashboard';
 import { RelatoriosPage } from './features/relatorios/RelatoriosPage';
 import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
 import { ToastProvider } from './ui/Toast';

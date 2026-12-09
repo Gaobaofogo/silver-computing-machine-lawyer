@@ -4,9 +4,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import Dashboard from './Dashboard';
-import { useCurrentOffice } from '../contexts/OfficeContext';
+import { useCurrentOffice } from '../../contexts/OfficeContext';
 
-vi.mock('../contexts/OfficeContext', () => ({
+vi.mock('../../contexts/OfficeContext', () => ({
   useCurrentOffice: vi.fn(),
   OfficeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
