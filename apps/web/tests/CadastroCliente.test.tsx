@@ -49,7 +49,7 @@ describe('CadastroCliente — PF (ADR-0001)', () => {
 
     render(<CadastroCliente />);
     fireEvent.change(screen.getByLabelText(/nome/i), { target: { value: 'Maria Souza' } });
-    fireEvent.change(screen.getByLabelText(/cpf/i), { target: { value: '411.133.456-70' } });
+    fireEvent.change(screen.getByLabelText(/cpf/i), { target: { value: '411.133.456-32' } });
     fireEvent.change(screen.getByLabelText(/telefone/i), { target: { value: '(85) 98765-4321' } });
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'maria@exemplo.com' } });
     fireEvent.change(screen.getByLabelText(/logradouro/i), { target: { value: 'Rua das Flores' } });
@@ -67,7 +67,7 @@ describe('CadastroCliente — PF (ADR-0001)', () => {
     expect(url).toMatch(/\/clientes$/);
     const body = JSON.parse(String(init?.body));
     expect(body.nome_completo).toBe('Maria Souza');
-    expect(body.cpf).toBe('411.133.456-70');
+    expect(body.cpf).toBe('411.133.456-32');
     expect(body.telefone).toBe('(85) 98765-4321');
     expect(body.email).toBe('maria@exemplo.com');
     expect(body.endereco).toEqual({
