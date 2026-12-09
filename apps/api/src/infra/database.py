@@ -761,17 +761,23 @@ def paginate(session, stmt, limit=None, offset=None, keep=None):
     return list(session.exec(stmt)), total
 
 
-def list_logs_acesso(session, busca=None, limit=None, offset=None):
+def list_logs_acesso(session, responsavel_id, busca=None, limit=None, offset=None):
     """Página do log de acesso LGPD: `(linhas, total)` (ADR-0007, ADR-0012).
 
-    Mais novo primeiro (`ts` desc), `log_id` como desempate. `busca` casa, sem
+    Só entram as linhas dos Escritórios dos quais `responsavel_id` é o
+    responsável (ADR-0008 §5); linhas sem Escritório ficam de fora. Mais novo
+    primeiro (`ts` desc), `log_id` como desempate. `busca` casa, sem
     diferenciar maiúsculas, com a operação ou o path.
     """
     from sqlalchemy import or_
 
     from apps.api.src.models.audit import LogsAcesso
+    from apps.api.src.models.escritorio import Escritorio
 
-    stmt = select(LogsAcesso)
+    escritorios = session.exec(
+        select(Escritorio.escritorio_id).where(Escritorio.responsavel_id == _as_uuid(responsavel_id))
+    ).all()
+    stmt = select(LogsAcesso).where(LogsAcesso.escritorio_id.in_([str(e) for e in escritorios]))
     if busca:
         stmt = stmt.where(or_(LogsAcesso.op.ilike(f"%{busca}%"), LogsAcesso.path.ilike(f"%{busca}%")))
     stmt = stmt.order_by(LogsAcesso.ts.desc(), LogsAcesso.log_id.desc())

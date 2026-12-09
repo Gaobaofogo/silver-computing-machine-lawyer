@@ -12,7 +12,7 @@ from sqlmodel import Session
 from apps.api.src.infra import database
 from apps.api.src.main import app
 from apps.api.src.models.audit import LogsAcesso
-from apps.api.tests._auth_stub import disable_admin_override, enable_admin_override
+from apps.api.tests._auth_stub import TEST_ESCRITORIO_ID, disable_admin_override, enable_admin_override
 
 BASE = datetime(2026, 11, 18, 10, 0, tzinfo=timezone.utc)
 
@@ -25,10 +25,11 @@ def client():
 
 
 def _seed(*entradas):
-    """entradas: (minutos após BASE, op, path)."""
+    """entradas: (minutos após BASE, op, path), no Escritório do admin logado."""
     with Session(database.engine) as s:
         for minutos, op, path in entradas:
-            s.add(LogsAcesso(ts=BASE + timedelta(minutes=minutos), op=op, path=path, status_code=200))
+            s.add(LogsAcesso(ts=BASE + timedelta(minutes=minutos), escritorio_id=TEST_ESCRITORIO_ID,
+                             op=op, path=path, status_code=200))
         s.commit()
 
 
