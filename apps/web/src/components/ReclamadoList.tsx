@@ -4,17 +4,18 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { ExportButtons } from './ExportButtons';
 
-export interface ReclamadoListItem {
+export type ReclamadoListItem = {
   reclamado_id?: string;
   id?: string;
   id_cliente?: string | null;
   tipo: 'pf' | 'pj';
+  razao?: string | null;
   nome: string;
   cpf: string;
   cnpj: string;
   estado_civil: string | null;
   created_at?: string;
-}
+};
 
 export interface ReclamadosListResponse { status: string; reclamados: ReclamadoListItem[] }
 

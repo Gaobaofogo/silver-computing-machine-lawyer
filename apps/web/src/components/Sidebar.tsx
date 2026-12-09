@@ -10,7 +10,7 @@ interface SidebarProps {
   children: React.ReactNode;
 }
 
-const NAV_LINKS = [
+const NAV_LINKS: ReadonlyArray<{ path: string; label: string; admin?: boolean }> = [
   { path: '/dashboard', label: 'Dashboard' },
   { path: '/processos', label: 'Processos' },
   { path: '/clientes', label: 'Clientes' },
@@ -18,7 +18,7 @@ const NAV_LINKS = [
   { path: '/admin/auditoria', label: 'Auditoria', admin: true },
   { path: '/admin/usuarios', label: 'Usuarios', admin: true },
   { path: '/admin/vinculos', label: 'Vinculos', admin: true },
-] as const;
+];
 
 export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
   const { user } = useAuth();

@@ -48,7 +48,9 @@ beforeEach(() => {
   }) as any;
 });
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
 describe('Relatórios - Export CSV/PDF nos list pages', () => {
   test('ProcessoList renders Export CSV and PDF buttons', () => {
@@ -88,9 +90,7 @@ describe('Relatórios - Página dedicada', () => {
   test('generates CSV on click', async () => {
     const createObjectURL = vi.fn(() => 'blob:mock');
     const revokeObjectURL = vi.fn();
-    // @ts-expect-error partial mock
     URL.createObjectURL = createObjectURL;
-    // @ts-expect-error partial mock
     URL.revokeObjectURL = revokeObjectURL;
 
     renderWithProviders(<RelatoriosPage />);

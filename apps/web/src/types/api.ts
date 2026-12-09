@@ -123,6 +123,7 @@ export interface Reclamado {
 export interface Processo {
   id: string;
   numero_processo?: string | null;
+  data_autua?: string | null;
   id_area: Area | string;
   id_rito: Rito | string;
   status: StatusProcesso | string;

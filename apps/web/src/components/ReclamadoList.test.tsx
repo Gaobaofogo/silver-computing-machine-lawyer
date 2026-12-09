@@ -37,7 +37,9 @@ describe('ReclamadoList', () => {
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   test('renderiza linhas da resposta', async () => {
     renderList();

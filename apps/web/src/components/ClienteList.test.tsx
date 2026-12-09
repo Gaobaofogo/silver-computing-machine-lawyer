@@ -37,7 +37,9 @@ describe('ClienteList', () => {
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   test('renderiza linhas da resposta', async () => {
     renderList();
@@ -112,7 +114,9 @@ describe('ClienteList — Declaração de Hipossuficiência', () => {
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   const botaoDeclaracao = (nome: string) =>
     screen.findByRole('button', { name: `Gerar Declaração de Hipossuficiência para ${nome}` });
@@ -199,7 +203,9 @@ describe('ClienteList — Contrato por Cliente', () => {
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   const abrirDialogo = async (nome = 'João da Silva') => {
     fireEvent.click(await screen.findByRole('button', { name: `Gerar Contrato por Cliente para ${nome}` }));

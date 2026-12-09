@@ -107,7 +107,9 @@ describe('ProcessoList — Novo Processo', () => {
       return Promise.resolve(okJson({ detail: 'not found' }, 404));
     }) as any;
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   test('botão abre o modal e os seletores carregam Clientes ativos e Reclamados', async () => {
     renderList();

@@ -16,7 +16,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../lib/api';
-import type { MovimentosResponse, MovimentoResponse } from '../types/api';
+import type { MovimentosResponse } from '../types/api';
 
 export type AreaProcesso = 'Trabalhista' | 'Civel' | 'Previdenciario' | 'Tributario' | 'Penal';
 export type RitoProcesso = 'Ordinario' | 'Sumario' | 'Especial';
@@ -200,7 +200,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
     e.preventDefault();
     if (!id) return;
     try {
-      const body = await apiFetch<MovimentoResponse | Movimento>('/movimentos', {
+      const body = await apiFetch<{ movimento: Movimento } | Movimento>('/movimentos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -209,7 +209,8 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
           descricao: descricaoMovimento || undefined,
         }),
       });
-      setMovements((prev) => [...(prev ?? []), (body as MovimentoResponse).movimento ?? (body as Movimento)]);
+      const novo = 'movimento' in body ? body.movimento : body;
+      setMovements((prev) => [...(prev ?? []), novo]);
       setRegistrarAberto(false);
       setTipoMovimento('');
       setDescricaoMovimento('');

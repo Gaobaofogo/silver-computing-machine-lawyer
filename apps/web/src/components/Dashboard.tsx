@@ -94,7 +94,7 @@ export const Dashboard: React.FC = () => {
     totalClientes > 0 ||
     totalReclamados > 0 ||
     totalMovimentos > 0 ||
-    byArea.some((a: Record<string, number>) => a.count > 0) ||
+    byArea.some((a) => a.count > 0) ||
     recent.length > 0;
 
   if (!hasData) {

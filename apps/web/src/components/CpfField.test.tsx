@@ -1,26 +1,18 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { useForm, FormProvider } from 'react-hook-form';
+import { useForm, type Control } from 'react-hook-form';
 import { CpfField } from './CpfField';
 
-const FormWrapper = ({ children, error, required }: { children: React.ReactNode; error?: string; required?: boolean }) => {
+const FormWrapper = ({ children }: { children: (control: Control) => React.ReactElement }) => {
   const { control } = useForm();
-  return (
-    <FormProvider {...{ control, handleSubmit: () => {} }}>
-      {React.cloneElement(children, {
-        control,
-        error,
-        required,
-      })}
-    </FormProvider>
-  );
+  return children(control);
 };
 
 describe('CpfField', () => {
   test('renderiza input com label CPF', () => {
     render(
       <FormWrapper>
-        <CpfField name="cpf" label="CPF" />
+        {(control) => <CpfField name="cpf" label="CPF" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/CPF/i)).toBeInTheDocument();
@@ -29,7 +21,7 @@ describe('CpfField', () => {
   test('aplica máscara durante digitação', () => {
     render(
       <FormWrapper>
-        <CpfField name="cpf" label="CPF" />
+        {(control) => <CpfField name="cpf" label="CPF" control={control} />}
       </FormWrapper>
     );
     const input = screen.getByLabelText(/CPF/i);
@@ -39,8 +31,8 @@ describe('CpfField', () => {
 
   test('exibe erro quando passado', () => {
     render(
-      <FormWrapper error="CPF inválido">
-        <CpfField name="cpf" label="CPF" error="CPF inválido" />
+      <FormWrapper>
+        {(control) => <CpfField name="cpf" label="CPF" error="CPF inválido" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/CPF inválido/i)).toBeInTheDocument();
@@ -48,8 +40,8 @@ describe('CpfField', () => {
 
   test('marca como obrigatório visualmente', () => {
     render(
-      <FormWrapper required>
-        <CpfField name="cpf" label="CPF" required={true} />
+      <FormWrapper>
+        {(control) => <CpfField name="cpf" label="CPF" required={true} control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText('*')).toBeInTheDocument();

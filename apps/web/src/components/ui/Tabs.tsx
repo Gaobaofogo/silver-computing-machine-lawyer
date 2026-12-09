@@ -4,7 +4,7 @@ export interface TabsProps {
   tabs: Array<{
     id: string;
     label: string;
-    content: React.ReactNode;
+    content?: React.ReactNode;
   }>;
   className?: string;
 }
@@ -17,11 +17,11 @@ export interface TabsExtendedProps {
   }>;
 }
 
-export const Tabs = React.forwardRef<TabsProps & TabsExtendedProps>(({ tabs = [], className = '', panels }, ref) => {
+export const Tabs = React.forwardRef<HTMLDivElement, TabsProps & TabsExtendedProps>(({ tabs = [], className = '', panels }, ref) => {
   const [active, setActive] = useState(tabs[0]?.id);
 
   return (
-    <div className={className}>
+    <div ref={ref} className={className}>
       <div className="flex gap-2 border-b border-[var(--color-quaternaryLabel)]" role="tablist">
         {tabs.map((tab) => (
           <button

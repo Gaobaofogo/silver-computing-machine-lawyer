@@ -49,7 +49,9 @@ describe('ProcessoDetalhe — timeline + RBAC', () => {
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   test('renders detalhes + timeline ordenada (m1 antes de m2)', async () => {
     renderWithRole('advogado',
@@ -131,7 +133,9 @@ describe('ProcessoDetalhe — ações F6', () => {
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   const baseProps = { id: 'p1', numeroProcesso: '0001234-56.2026.8.06.0001',
     idArea: 'Trabalhista' as const, idRito: 'Ordinario' as const, status: 'Em Andamento' as const,

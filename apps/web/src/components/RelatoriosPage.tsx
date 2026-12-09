@@ -160,14 +160,13 @@ export const RelatoriosPage: React.FC = () => {
 
       {isLoading && (
         <div className="flex items-center justify-center py-8">
-          <Skeleton data-testid="skeleton-loader" className="w-48 h-8" />
+          <Skeleton className="w-48 h-8" />
         </div>
       )}
 
       {!isLoading && rows.length === 0 && !apiError && (
         <div className="text-center py-8">
           <EmptyState
-            data-testid="empty-state-export"
             title="Nenhum dado para exportar"
             description="Tente ajustar o período ou a entidade selecionada"
             actionLabel="Gerar novo relatório"

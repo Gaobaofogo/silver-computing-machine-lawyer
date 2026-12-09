@@ -50,7 +50,7 @@ describe('OfficeSelector', () => {
     vi.mocked(useCurrentOffice).mockReturnValue(withCurrentOffice(offices[0]));
     render(<OfficeSelector offices={offices} />);
     const select = screen.getByRole('combobox');
-    expect(select.value).toBe('1');
+    expect(select).toHaveValue('1');
   });
 
   test('updates current office when selecting an existing office', () => {

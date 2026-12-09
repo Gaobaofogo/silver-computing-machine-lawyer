@@ -6,7 +6,7 @@ export interface InputProps {
   placeholder?: string;
   type?: string;
   className?: string;
-  onChange?: (e: React.ChangeEvent) => void;
+  onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   value?: string;
 }
 

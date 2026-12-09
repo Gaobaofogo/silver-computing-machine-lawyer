@@ -1,22 +1,18 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { useForm, FormProvider } from 'react-hook-form';
+import { useForm, type Control } from 'react-hook-form';
 import { TelefoneField } from './TelefoneField';
 
-const FormWrapper = ({ children, error, required }: { children: React.ReactNode; error?: string; required?: boolean }) => {
+const FormWrapper = ({ children }: { children: (control: Control) => React.ReactElement }) => {
   const { control } = useForm();
-  return (
-    <FormProvider {...{ control, handleSubmit: () => {} }}>
-      {React.cloneElement(children, { control, error, required })}
-    </FormProvider>
-  );
+  return children(control);
 };
 
 describe('TelefoneField', () => {
   test('renderiza input com label Telefone', () => {
     render(
       <FormWrapper>
-        <TelefoneField name="telefone" label="Telefone" />
+        {(control) => <TelefoneField name="telefone" label="Telefone" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/Telefone/i)).toBeInTheDocument();
@@ -25,7 +21,7 @@ describe('TelefoneField', () => {
   test('aplica máscara (XX) XXXX-XXXX para 10 dígitos', () => {
     render(
       <FormWrapper>
-        <TelefoneField name="telefone" label="Telefone" />
+        {(control) => <TelefoneField name="telefone" label="Telefone" control={control} />}
       </FormWrapper>
     );
     const input = screen.getByLabelText(/Telefone/i);
@@ -36,7 +32,7 @@ describe('TelefoneField', () => {
   test('aplica máscara (XX) XXXXX-XXXX para 11 dígitos', () => {
     render(
       <FormWrapper>
-        <TelefoneField name="telefone" label="Telefone" />
+        {(control) => <TelefoneField name="telefone" label="Telefone" control={control} />}
       </FormWrapper>
     );
     const input = screen.getByLabelText(/Telefone/i);
@@ -46,8 +42,8 @@ describe('TelefoneField', () => {
 
   test('exibe erro quando passado', () => {
     render(
-      <FormWrapper error="Telefone inválido">
-        <TelefoneField name="telefone" label="Telefone" error="Telefone inválido" />
+      <FormWrapper>
+        {(control) => <TelefoneField name="telefone" label="Telefone" error="Telefone inválido" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/Telefone inválido/i)).toBeInTheDocument();
@@ -55,8 +51,8 @@ describe('TelefoneField', () => {
 
   test('marca como obrigatório visualmente', () => {
     render(
-      <FormWrapper required>
-        <TelefoneField name="telefone" label="Telefone" required={true} />
+      <FormWrapper>
+        {(control) => <TelefoneField name="telefone" label="Telefone" required={true} control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText('*')).toBeInTheDocument();

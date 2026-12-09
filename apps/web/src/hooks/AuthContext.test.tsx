@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, beforeEach } from 'vitest';
-import { AuthProvider, useAuth, AuthContext } from './AuthContext';
+import { AuthProvider, useAuth } from './AuthContext';
 import React from 'react';
 
 const okJson = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });

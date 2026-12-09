@@ -1,26 +1,18 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { useForm, FormProvider } from 'react-hook-form';
+import { useForm, type Control } from 'react-hook-form';
 import { CnpjField } from './CnpjField';
 
-const FormWrapper = ({ children, error, required }: { children: React.ReactNode; error?: string; required?: boolean }) => {
+const FormWrapper = ({ children }: { children: (control: Control) => React.ReactElement }) => {
   const { control } = useForm();
-  return (
-    <FormProvider {...{ control, handleSubmit: () => {} }}>
-      {React.cloneElement(children, {
-        control,
-        error,
-        required,
-      })}
-    </FormProvider>
-  );
+  return children(control);
 };
 
 describe('CnpjField', () => {
   test('renderiza input com label CNPJ', () => {
     render(
       <FormWrapper>
-        <CnpjField name="cnpj" label="CNPJ" />
+        {(control) => <CnpjField name="cnpj" label="CNPJ" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/CNPJ/i)).toBeInTheDocument();
@@ -29,7 +21,7 @@ describe('CnpjField', () => {
   test('aplica máscara durante digitação', () => {
     render(
       <FormWrapper>
-        <CnpjField name="cnpj" label="CNPJ" />
+        {(control) => <CnpjField name="cnpj" label="CNPJ" control={control} />}
       </FormWrapper>
     );
     const input = screen.getByLabelText(/CNPJ/i);
@@ -39,8 +31,8 @@ describe('CnpjField', () => {
 
   test('exibe erro quando passado', () => {
     render(
-      <FormWrapper error="CNPJ inválido">
-        <CnpjField name="cnpj" label="CNPJ" error="CNPJ inválido" />
+      <FormWrapper>
+        {(control) => <CnpjField name="cnpj" label="CNPJ" error="CNPJ inválido" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/CNPJ inválido/i)).toBeInTheDocument();
@@ -48,8 +40,8 @@ describe('CnpjField', () => {
 
   test('marca como obrigatório visualmente', () => {
     render(
-      <FormWrapper required>
-        <CnpjField name="cnpj" label="CNPJ" required={true} />
+      <FormWrapper>
+        {(control) => <CnpjField name="cnpj" label="CNPJ" required={true} control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText('*')).toBeInTheDocument();

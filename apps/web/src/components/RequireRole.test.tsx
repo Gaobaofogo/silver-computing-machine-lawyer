@@ -20,7 +20,9 @@ describe('RequireRole', () => {
   } as any);
 
   beforeEach(() => { vi.mocked(useAuth).mockReset(); });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   test('redireciona usuario nao autenticado para /login', () => {
     vi.mocked(useAuth).mockReturnValue({

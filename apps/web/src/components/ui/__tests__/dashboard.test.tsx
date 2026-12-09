@@ -43,7 +43,9 @@ beforeEach(() => {
   }) as any;
 });
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
 const renderDash = () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

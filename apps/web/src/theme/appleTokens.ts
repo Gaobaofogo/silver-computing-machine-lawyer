@@ -73,7 +73,7 @@ export function injectAppleTokens() {
   });
   // Typography (simple key mapping)
   Object.entries(typographyTokens).forEach(([key, value]) => {
-    root.style.setProperty(`--font-${key}`, value);
+    root.style.setProperty(`--font-${key}`, String(value));
   });
   // Spacing
   Object.entries(spacingTokens).forEach(([key, value]) => {

@@ -22,7 +22,9 @@ describe('NoVinculoRedirect', () => {
     vi.mocked(useAuth).mockReset();
     vi.mocked(useCurrentOffice).mockReset();
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   const renderWithRoute = (children: React.ReactNode, initialEntry = '/welcome') =>
     render(

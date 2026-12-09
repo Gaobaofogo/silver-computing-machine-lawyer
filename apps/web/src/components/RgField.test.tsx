@@ -1,22 +1,18 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { useForm, FormProvider } from 'react-hook-form';
+import { useForm, type Control } from 'react-hook-form';
 import { RgField } from './RgField';
 
-const FormWrapper = ({ children, error, required }: { children: React.ReactNode; error?: string; required?: boolean }) => {
+const FormWrapper = ({ children }: { children: (control: Control) => React.ReactElement }) => {
   const { control } = useForm();
-  return (
-    <FormProvider {...{ control, handleSubmit: () => {} }}>
-      {React.cloneElement(children, { control, error, required })}
-    </FormProvider>
-  );
+  return children(control);
 };
 
 describe('RgField', () => {
   test('renderiza input com label RG', () => {
     render(
       <FormWrapper>
-        <RgField name="rg" label="RG" />
+        {(control) => <RgField name="rg" label="RG" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/RG/i)).toBeInTheDocument();
@@ -24,8 +20,8 @@ describe('RgField', () => {
 
   test('exibe erro quando passado', () => {
     render(
-      <FormWrapper error="RG inválido">
-        <RgField name="rg" label="RG" error="RG inválido" />
+      <FormWrapper>
+        {(control) => <RgField name="rg" label="RG" error="RG inválido" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/RG inválido/i)).toBeInTheDocument();
@@ -33,8 +29,8 @@ describe('RgField', () => {
 
   test('marca como obrigatório visualmente', () => {
     render(
-      <FormWrapper required>
-        <RgField name="rg" label="RG" required={true} />
+      <FormWrapper>
+        {(control) => <RgField name="rg" label="RG" required={true} control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText('*')).toBeInTheDocument();
@@ -43,7 +39,7 @@ describe('RgField', () => {
   test('renderiza input com label', () => {
     render(
       <FormWrapper>
-        <RgField name="rg" label="RG" />
+        {(control) => <RgField name="rg" label="RG" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByLabelText(/RG/i)).toBeInTheDocument();

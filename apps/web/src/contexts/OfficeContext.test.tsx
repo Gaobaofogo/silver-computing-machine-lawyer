@@ -53,7 +53,9 @@ describe('OfficeContext — fluxo de troca de escritório', () => {
     });
   });
 
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   test('loads offices and vinculos on mount', async () => {
     renderProvider();

@@ -1,22 +1,18 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { useForm, FormProvider } from 'react-hook-form';
+import { useForm, type Control } from 'react-hook-form';
 import { CepField } from './CepField';
 
-const FormWrapper = ({ children, error, required }: { children: React.ReactNode; error?: string; required?: boolean }) => {
+const FormWrapper = ({ children }: { children: (control: Control) => React.ReactElement }) => {
   const { control } = useForm();
-  return (
-    <FormProvider {...{ control, handleSubmit: () => {} }}>
-      {React.cloneElement(children, { control, error, required })}
-    </FormProvider>
-  );
+  return children(control);
 };
 
 describe('CepField', () => {
   test('renderiza input com label CEP', () => {
     render(
       <FormWrapper>
-        <CepField name="cep" label="CEP" />
+        {(control) => <CepField name="cep" label="CEP" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/CEP/i)).toBeInTheDocument();
@@ -25,7 +21,7 @@ describe('CepField', () => {
   test('aplica máscara 00000-000', () => {
     render(
       <FormWrapper>
-        <CepField name="cep" label="CEP" />
+        {(control) => <CepField name="cep" label="CEP" control={control} />}
       </FormWrapper>
     );
     const input = screen.getByLabelText(/CEP/i);
@@ -36,7 +32,7 @@ describe('CepField', () => {
   test('permitir apagar livremente sem forçar hífen abaixo de 6 dígitos', () => {
     render(
       <FormWrapper>
-        <CepField name="cep" label="CEP" />
+        {(control) => <CepField name="cep" label="CEP" control={control} />}
       </FormWrapper>
     );
     const input = screen.getByLabelText(/CEP/i);
@@ -50,8 +46,8 @@ describe('CepField', () => {
 
   test('exibe erro quando passado', () => {
     render(
-      <FormWrapper error="CEP inválido">
-        <CepField name="cep" label="CEP" error="CEP inválido" />
+      <FormWrapper>
+        {(control) => <CepField name="cep" label="CEP" error="CEP inválido" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/CEP inválido/i)).toBeInTheDocument();
@@ -59,8 +55,8 @@ describe('CepField', () => {
 
   test('marca como obrigatório visualmente', () => {
     render(
-      <FormWrapper required>
-        <CepField name="cep" label="CEP" required={true} />
+      <FormWrapper>
+        {(control) => <CepField name="cep" label="CEP" required={true} control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText('*')).toBeInTheDocument();

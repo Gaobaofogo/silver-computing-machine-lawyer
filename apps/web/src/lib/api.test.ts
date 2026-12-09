@@ -29,8 +29,7 @@ describe('apiFetch', () => {
     (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(mockResponse(422, { detail: 'invalido' }));
     const err = await apiFetch('/x').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
-    expect(err.status).toBe(422);
-    expect(err.body).toEqual({ detail: 'invalido' });
+    expect(err).toMatchObject({ status: 422, body: { detail: 'invalido' } });
   });
 
   it('on 401 clears auth storage and redirects to /login', async () => {

@@ -1,22 +1,18 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { useForm, FormProvider } from 'react-hook-form';
+import { useForm, type Control } from 'react-hook-form';
 import { PisPasepField } from './PisPasepField';
 
-const FormWrapper = ({ children, error, required }: { children: React.ReactNode; error?: string; required?: boolean }) => {
+const FormWrapper = ({ children }: { children: (control: Control) => React.ReactElement }) => {
   const { control } = useForm();
-  return (
-    <FormProvider {...{ control, handleSubmit: () => {} }}>
-      {React.cloneElement(children, { control, error, required })}
-    </FormProvider>
-  );
+  return children(control);
 };
 
 describe('PisPasepField', () => {
   test('renderiza input com label PIS/PASEP', () => {
     render(
       <FormWrapper>
-        <PisPasepField name="pis_pasep" label="PIS/PASEP" />
+        {(control) => <PisPasepField name="pis_pasep" label="PIS/PASEP" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/PIS\/PASEP/i)).toBeInTheDocument();
@@ -24,8 +20,8 @@ describe('PisPasepField', () => {
 
   test('exibe erro quando passado', () => {
     render(
-      <FormWrapper error="PIS/PASEP inválido">
-        <PisPasepField name="pis_pasep" label="PIS/PASEP" error="PIS/PASEP inválido" />
+      <FormWrapper>
+        {(control) => <PisPasepField name="pis_pasep" label="PIS/PASEP" error="PIS/PASEP inválido" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText(/PIS\/PASEP inválido/i)).toBeInTheDocument();
@@ -33,8 +29,8 @@ describe('PisPasepField', () => {
 
   test('marca como obrigatório visualmente', () => {
     render(
-      <FormWrapper required>
-        <PisPasepField name="pis_pasep" label="PIS/PASEP" required={true} />
+      <FormWrapper>
+        {(control) => <PisPasepField name="pis_pasep" label="PIS/PASEP" required={true} control={control} />}
       </FormWrapper>
     );
     expect(screen.getByText('*')).toBeInTheDocument();
@@ -43,7 +39,7 @@ describe('PisPasepField', () => {
   test('renderiza input com label', () => {
     render(
       <FormWrapper>
-        <PisPasepField name="pis_pasep" label="PIS/PASEP" />
+        {(control) => <PisPasepField name="pis_pasep" label="PIS/PASEP" control={control} />}
       </FormWrapper>
     );
     expect(screen.getByLabelText(/PIS\/PASEP/i)).toBeInTheDocument();
