@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoList } from '../../ProcessoList';
 import { ClienteList } from '../../../features/clientes/ClienteList';
-import { ReclamadoList } from '../../ReclamadoList';
+import { ReclamadoList } from '../../../features/reclamados/ReclamadoList';
 import { MovimentacaoList } from '../../MovimentacaoList';
 import { RelatoriosPage } from '../../RelatoriosPage';
 import { toCSV, reportFilename } from '../../../lib/export';

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { CadastroReclamado } from '../src/components/CadastroReclamado';
+import { CadastroReclamado } from '../src/features/reclamados/CadastroReclamado';
 import { ToastProvider } from '../src/ui/Toast';
 
 describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {

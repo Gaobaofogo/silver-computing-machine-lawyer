@@ -1,9 +1,9 @@
 import React from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import { apiFetch, ApiError } from '../lib/api';
-import type { Reclamado } from '../types/api';
-import { Field, SelectField, TextareaField, masks, minLength } from '../fields';
-import { useToast } from '../ui/Toast';
+import { apiFetch, ApiError } from '../../lib/api';
+import type { Reclamado } from '../../types/api';
+import { Field, SelectField, TextareaField, masks, minLength } from '../../fields';
+import { useToast } from '../../ui/Toast';
 
 const TIPOS = [
   { value: 'pf', label: 'PF' },

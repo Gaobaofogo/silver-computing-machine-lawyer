@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { controlClass } from '../fields';
-import { useEntityList } from '../hooks/useEntityList';
-import { apiErrorMessage } from '../lib/api';
-import { ExportButtons } from '../ui/ExportButtons';
+import { controlClass } from '../../fields';
+import { useEntityList } from '../../hooks/useEntityList';
+import { apiErrorMessage } from '../../lib/api';
+import { ExportButtons } from '../../ui/ExportButtons';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
-import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
-import { DataTable, type DataTableColumn } from '../ui/DataTable';
-import { EmptyState } from '../ui/EmptyState';
-import { Input } from '../ui/Input';
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { DataTable, type DataTableColumn } from '../../ui/DataTable';
+import { EmptyState } from '../../ui/EmptyState';
+import { Input } from '../../ui/Input';
 
 interface ReclamadoListItem {
   reclamado_id: string;

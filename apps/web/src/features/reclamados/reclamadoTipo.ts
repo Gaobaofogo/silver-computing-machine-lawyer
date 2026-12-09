@@ -1,4 +1,4 @@
-import type { BadgeTone } from '../ui/Badge';
+import type { BadgeTone } from '../../ui/Badge';
 
 /** Tipo do Reclamado (pf/pj, ADR-0001) → rótulo e tom do Badge. Mapeamento do domínio Reclamado. */
 const TIPOS: Record<string, { label: string; tone: BadgeTone }> = {

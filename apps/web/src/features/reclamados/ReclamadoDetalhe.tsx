@@ -1,8 +1,8 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch, ApiError } from '../lib/api';
-import type { ReclamadoResponse } from '../types/api';
-import { DescriptionList, DetailView } from '../ui';
+import { apiFetch, ApiError } from '../../lib/api';
+import type { ReclamadoResponse } from '../../types/api';
+import { DescriptionList, DetailView } from '../../ui';
 
 export const ReclamadoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const { data: reclamado, error } = useQuery({
