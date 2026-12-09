@@ -197,10 +197,10 @@ describe('ProcessoList — Novo Processo', () => {
     renderList();
     const dialog = await openModal();
     submit();
-    expect(await within(dialog).findByText('Selecione o cliente.')).toBeInTheDocument();
-    expect(within(dialog).getByText('Selecione o reclamado.')).toBeInTheDocument();
-    expect(within(dialog).getByText('Selecione a área.')).toBeInTheDocument();
-    expect(within(dialog).getByText('Selecione o rito.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Cliente: campo obrigatório.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Reclamado: campo obrigatório.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Área: campo obrigatório.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Rito: campo obrigatório.')).toBeInTheDocument();
     expect(postCalls()).toHaveLength(0);
   });
 

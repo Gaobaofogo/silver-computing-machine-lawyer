@@ -32,8 +32,8 @@ describe('LoginForm', () => {
         <AuthProvider><LoginForm /></AuthProvider>
       </MemoryRouter>
     );
-    fireEvent.change(screen.getByLabelText('Identificador'), { target: { value: 'ana@judis.adv.br' } });
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'Senha-Forte-2026!' } });
+    fireEvent.change(screen.getByLabelText(/^Identificador/), { target: { value: 'ana@judis.adv.br' } });
+    fireEvent.change(screen.getByLabelText(/^Senha/), { target: { value: 'Senha-Forte-2026!' } });
     fireEvent.click(screen.getByRole('button', { name: /Entrar/i }));
 
     await waitFor(() => expect(postBody).not.toBeNull());
@@ -48,10 +48,38 @@ describe('LoginForm', () => {
         <AuthProvider><LoginForm /></AuthProvider>
       </MemoryRouter>
     );
-    fireEvent.change(screen.getByLabelText('Identificador'), { target: { value: 'x@y' } });
-    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'x' } });
+    fireEvent.change(screen.getByLabelText(/^Identificador/), { target: { value: 'x@y' } });
+    fireEvent.change(screen.getByLabelText(/^Senha/), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: /Entrar/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent(/credenciais|inválidas|invalidas/i);
+  });
+
+  test('campos vazios mostram erro inline e não enviam', async () => {
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider><LoginForm /></AuthProvider>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Entrar/i }));
+    expect(await screen.findByText('Identificador: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('Senha: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Identificador' })).toHaveAttribute('aria-invalid', 'true');
+    expect(postBody).toBeNull();
+  });
+
+  test('mensagem de credenciais inválidas usa fundo claro legível', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(new Response('{}', { status: 401 }))) as any;
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider><LoginForm /></AuthProvider>
+      </MemoryRouter>
+    );
+    fireEvent.change(screen.getByLabelText(/^Identificador/), { target: { value: 'x@y' } });
+    fireEvent.change(screen.getByLabelText(/^Senha/), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: /Entrar/i }));
+    const alert = await screen.findByText('Credenciais inválidas');
+    expect(alert).toHaveClass('bg-error/10', 'text-error');
+    expect(alert).not.toHaveClass('bg-error/50');
   });
 });

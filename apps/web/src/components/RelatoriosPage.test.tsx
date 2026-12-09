@@ -82,7 +82,7 @@ describe('Relatórios', () => {
     const btn = await screen.findByRole('button', { name: 'Gerar Relatório' });
     await waitFor(() => expect(btn).not.toBeDisabled());
     fireEvent.click(btn);
-    expect(URL.createObjectURL).toHaveBeenCalled();
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
     expect(await notices().findByText('Relatório gerado.')).toBeInTheDocument();
   });
 

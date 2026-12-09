@@ -78,6 +78,16 @@ describe('AdminVinculos Issue 02', () => {
     }) as any;
   });
 
+  test('login vazio mostra erro inline e não envia', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
+    expect(await screen.findByText('Login do usuário: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Login do usuário' })).toHaveAttribute('aria-invalid', 'true');
+    const posts = (global.fetch as any).mock.calls.filter((c: any[]) => String(c[0]) === '/vinculos' && c[1]?.method === 'POST');
+    expect(posts).toHaveLength(0);
+  });
+
   test('office selector dropdown appears in AdminVinculos form', async () => {
     renderIt();
 
