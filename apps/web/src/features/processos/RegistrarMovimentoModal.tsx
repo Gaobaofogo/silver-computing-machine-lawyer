@@ -33,7 +33,11 @@ export const RegistrarMovimentoModal: React.FC<{ processoId: string; onClose: ()
         body: JSON.stringify(body),
       }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['movimentos'] });
+      // Linha do tempo do Processo e a lista paginada de Movimentações (useEntityList).
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['movimentos'] }),
+        qc.invalidateQueries({ queryKey: ['entity-list', '/movimentos'] }),
+      ]);
       toast.success('Movimento registrado.');
       onClose();
     },

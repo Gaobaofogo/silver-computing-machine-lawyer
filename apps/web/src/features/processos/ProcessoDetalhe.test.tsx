@@ -81,9 +81,12 @@ const loginAs = (role: string) =>
     login: async () => true, logout: async () => {},
   } as any);
 
-const renderAs = (role: string, id = 'p1') => {
+const renderAs = (
+  role: string,
+  id = 'p1',
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) => {
   loginAs(role);
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
@@ -291,6 +294,22 @@ describe('ProcessoDetalhe — registrar Movimentação', () => {
     expect(await notices().findByText('Movimento registrado.')).toBeInTheDocument();
     const timeline = screen.getByRole('list', { name: /linha do tempo/i });
     expect(await within(timeline).findByText('Despacho')).toBeInTheDocument();
+  });
+
+  test('após registrar, a lista de Movimentações em cache fica desatualizada e é recarregada', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const listaKey = ['entity-list', '/movimentos', {}, 1];
+    qc.setQueryData(listaKey, { movimentos: MOVS, total: 2 });
+    renderAs('advogado', 'p1', qc);
+    await loaded();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar movimento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Despacho' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await notices().findByText('Movimento registrado.')).toBeInTheDocument();
+    expect(qc.getQueryState(listaKey)?.isInvalidated).toBe(true);
   });
 
   test('Tipo é obrigatório', async () => {
