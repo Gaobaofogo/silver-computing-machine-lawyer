@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ClienteList } from './ClienteList';
@@ -9,17 +9,22 @@ const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
 const CLIENTES = [
-  { id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo', created_at: '2026-01-10T10:00:00-03:00' },
-  { id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Inativo', created_at: '2026-02-20T10:00:00-03:00' },
+  { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo', created_at: '2026-01-10T10:00:00-03:00' },
+  { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Inativo', created_at: '2026-02-20T10:00:00-03:00' },
 ];
 
-const renderList = (ui: React.ReactElement = <ClienteList />) => {
+const LocationProbe: React.FC = () => {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+};
+
+const renderList = (url = '/clientes') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/clientes']}>
+      <MemoryRouter initialEntries={[url]}>
         <Routes>
-          <Route path="/clientes" element={ui} />
+          <Route path="/clientes" element={<><ClienteList /><LocationProbe /></>} />
           <Route path="/clientes/:id" element={<div>detalhe-cliente-page</div>} />
         </Routes>
       </MemoryRouter>
@@ -27,18 +32,81 @@ const renderList = (ui: React.ReactElement = <ClienteList />) => {
   );
 };
 
+const fetchedUrls = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => decodeURIComponent(String(c[0])));
+
 describe('ClienteList', () => {
   beforeEach(() => {
     global.fetch = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.startsWith('/clientes')) {
-        return Promise.resolve(okJson({ status: 'listado', clientes: CLIENTES }));
+        return Promise.resolve(okJson({ status: 'listado', clientes: CLIENTES, total: 45 }));
       }
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
   });
   afterEach(() => {
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  test('pede a primeira página em ordem do servidor com limit/offset e mostra o total', async () => {
+    renderList();
+    expect(await screen.findByText('João da Silva')).toBeInTheDocument();
+    expect(fetchedUrls()).toContain('/clientes?limit=20&offset=0');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('45 registros');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 1 de 3');
+  });
+
+  test('filtros e página iniciais vêm da URL', async () => {
+    renderList('/clientes?nome_completo=João&status=Ativo&page=2');
+    expect(await screen.findByText('João da Silva')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Nome Completo$/i)).toHaveValue('João');
+    expect(screen.getByLabelText(/^Status$/i)).toHaveValue('Ativo');
+    expect(fetchedUrls()).toContain('/clientes?nome_completo=João&status=Ativo&limit=20&offset=20');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 2 de 3');
+  });
+
+  test('aplicar um filtro volta para a página 1 e grava na URL', async () => {
+    renderList('/clientes?page=3');
+    await screen.findByText('João da Silva');
+    fireEvent.change(screen.getByLabelText(/^Status$/i), { target: { value: 'Inativo' } });
+    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/clientes?status=Inativo'));
+    await waitFor(() => expect(fetchedUrls()).toContain('/clientes?status=Inativo&limit=20&offset=0'));
+  });
+
+  test('próxima página grava page na URL e pede o offset seguinte', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima página' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/clientes?page=2'));
+    await waitFor(() => expect(fetchedUrls()).toContain('/clientes?limit=20&offset=20'));
+  });
+
+  test('status aparece como badge com o tom do domínio', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    const badges = screen.getAllByTestId('status-badge');
+    expect(badges.map((b) => [b.textContent, b.getAttribute('data-tone')])).toEqual([
+      ['Ativo', 'success'],
+      ['Inativo', 'neutral'],
+    ]);
+  });
+
+  test('erro da API aparece no lugar da tabela', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ detail: 'falha no servidor' }, 500))) as any;
+    renderList();
+    expect(await screen.findByRole('alert')).toHaveTextContent('falha no servidor');
+  });
+
+  test('exportar CSV busca todas as linhas filtradas, sem limit', async () => {
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderList('/clientes?nome_completo=João&page=2');
+    await screen.findByText('João da Silva');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    await waitFor(() => expect(fetchedUrls()).toContain('/clientes?nome_completo=João'));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
   });
 
   test('renderiza linhas da resposta', async () => {
@@ -80,9 +148,9 @@ describe('ClienteList', () => {
   });
 
   test('quando nao ha clientes exibe mensagem', async () => {
-    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', clientes: [] }))) as any;
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', clientes: [], total: 0 }))) as any;
     renderList();
-    await waitFor(() => screen.findByText('Nenhum cliente encontrado.'));
+    expect(await screen.findByText('Nenhum cliente encontrado.')).toBeInTheDocument();
   });
 });
 describe('ClienteList — Declaração de Hipossuficiência', () => {
