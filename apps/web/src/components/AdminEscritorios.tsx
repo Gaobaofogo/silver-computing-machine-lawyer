@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Office } from '../contexts/OfficeContext';
+import { useConfirm } from './ui/useConfirm';
 
 interface EscritorioRow {
   escritorio_id: string;
@@ -30,6 +31,7 @@ interface EscritoriosResponse {
 
 export const AdminEscritorios: React.FC = () => {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const [filtro, setFiltro] = useState('');
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 10;
@@ -108,10 +110,14 @@ export const AdminEscritorios: React.FC = () => {
                 <td className="border px-2 py-1 space-x-2">
                   <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className="underline text-primary">Editar</Link>
                   <button
-                    onClick={() => {
-                      if (window.confirm(`Excluir escritório "${e.nome_fantasia}"?`)) {
-                        void deletar.mutate(e.escritorio_id);
-                      }
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: 'Excluir escritório?',
+                        description: `O escritório "${e.nome_fantasia}" será excluído.`,
+                        confirmLabel: 'Excluir',
+                        destructive: true,
+                      });
+                      if (ok) deletar.mutate(e.escritorio_id);
                     }}
                     className="underline text-error"
                   >

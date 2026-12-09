@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminVinculos } from '../AdminVinculos';
+import { ConfirmProvider } from '../ui/useConfirm';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -38,7 +39,9 @@ const ESCRITURIOS = [
 
 const renderIt = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-    <AdminVinculos />
+    <ConfirmProvider>
+      <AdminVinculos />
+    </ConfirmProvider>
   </QueryClientProvider>
 );
 
@@ -149,5 +152,27 @@ describe('AdminVinculos Issue 02', () => {
         role: "assistente",
       });
     });
+  });
+
+  const vinculosFetches = () =>
+    (global.fetch as any).mock.calls.filter((c: any[]) => String(c[0]) === '/vinculos/me').length;
+
+  test('Remover pede confirmação; Cancelar não faz nada', async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remover' }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /remover este vínculo/i });
+    const antes = vinculosFetches();
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(vinculosFetches()).toBe(antes);
+  });
+
+  test('Remover confirmado recarrega os vínculos', async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remover' }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /remover este vínculo/i });
+    const antes = vinculosFetches();
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Remover' }));
+    await waitFor(() => expect(vinculosFetches()).toBeGreaterThan(antes));
   });
 });

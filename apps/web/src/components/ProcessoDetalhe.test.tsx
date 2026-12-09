@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoDetalhe } from './ProcessoDetalhe';
+import { ConfirmProvider } from './ui/useConfirm';
 import { useAuth } from '../hooks/useAuth';
 
 vi.mock('../hooks/useAuth', () => ({ useAuth: vi.fn() }));
@@ -28,7 +29,7 @@ const renderWithRole = (role: string, ui: React.ReactElement) => {
     login: async () => true, logout: async () => {},
   } as any);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={['/processos/p1']}>{ui}</MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={qc}><ConfirmProvider><MemoryRouter initialEntries={['/processos/p1']}>{ui}</MemoryRouter></ConfirmProvider></QueryClientProvider>);
 };
 
 describe('ProcessoDetalhe — timeline + RBAC', () => {
@@ -178,6 +179,29 @@ describe('ProcessoDetalhe — ações F6', () => {
     renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
     await screen.findByRole('list', { name: /linha do tempo/i });
     expect(screen.getByRole('button', { name: /excluir/i })).toBeInTheDocument();
+  });
+
+  const deleteCalls = () =>
+    (global.fetch as any).mock.calls.filter((c: any[]) => c[1]?.method === 'DELETE');
+
+  test('excluir pede confirmação; Cancelar não exclui', async () => {
+    renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
+    await screen.findByRole('list', { name: /linha do tempo/i });
+    fireEvent.click(screen.getByRole('button', { name: /excluir processo/i }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /excluir processo/i });
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(deleteCalls()).toHaveLength(0);
+  });
+
+  test('excluir confirmado envia DELETE do processo', async () => {
+    renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
+    await screen.findByRole('list', { name: /linha do tempo/i });
+    fireEvent.click(screen.getByRole('button', { name: /excluir processo/i }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /excluir processo/i });
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Excluir' }));
+    await waitFor(() => expect(deleteCalls()).toHaveLength(1));
+    expect(String(deleteCalls()[0][0])).toBe('/processos/p1');
   });
 
   test('assistente não vê valor_causa', async () => {

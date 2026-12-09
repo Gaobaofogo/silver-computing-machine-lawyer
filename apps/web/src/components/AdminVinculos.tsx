@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers, type UserOut } from '../hooks/useUsers';
+import { useConfirm } from './ui/useConfirm';
 
 interface VinculoRow {
   vinculo_id: string;
@@ -46,6 +47,7 @@ const errMsg = (e: unknown) => {
 
 export const AdminVinculos: React.FC = () => {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const [erro, setErro] = useState<string | null>(null);
   const [alerta, setAlerta] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -266,10 +268,13 @@ export const AdminVinculos: React.FC = () => {
               </td>
               <td className="border px-2 py-1">
                 <button
-                  onClick={() => {
-                    if (window.confirm('Remover este vínculo?')) {
-                      void qc.invalidateQueries({ queryKey: ['vinculos'] });
-                    }
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Remover este vínculo?',
+                      confirmLabel: 'Remover',
+                      destructive: true,
+                    });
+                    if (ok) void qc.invalidateQueries({ queryKey: ['vinculos'] });
                   }}
                   className="underline text-error text-xs"
                 >

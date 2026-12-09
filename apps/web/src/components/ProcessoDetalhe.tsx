@@ -17,6 +17,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../lib/api';
 import type { MovimentosResponse } from '../types/api';
+import { useConfirm } from './ui/useConfirm';
 
 export type AreaProcesso = 'Trabalhista' | 'Civel' | 'Previdenciario' | 'Tributario' | 'Penal';
 export type RitoProcesso = 'Ordinario' | 'Sumario' | 'Especial';
@@ -81,6 +82,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
 }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const isEditPriv = ['advogado', 'admin'].includes(user?.role ?? '');
   const [dados, setDados] = useState({
     numeroProcesso: numeroProcesso,
@@ -219,6 +221,13 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
 
   const handleExcluir = async () => {
     if (!id) return;
+    const ok = await confirm({
+      title: 'Excluir processo?',
+      description: 'O processo e seus movimentos deixarão de aparecer no escritório.',
+      confirmLabel: 'Excluir',
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/processos/${encodeURIComponent(id)}`, { method: 'DELETE' });
       navigate('/processos', { replace: true });
