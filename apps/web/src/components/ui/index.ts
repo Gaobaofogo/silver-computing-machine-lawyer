@@ -13,3 +13,4 @@ export * from './SearchInput';
 export * from './FilterChip';
 export * from './Combobox';
 export * from './formClasses';
+export * from './DescriptionList';

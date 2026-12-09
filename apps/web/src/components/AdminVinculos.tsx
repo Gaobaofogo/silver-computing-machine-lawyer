@@ -54,8 +54,6 @@ export const AdminVinculos: React.FC = () => {
   const [formValues, setFormValues] = useState({
     login: '',
     role: 'advogado' as RoleOption,
-    oab_numero: '',
-    oab_uf: '',
     escritorio_id: '',
   });
 
@@ -96,7 +94,17 @@ export const AdminVinculos: React.FC = () => {
     onSuccess: () => {
       setAlerta(null);
       setErro(null);
-      setFormValues({ login: '', role: 'advogado', oab_numero: '', oab_uf: '', escritorio_id: '' });
+      setFormValues({ login: '', role: 'advogado', escritorio_id: '' });
+      void qc.invalidateQueries({ queryKey: ['vinculos'] });
+    },
+    onError: (e) => setErro(errMsg(e)),
+  });
+
+  const remover = useMutation({
+    mutationFn: (vinculoId: string) =>
+      apiFetch(`/vinculos/${vinculoId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setErro(null);
       void qc.invalidateQueries({ queryKey: ['vinculos'] });
     },
     onError: (e) => setErro(errMsg(e)),
@@ -123,23 +131,9 @@ export const AdminVinculos: React.FC = () => {
         return;
       }
 
-      // Handle OAB fields for advogado role
-      const payload = {
-        user_id,
-        escritorio_id,
-        role: formValues.role,
-      };
-      
-      // Check if role is advogado and OAB fields are required
-      if (formValues.role === 'advogado') {
-        if (!formValues.oab_numero || !formValues.oab_uf) {
-          setErro('Para associar como advogado, os campos OAB número e UF são obrigatórios.');
-          setCarregando(false);
-          return;
-        }
-      }
-      
-      await criar.mutateAsync(payload);
+      // A OAB vive no cadastro do usuário (ADR-0008 §3): o backend recusa (422)
+      // vínculo advogado de usuário sem OAB, e o erro aparece no alerta.
+      await criar.mutateAsync({ user_id, escritorio_id, role: formValues.role });
     } catch {
       // erro tratado pelo onError da mutation
     } finally {
@@ -213,31 +207,6 @@ export const AdminVinculos: React.FC = () => {
           </select>
         </label>
 
-        {formValues.role === 'advogado' && (
-          <>
-            <label className="text-sm font-semibold block">
-              OAB número
-              <input
-                value={formValues.oab_numero}
-                onChange={(e) =>
-                  setFormValues({ ...formValues, oab_numero: e.target.value })
-                }
-                className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-32"
-              />
-            </label>
-            <label className="text-sm font-semibold block">
-              OAB UF
-              <input
-                value={formValues.oab_uf}
-                onChange={(e) =>
-                  setFormValues({ ...formValues, oab_uf: e.target.value })
-                }
-                className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-20 uppercase"
-              />
-            </label>
-          </>
-        )}
-
         <button
           type="submit"
           disabled={carregando}
@@ -268,13 +237,15 @@ export const AdminVinculos: React.FC = () => {
               </td>
               <td className="border px-2 py-1">
                 <button
+                  type="button"
+                  disabled={remover.isPending}
                   onClick={async () => {
                     const ok = await confirm({
                       title: 'Remover este vínculo?',
                       confirmLabel: 'Remover',
                       destructive: true,
                     });
-                    if (ok) void qc.invalidateQueries({ queryKey: ['vinculos'] });
+                    if (ok) remover.mutate(v.vinculo_id);
                   }}
                   className="underline text-error text-xs"
                 >
