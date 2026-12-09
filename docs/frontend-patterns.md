@@ -264,7 +264,7 @@ Referencia: `.claude/skills/baseline-ui`, `baseline-ui` (design tokens, composi�
 
 *Escrito com assistencia de `/grill-with-docs`, `/writing-for-agents`, alinhado a `GLOSSARY.md` e `ADR-0001`. Atualizar quando `GLOSSARY.md` ou ADRs mudarem.*
 
-> **Nota:** A UI do frontend agora segue o **Apple Design System**. Consulte a documentação completa em `docs/ui/apple-design.md` para padrões, tokens e exemplos de componentes reutilizáveis em `components/ui/`.
+> **Nota:** A UI do frontend agora segue o **Apple Design System**. Consulte a documentação completa em `docs/ui/apple-design.md` para padrões, tokens e exemplos de componentes reutilizáveis em `src/ui/`.
 
 ---
 
@@ -275,9 +275,10 @@ Convenções para a camada de dados do frontend (spec §2.4 / ADR-0009):
 - **Wrapper único**: toda chamada HTTP passa por `apiFetch<T>(path, init)` em `src/lib/api.ts`. Proibido `fetch` direto em componentes/hooks.
 - **Credenciais**: `credentials: 'include'` sempre (cookie HttpOnly, ADR-0006). Token nunca em localStorage.
 - **Erros tipados**: respostas não-ok lançam `ApiError` com `status` + `body` parseado. 401 limpa auth storage e redireciona para `/login`.
-- **DTOs**: tipos e enums em `src/types/api.ts` (`User`, `Cliente`, `Reclamado`, `Processo`, `Movimento`, `LogAcesso`, `UserOut`, `Area`, `Rito`, `EstadoCivil`, `UF`, `StatusProcesso`). Respostas seguem `{ status, ... }`.
+- **DTOs**: tipos e enums compartilhados em `src/types/api.ts` (espelham os `*_to_dict` do backend; ids com o nome da entidade, ex. `cliente_id`). Respostas seguem `{ status, ... }`. Tipos usados por uma só tela ficam no `features/<domínio>/` dela.
 - **react-query v5** (consolidação em F9): queries por recurso (`['processos']`, `['processo', id]`, `['movimentos', id]`); `queryFn` = `apiFetch`; mutações invalidam as chaves afetadas; sem fetch manual em `useEffect` para dados de servidor. **QueryClient compartilhado** em `src/lib/queryClient.ts` (`staleTime: 0`, `retry: false` em queries e mutations); **sem persistência de cache** (LGPD — dados sensíveis só em memória); React Query Devtools apenas em `DEV`.
 - **React Hook Form**: formulários de cadastro/edição usam RHF + validação declarativa; sem `useState` por campo; erros exibidos via `formState.errors` com `role="alert"`/`aria-describedby`. Migrados para RHF: `CadastroCliente` e `CadastroReclamado` (F3); demais formulários devem seguir o mesmo padrão.
 - **Tailwind / PostCSS**: `tailwind.config.js` + `postcss.config.js` presentes em `apps/web/` (ESM, F1); `src/index.css` com `@tailwind base/components/utilities`; import de `./index.css` em `src/main.tsx`. Não usar CSS-in-JS ad-hoc; utilitários Tailwind + tokens do §6.5.
-- **Rotas / Data-layer**: rotas em `src/App.tsx` (ou router declarativo) com páginas em `src/pages/` (`/processos`, `/processos/novo`, `/processos/:id`, `/admin/auditoria`, `/admin/usuarios`, `/login`); NavBar por role (F8); camada de dados = `apiFetch` + react-query (sem fetch direto); 401 → redirect `/login` via `apiFetch`.
+- **Pastas (emenda ADR-0011)**: `src/ui/` (blocos compartilhados, sem conhecimento de domínio), `src/fields/` (campos de formulário e máscaras), `src/layout/` (Sidebar, guardas de rota, WelcomePage), `src/features/<domínio>/` (`clientes`, `reclamados`, `processos`, `movimentos`, `admin`, `relatorios`, `auth`, `dashboard`: telas, formulários, mapeamentos de status e testes). Código transversal em `src/lib/`, `src/hooks/`, `src/contexts/`, `src/types/`. Testes ao lado do arquivo (`X.test.tsx`); setup do vitest em `src/setupTests.ts`.
+- **Rotas / Data-layer**: rotas declarativas em `src/App.tsx`, que importa as telas de `src/features/<domínio>/` (`/processos`, `/processos/:id`, `/admin/auditoria`, `/admin/usuarios`, `/login`…); NavBar por role (F8); camada de dados = `apiFetch` + react-query (sem fetch direto); 401 → redirect `/login` via `apiFetch`.
 - **Testes**: mockar `fetch` via `vi.stubGlobal`/`vi.fn`; validar `credentials: 'include'`, parse JSON, `ApiError` em não-ok e redirect em 401 (ver `src/lib/api.test.ts`).

@@ -1,6 +1,6 @@
 # Apple UI Design Guidelines
 
-> This document describes the UI implementation approach for the frontend, based on **Apple's Human Interface Guidelines (HIG)**. All reusable components live in `components/ui/` and should follow the tokens and patterns defined here.
+> This document describes the UI implementation approach for the frontend, based on **Apple's Human Interface Guidelines (HIG)**. All reusable components live in `src/ui/` and should follow the tokens and patterns defined here.
 
 ---
 
@@ -33,12 +33,12 @@ To change the palette (e.g. for the redesign or a dark mode), edit only `index.c
 
 ## 3. Component Documentation
 
-All reusable UI components are located under `components/ui/`. Each component page contains:
+All reusable UI components are located under `src/ui/`. Each component page contains:
 
 1. **Component purpose**
 2. **Apple‑styled JSX example** (imports tokens via CSS variables)
 3. **Relative markdown link** to the source file
-4. **Import snippet** (e.g., `import { Button } from "@/components/ui/Button"`)
+4. **Import snippet** (e.g., `import { Button } from "../../ui/Button"`)
 5. **Brief accessibility notes** (see section 5)
 
 ### Component list
@@ -88,4 +88,4 @@ All reusable UI components are located under `components/ui/`. Each component pa
 
 ---
 
-*This file is intentionally kept up‑to‑date with the `components/ui/` folder. When new reusable components are added, extend section 3 accordingly.*
+*This file is intentionally kept up‑to‑date with the `src/ui/` folder. When new reusable components are added, extend section 3 accordingly.*
