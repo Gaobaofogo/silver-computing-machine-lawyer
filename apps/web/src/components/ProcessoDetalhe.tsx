@@ -17,6 +17,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../lib/api';
 import type { MovimentosResponse } from '../types/api';
+import { useToast } from './ui/Toast';
 
 export type AreaProcesso = 'Trabalhista' | 'Civel' | 'Previdenciario' | 'Tributario' | 'Penal';
 export type RitoProcesso = 'Ordinario' | 'Sumario' | 'Especial';
@@ -81,6 +82,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
 }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
   const isEditPriv = ['advogado', 'admin'].includes(user?.role ?? '');
   const [dados, setDados] = useState({
     numeroProcesso: numeroProcesso,
@@ -106,7 +108,6 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
   const [editDataAutua, setEditDataAutua] = useState('');
   const [editObservacao, setEditObservacao] = useState('');
   const [editValorCausa, setEditValorCausa] = useState('');
-  const [erroAcao, setErroAcao] = useState<string | null>(null);
 
   // Fetch movimentos
   useEffect(() => {
@@ -146,14 +147,12 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
     setEditDataAutua(dados.dataAutua ?? '');
     setEditObservacao(dados.observacao ?? '');
     setEditValorCausa(dados.valorCausa !== undefined && dados.valorCausa !== null ? String(dados.valorCausa) : '');
-    setErroAcao(null);
     setEditarAberto(true);
   };
 
   const handleSalvar = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!id) return;
-    setErroAcao(null);
     try {
       await apiFetch(`/processos/${encodeURIComponent(id)}`, {
         method: 'PUT',
@@ -170,17 +169,17 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
         valorCausa: isEditPriv && editValorCausa !== '' ? Number(editValorCausa) : d.valorCausa,
       }));
       setEditarAberto(false);
+      toast.success('Processo atualizado.');
     } catch (err) {
       const detail = (err as { body?: { detail?: string } })?.body?.detail
         ?? (err as Error)?.message
         ?? 'Erro ao salvar processo.';
-      setErroAcao(typeof detail === 'string' ? detail : 'Erro ao salvar processo.');
+      toast.error(typeof detail === 'string' ? detail : 'Erro ao salvar processo.');
     }
   };
 
   const handleArquivar = async () => {
     if (!id) return;
-    setErroAcao(null);
     try {
       await apiFetch(`/processos/${encodeURIComponent(id)}`, {
         method: 'PUT',
@@ -188,11 +187,12 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
         body: JSON.stringify(buildPutBody('Arquivado')),
       });
       setDados((d) => ({ ...d, status: 'Arquivado' }));
+      toast.success('Processo arquivado.');
     } catch (err) {
       const detail = (err as { body?: { detail?: string } })?.body?.detail
         ?? (err as Error)?.message
         ?? 'Erro ao arquivar processo.';
-      setErroAcao(typeof detail === 'string' ? detail : 'Erro ao arquivar processo.');
+      toast.error(typeof detail === 'string' ? detail : 'Erro ao arquivar processo.');
     }
   };
 
@@ -214,15 +214,17 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
       setRegistrarAberto(false);
       setTipoMovimento('');
       setDescricaoMovimento('');
-    } catch { /* erro tratado silenciosamente; lista permanece */ }
+      toast.success('Movimento registrado.');
+    } catch { toast.error('Erro ao registrar movimento.'); }
   };
 
   const handleExcluir = async () => {
     if (!id) return;
     try {
       await apiFetch(`/processos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      toast.success('Processo excluído.');
       navigate('/processos', { replace: true });
-    } catch { /* não navega em erro */ }
+    } catch { toast.error('Erro ao excluir processo.'); }
   };
 
   return (
@@ -234,8 +236,6 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
         </div>
         <StatusBadge value={dados.status} />
       </header>
-
-      {erroAcao && <div role="alert" className="border border-error/30 bg-error/10 text-error rounded px-4 py-2 text-sm">{erroAcao}</div>}
 
       <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
         <div><dt className="text-muted">IdProcesso</dt><dd aria-label="IdProcesso">{id ?? '—'}</dd></div>
