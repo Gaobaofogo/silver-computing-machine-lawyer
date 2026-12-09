@@ -1,43 +1,50 @@
 /**
- * ProcessoDetalhe — detalhe + linha do tempo de movimentos (ADR-0001, ADR-0007).
+ * ProcessoDetalhe — página de detalhe do Processo (ADR-0001, ADR-0007).
  *
- * Dados:
- *   GET /processos/{id} (informacao agregado nas props) +
- *   GET /movimentos?processo_id={id} (timeline cronologica).
- *   POST /movimentos on the submit form (sem reload).
+ * A interface é só o id da rota: a página busca o Processo e as Movimentações
+ * e faz as próprias escritas (editar, arquivar, excluir, registrar movimento)
+ * com TanStack Query.
  *
- * RBAC na UI:
- *   - advogado/assistente/admin enxergam "Registrar movimento".
- *   - Excluir processo: admin apenas.
- *   - Arquivar administrativamente: advogado e admin.
- *   - Gerenciar usuarios: admin apenas.
+ * RBAC (ADR-0007, matriz):
+ *   - editar: todos; `valor_causa` só advogado e admin (ver e alterar).
+ *   - arquivar e excluir: advogado e admin.
+ *   - registrar movimento: todos.
+ *   - Gerenciar usuários: admin.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { FormProvider, useForm } from 'react-hook-form';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../hooks/useAuth';
-import { apiFetch } from '../lib/api';
-import type { MovimentosResponse } from '../types/api';
+import { apiErrorMessage, apiFetch, ApiError } from '../lib/api';
+import { formatMoeda, parseMoeda } from '../lib/masks';
+import { Area, AREA_LABELS, Rito, RITO_LABELS } from '../types/api';
+import { Field, SelectField, TextareaField, minLength, type Mask } from '../fields';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from './ui/Badge';
+import { Button } from './ui/Button';
+import { DescriptionList, DetailView } from './ui/DescriptionList';
+import { Modal } from './ui/Modal';
+import { Tabs } from './ui/Tabs';
 import { useToast } from './ui/Toast';
 import { useConfirm } from './ui/useConfirm';
 
-export type AreaProcesso = 'Trabalhista' | 'Civel' | 'Previdenciario' | 'Tributario' | 'Penal';
-export type RitoProcesso = 'Ordinario' | 'Sumario' | 'Especial';
-export type StatusProcesso = 'Cadastrado' | 'Em Andamento' | 'Concluido' | 'Arquivado';
-
-export interface ProcessoDetalheProps {
-  id?: string;
-  numeroProcesso?: string;
-  idArea?: AreaProcesso;
-  idRito?: RitoProcesso;
-  status?: StatusProcesso;
-  valorCausa?: number;
-  idCliente?: string;
-  idReclamado?: string;
-  dataAutua?: string;
-  observacao?: string;
+/** Processo como `GET /processos/{id}` devolve. */
+interface ProcessoDetalheData {
+  processo_id: string;
+  id_cliente: string;
+  id_reclamado: string;
+  numero_processo: string | null;
+  data_autua: string | null;
+  valor_causa: string | null;
+  id_area: string;
+  id_rito: string;
+  status: string;
+  observacao: string | null;
 }
+
+/** Corpo de `PUT /processos/{id}`: o backend substitui o Processo inteiro. */
+type ProcessoPutBody = Omit<ProcessoDetalheData, 'processo_id'>;
 
 interface Movimento {
   movimento_id: string;
@@ -45,330 +52,213 @@ interface Movimento {
   data_movimento: string;
   tipo: string;
   descricao?: string | null;
-  status_anterior?: string | null;
   status_novo?: string | null;
-  created_at?: string | null;
 }
 
-const money = (v?: number) =>
-  v === undefined ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
 const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) =>
-  value ? <Badge tone={processoStatusTone(value)} data-testid="status-badge">{processoStatusLabel(value)}</Badge> : null;
+  value ? <Badge tone={processoStatusTone(value)}>{processoStatusLabel(value)}</Badge> : null;
 
-export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
-  id,
-  numeroProcesso,
-  idArea,
-  idRito,
-  status = 'Cadastrado',
-  valorCausa,
-  idCliente,
-  idReclamado,
-  dataAutua,
-  observacao,
-}) => {
+const CNJ_REGEX = /^\d{7}-\d{2}\.\d{4}\.\d{1}\.\d{2}\.\d{4}$/;
+const OBS_MAX = 2000;
+const AREA_OPTIONS = Object.values(Area).map((a) => ({ value: a, label: AREA_LABELS[a] }));
+const RITO_OPTIONS = Object.values(Rito).map((r) => ({ value: r, label: RITO_LABELS[r] }));
+const moeda: Mask = { format: formatMoeda, validate: () => true, placeholder: 'R$ 0,00', inputMode: 'numeric' };
+
+const validarCnj = (v: string) => !v.trim() || CNJ_REGEX.test(v.trim())
+  || 'Número do processo deve seguir o padrão CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO) ou ficar vazio.';
+
+const money = (v: string | null) =>
+  v == null ? null : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const label = <K extends string>(labels: Record<K, string>, v: string) => labels[v as K] ?? v;
+const hoje = () => new Date().toISOString().slice(0, 10);
+
+const putBody = (p: ProcessoDetalheData, changes: Partial<ProcessoPutBody> = {}): ProcessoPutBody => ({
+  id_cliente: p.id_cliente,
+  id_reclamado: p.id_reclamado,
+  numero_processo: p.numero_processo,
+  data_autua: p.data_autua,
+  valor_causa: p.valor_causa,
+  id_area: p.id_area,
+  id_rito: p.id_rito,
+  status: p.status,
+  observacao: p.observacao,
+  ...changes,
+});
+
+const processoKey = (id: string) => ['processo', id] as const;
+const movimentosKey = (id: string) => ['movimentos', { processo_id: id }] as const;
+
+export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const { user } = useAuth();
+  const role = user?.role ?? '';
+  const podeValorCausa = role === 'advogado' || role === 'admin';
+  const podeArquivarExcluir = podeValorCausa;
+  const podeGerenciarUsuarios = role === 'admin';
+
   const navigate = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
-  const isEditPriv = ['advogado', 'admin'].includes(user?.role ?? '');
-  const [dados, setDados] = useState({
-    numeroProcesso: numeroProcesso,
-    idArea,
-    idRito,
-    status,
-    valorCausa,
-    dataAutua,
-    observacao,
+  const qc = useQueryClient();
+  const [editando, setEditando] = useState(false);
+  const [registrando, setRegistrando] = useState(false);
+
+  const processoQuery = useQuery({
+    queryKey: processoKey(id),
+    queryFn: async () =>
+      (await apiFetch<{ processo: ProcessoDetalheData }>(`/processos/${encodeURIComponent(id)}`)).processo,
   });
-  useEffect(() => {
-    setDados({ numeroProcesso, idArea, idRito, status, valorCausa, dataAutua, observacao });
-  }, [numeroProcesso, idArea, idRito, status, valorCausa, dataAutua, observacao]);
+  const processo = processoQuery.data;
 
-  const [movimentos, setMovements] = useState<Movimento[] | null>(null);
-  const [registrarAberto, setRegistrarAberto] = useState(false);
-  const [tipoMovimento, setTipoMovimento] = useState('');
-  const [descricaoMovimento, setDescricaoMovimento] = useState('');
-  const [editarAberto, setEditarAberto] = useState(false);
-  const [editNumero, setEditNumero] = useState('');
-  const [editArea, setEditArea] = useState<AreaProcesso | ''>('');
-  const [editRito, setEditRito] = useState<RitoProcesso | ''>('');
-  const [editDataAutua, setEditDataAutua] = useState('');
-  const [editObservacao, setEditObservacao] = useState('');
-  const [editValorCausa, setEditValorCausa] = useState('');
-
-  // Fetch movimentos
-  useEffect(() => {
-    if (!id) { setMovements([]); return; }
-    apiFetch<MovimentosResponse>(`/movimentos?processo_id=${encodeURIComponent(id)}`)
-      .then((body) => setMovements(Array.isArray(body?.movimentos) ? (body.movimentos as unknown as Movimento[]) : []))
-      .catch(() => setMovements([]));
-  }, [id]);
-
-  const movimentosOrdenados = useMemo(
-    () => (movimentos ?? []).slice().sort((a, b) => a.data_movimento.localeCompare(b.data_movimento)),
-    [movimentos]
-  );
-
-  const podeRegistrar = ['advogado', 'assistente', 'admin'].includes(user?.role ?? '');
-  const podeArquivar = ['advogado', 'admin'].includes(user?.role ?? '');
-  const podeExcluir = ['advogado', 'admin'].includes(user?.role ?? '');
-  const podeGerenciarUsuarios = user?.role === 'admin';
-  const podeVerValorCausa = isEditPriv;
-
-  const buildPutBody = (novoStatus?: string) => ({
-    id_cliente: idCliente,
-    id_reclamado: idReclamado,
-    numero_processo: editNumero || dados.numeroProcesso,
-    data_autua: (editDataAutua || dados.dataAutua) || undefined,
-    id_area: editArea || dados.idArea,
-    id_rito: editRito || dados.idRito,
-    observacao: isEditPriv ? ((editObservacao || dados.observacao) ?? undefined) : undefined,
-    status: novoStatus ?? dados.status,
-    ...(isEditPriv ? { valor_causa: Number(editValorCausa || dados.valorCausa) } : {}),
-  });
-
-  const openEdit = () => {
-    setEditNumero(dados.numeroProcesso ?? '');
-    setEditArea((dados.idArea as AreaProcesso) ?? '');
-    setEditRito((dados.idRito as RitoProcesso) ?? '');
-    setEditDataAutua(dados.dataAutua ?? '');
-    setEditObservacao(dados.observacao ?? '');
-    setEditValorCausa(dados.valorCausa !== undefined && dados.valorCausa !== null ? String(dados.valorCausa) : '');
-    setEditarAberto(true);
-  };
-
-  const handleSalvar = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!id) return;
-    try {
-      await apiFetch(`/processos/${encodeURIComponent(id)}`, {
+  const atualizar = useMutation({
+    mutationFn: (body: ProcessoPutBody) =>
+      apiFetch<{ processo: ProcessoDetalheData }>(`/processos/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPutBody()),
-      });
-      setDados((d) => ({
-        ...d,
-        numeroProcesso: editNumero,
-        idArea: editArea as AreaProcesso,
-        idRito: editRito as RitoProcesso,
-        dataAutua: editDataAutua || undefined,
-        observacao: isEditPriv ? (editObservacao || undefined) : d.observacao,
-        valorCausa: isEditPriv && editValorCausa !== '' ? Number(editValorCausa) : d.valorCausa,
-      }));
-      setEditarAberto(false);
-      toast.success('Processo atualizado.');
-    } catch (err) {
-      const detail = (err as { body?: { detail?: string } })?.body?.detail
-        ?? (err as Error)?.message
-        ?? 'Erro ao salvar processo.';
-      toast.error(typeof detail === 'string' ? detail : 'Erro ao salvar processo.');
-    }
-  };
+        body: JSON.stringify(body),
+      }),
+    onSuccess: async (resp) => {
+      qc.setQueryData(processoKey(id), resp.processo);
+      await qc.invalidateQueries({ queryKey: ['processos'] });
+    },
+  });
 
-  const handleArquivar = async () => {
-    if (!id) return;
-    try {
-      await apiFetch(`/processos/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPutBody('Arquivado')),
-      });
-      setDados((d) => ({ ...d, status: 'Arquivado' }));
-      toast.success('Processo arquivado.');
-    } catch (err) {
-      const detail = (err as { body?: { detail?: string } })?.body?.detail
-        ?? (err as Error)?.message
-        ?? 'Erro ao arquivar processo.';
-      toast.error(typeof detail === 'string' ? detail : 'Erro ao arquivar processo.');
-    }
-  };
+  const excluir = useMutation({
+    mutationFn: () => apiFetch(`/processos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: processoKey(id) });
+      void qc.invalidateQueries({ queryKey: ['processos'] });
+      toast.success('Processo excluído.');
+      navigate('/processos', { replace: true });
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'Erro ao excluir processo.')),
+  });
 
-  const handleRegistrar = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!id) return;
-    try {
-      const body = await apiFetch<{ movimento: Movimento } | Movimento>('/movimentos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          processo_id: id,
-          tipo: tipoMovimento,
-          descricao: descricaoMovimento || undefined,
-        }),
-      });
-      const novo = 'movimento' in body ? body.movimento : body;
-      setMovements((prev) => [...(prev ?? []), novo]);
-      setRegistrarAberto(false);
-      setTipoMovimento('');
-      setDescricaoMovimento('');
-      toast.success('Movimento registrado.');
-    } catch { toast.error('Erro ao registrar movimento.'); }
+  const handleArquivar = () => {
+    if (!processo) return;
+    atualizar.mutate(putBody(processo, { status: 'Arquivado' }), {
+      onSuccess: () => toast.success('Processo arquivado.'),
+      onError: (err) => toast.error(apiErrorMessage(err, 'Erro ao arquivar processo.')),
+    });
   };
 
   const handleExcluir = async () => {
-    if (!id) return;
     const ok = await confirm({
       title: 'Excluir processo?',
       description: 'O processo e seus movimentos deixarão de aparecer no escritório.',
       confirmLabel: 'Excluir',
       destructive: true,
     });
-    if (!ok) return;
-    try {
-      await apiFetch(`/processos/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      toast.success('Processo excluído.');
-      navigate('/processos', { replace: true });
-    } catch { toast.error('Erro ao excluir processo.'); }
+    if (ok) excluir.mutate();
   };
 
+  const erro = processoQuery.error
+    ? (processoQuery.error instanceof ApiError && processoQuery.error.status !== 404
+      ? `Erro na API (${processoQuery.error.status}).`
+      : 'Processo não encontrado.')
+    : null;
+
   return (
-    <div className="p-6 space-y-6" aria-label="Detalhe do Processo">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-primary">Processo</h1>
-          <p className="text-xs text-muted">detalhe do agregado</p>
-        </div>
-        <StatusBadge value={dados.status} />
-      </header>
+    <DetailView
+      label="Detalhe do Processo"
+      title={processo ? (processo.numero_processo || 'Processo sem número') : null}
+      isLoading={!processo}
+      loadingText="Carregando processo…"
+      error={erro}
+    >
+      {processo && (
+        <>
+          <section aria-label="Ações" className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditando(true)}>Editar</Button>
+            {podeArquivarExcluir && (
+              <Button type="button" variant="outline" disabled={atualizar.isPending} onClick={handleArquivar}>
+                Arquivar administrativamente
+              </Button>
+            )}
+            {podeArquivarExcluir && (
+              <Button type="button" variant="outline" className="border-error text-error" disabled={excluir.isPending} onClick={handleExcluir}>
+                Excluir processo
+              </Button>
+            )}
+            {podeGerenciarUsuarios && (
+              <Link to="/admin/usuarios"
+                    className="rounded border border-border px-3 py-2 text-sm text-primary hover:bg-surface">
+                Gerenciar usuários
+              </Link>
+            )}
+          </section>
 
-      <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
-        <div><dt className="text-muted">IdProcesso</dt><dd aria-label="IdProcesso">{id ?? '—'}</dd></div>
-        <div className="col-span-2 md:col-span-3"><dt className="text-muted">numero_processo</dt><dd aria-label="numero_processo">{dados.numeroProcesso ?? '—'}</dd></div>
-        <div><dt className="text-muted">id_area</dt><dd aria-label="id_area">{dados.idArea ?? '—'}</dd></div>
-        <div><dt className="text-muted">id_rito</dt><dd aria-label="id_rito">{dados.idRito ?? '—'}</dd></div>
-        <div><dt className="text-muted">status</dt><dd aria-label="status">{dados.status}</dd></div>
-        {podeVerValorCausa && (
-          <div><dt className="text-muted">valor_causa</dt><dd aria-label="valor_causa">{money(dados.valorCausa)}</dd></div>
-        )}
-      </dl>
+          <Tabs
+            label="Seções do processo"
+            tabs={[
+              {
+                id: 'dados',
+                label: 'Dados gerais',
+                content: (
+                  <DescriptionList
+                    items={[
+                      { term: 'Status', value: <StatusBadge value={processo.status} />, testId: 'status' },
+                      { term: 'Área', value: label(AREA_LABELS, processo.id_area), testId: 'area' },
+                      { term: 'Rito', value: label(RITO_LABELS, processo.id_rito), testId: 'rito' },
+                      { term: 'Data de autuação', value: processo.data_autua, testId: 'data_autua' },
+                      ...(podeValorCausa
+                        ? [{ term: 'Valor da causa', value: money(processo.valor_causa), testId: 'valor_causa' }]
+                        : []),
+                      { term: 'Observação', value: processo.observacao, fullWidth: true, testId: 'observacao' },
+                    ]}
+                  />
+                ),
+              },
+              {
+                id: 'movimentacoes',
+                label: 'Movimentações',
+                content: <Movimentacoes processoId={id} onRegistrar={() => setRegistrando(true)} />,
+              },
+            ]}
+          />
 
-      <section aria-label="Ações" className="flex flex-wrap gap-2">
-        {isEditPriv && (
-          <button type="button" onClick={() => (editarAberto ? setEditarAberto(false) : openEdit())}
-                  className="rounded border border-primary text-primary px-3 py-2">
-            Editar
-          </button>
-        )}
-        {podeRegistrar && (
-          <button type="button" onClick={() => setRegistrarAberto((s) => !s)}
-                  className="rounded bg-primary text-on-primary px-3 py-2">
-            Registrar movimento
-          </button>
-        )}
-        {podeArquivar && (
-          <button type="button" onClick={handleArquivar} className="rounded border border-border px-3 py-2">
-            Arquivar administrativamente
-          </button>
-        )}
-        {podeExcluir && (
-          <button type="button" onClick={handleExcluir}
-                  className="rounded bg-error text-on-primary px-3 py-2">
-            Excluir processo
-          </button>
-        )}
-        {podeGerenciarUsuarios && (
-          <a href="/admin/usuarios" aria-label="Gerenciar usuários"
-             className="rounded border border-success text-success px-3 py-2">
-            Gerenciar usuários
-          </a>
-        )}
-      </section>
-
-      {editarAberto && (
-        <form
-          aria-label="Editar processo"
-          onSubmit={handleSalvar}
-          className="border border-border rounded-2xl p-4 space-y-3 max-w-xl"
-        >
-          <h2 className="font-semibold">Editar processo</h2>
-          <div>
-            <label htmlFor="edit-numero" className="block text-sm font-semibold">numero_processo</label>
-            <input id="edit-numero" aria-label="numero_processo" required value={editNumero}
-                   onChange={(e) => setEditNumero(e.target.value)}
-                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="edit-area" className="block text-sm font-semibold">id_area</label>
-              <select id="edit-area" aria-label="id_area" value={editArea} onChange={(e) => setEditArea(e.target.value as AreaProcesso)}
-                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
-                <option value="Trabalhista">Trabalhista</option>
-                <option value="Civel">Civel</option>
-                <option value="Previdenciario">Previdenciario</option>
-                <option value="Tributario">Tributario</option>
-                <option value="Penal">Penal</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="edit-rito" className="block text-sm font-semibold">id_rito</label>
-              <select id="edit-rito" aria-label="id_rito" value={editRito} onChange={(e) => setEditRito(e.target.value as RitoProcesso)}
-                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
-                <option value="Ordinario">Ordinario</option>
-                <option value="Sumario">Sumario</option>
-                <option value="Especial">Especial</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label htmlFor="edit-data" className="block text-sm font-semibold">data_autua</label>
-            <input id="edit-data" aria-label="data_autua" type="date" value={editDataAutua}
-                   onChange={(e) => setEditDataAutua(e.target.value)}
-                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
-          </div>
-          {podeVerValorCausa && (
-            <div>
-              <label htmlFor="edit-valor" className="block text-sm font-semibold">valor_causa</label>
-              <input id="edit-valor" aria-label="valor_causa" type="number" min="0" step="0.01" value={editValorCausa}
-                     onChange={(e) => setEditValorCausa(e.target.value)}
-                     className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
-            </div>
+          {editando && (
+            <EditarProcessoModal
+              processo={processo}
+              podeValorCausa={podeValorCausa}
+              pending={atualizar.isPending}
+              onClose={() => setEditando(false)}
+              onSubmit={(body) =>
+                atualizar.mutate(body, {
+                  onSuccess: () => {
+                    setEditando(false);
+                    toast.success('Processo atualizado.');
+                  },
+                  onError: (err) => toast.error(apiErrorMessage(err, 'Erro ao salvar processo.')),
+                })}
+            />
           )}
-          <div>
-            <label htmlFor="edit-obs" className="block text-sm font-semibold">observacao</label>
-            <textarea id="edit-obs" aria-label="observacao" value={editObservacao}
-                      onChange={(e) => setEditObservacao(e.target.value)}
-                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
-          </div>
-          <div className="flex gap-2">
-            <button type="submit" className="rounded bg-primary text-on-primary px-3 py-2">Salvar</button>
-            <button type="button" onClick={() => setEditarAberto(false)} className="rounded border px-3 py-2">Cancelar</button>
-          </div>
-        </form>
+          {registrando && (
+            <RegistrarMovimentoModal processoId={id} onClose={() => setRegistrando(false)} />
+          )}
+        </>
       )}
+    </DetailView>
+  );
+};
 
-      {registrarAberto && (
-        <form
-          aria-label="Registrar movimento"
-          onSubmit={handleRegistrar}
-          className="border border-border rounded-2xl p-4 space-y-3 max-w-xl"
-        >
-          <h2 className="font-semibold">Registrar movimento</h2>
-          <div>
-            <label htmlFor="tipo-mov" className="block text-sm font-semibold">Tipo</label>
-            <input id="tipo-mov" aria-label="Tipo" required value={tipoMovimento}
-                   onChange={(e) => setTipoMovimento(e.target.value)}
-                   className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
-          </div>
-          <div>
-            <label htmlFor="descricao-mov" className="block text-sm font-semibold">Descrição</label>
-            <textarea id="descricao-mov" aria-label="Descrição"
-                      value={descricaoMovimento}
-                      onChange={(e) => setDescricaoMovimento(e.target.value)}
-                      className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
-          </div>
-          <button type="submit" className="rounded bg-primary text-on-primary px-3 py-2">Salvar movimento</button>
-        </form>
-      )}
+const Movimentacoes: React.FC<{ processoId: string; onRegistrar: () => void }> = ({ processoId, onRegistrar }) => {
+  const { data, isLoading, error } = useQuery({
+    queryKey: movimentosKey(processoId),
+    queryFn: async () =>
+      (await apiFetch<{ movimentos: Movimento[] }>(`/movimentos?processo_id=${encodeURIComponent(processoId)}`))
+        .movimentos ?? [],
+  });
+  const ordenados = (data ?? []).slice().sort((a, b) => a.data_movimento.localeCompare(b.data_movimento));
 
-      <section>
-        <h2 className="text-lg font-semibold mb-2">Linha do tempo</h2>
-        <ol aria-label="Linha do tempo de movimentos" role="list"
-            className="space-y-3 border-l-2 border-border pl-4">
-          {movimentosOrdenados.map((m) => (
-            <li key={m.movimento_id} data-testid="mov-item"
-                className="relative pl-2">
+  return (
+    <div className="space-y-3">
+      <Button type="button" variant="primary" onClick={onRegistrar}>Registrar movimento</Button>
+      {error && <p role="alert" className="text-sm text-error">Erro ao carregar movimentos.</p>}
+      {isLoading && <p className="text-sm text-muted">Carregando movimentos…</p>}
+      {!isLoading && !error && (
+        <ol aria-label="Linha do tempo de movimentos" className="space-y-3 border-l-2 border-border pl-4">
+          {ordenados.map((m) => (
+            <li key={m.movimento_id} className="relative pl-2">
               <span aria-hidden className="absolute -left-[1.1rem] top-1 h-3 w-3 rounded-full bg-muted" />
               <div className="text-xs text-muted">{m.data_movimento}</div>
               <div className="font-semibold">{m.tipo}</div>
@@ -376,11 +266,155 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
               {m.status_novo && <div><StatusBadge value={m.status_novo} /></div>}
             </li>
           ))}
-          {movimentosOrdenados.length === 0 && (
-            <li className="text-sm text-muted">Sem movimentos registrados ainda.</li>
-          )}
+          {ordenados.length === 0 && <li className="text-sm text-muted">Sem movimentos registrados ainda.</li>}
         </ol>
-      </section>
+      )}
     </div>
+  );
+};
+
+interface EditarForm {
+  numero_processo: string;
+  id_area: string;
+  id_rito: string;
+  data_autua: string;
+  valor_causa: string;
+  observacao: string;
+}
+
+const EDIT_FORM_ID = 'editar-processo-form';
+
+const EditarProcessoModal: React.FC<{
+  processo: ProcessoDetalheData;
+  podeValorCausa: boolean;
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (body: ProcessoPutBody) => void;
+}> = ({ processo, podeValorCausa, pending, onClose, onSubmit }) => {
+  const form = useForm<EditarForm>({
+    defaultValues: {
+      numero_processo: processo.numero_processo ?? '',
+      id_area: processo.id_area,
+      id_rito: processo.id_rito,
+      data_autua: processo.data_autua ?? '',
+      valor_causa: processo.valor_causa ? formatMoeda(Number(processo.valor_causa).toFixed(2)) : '',
+      observacao: processo.observacao ?? '',
+    },
+  });
+
+  const submit = (v: EditarForm) => {
+    if (pending) return;
+    onSubmit(putBody(processo, {
+      numero_processo: v.numero_processo.trim() || null,
+      id_area: v.id_area,
+      id_rito: v.id_rito,
+      data_autua: v.data_autua || null,
+      // O backend exige valor_causa no PUT; quem não pode alterá-lo reenvia o atual.
+      valor_causa: podeValorCausa ? (parseMoeda(v.valor_causa) || '0.00') : processo.valor_causa,
+      observacao: v.observacao.trim() || null,
+    }));
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      closeDisabled={pending}
+      title="Editar processo"
+      footer={
+        <>
+          <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancelar</Button>
+          <Button type="submit" form={EDIT_FORM_ID} variant="primary" disabled={pending} aria-busy={pending}>
+            {pending ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </>
+      }
+    >
+      <FormProvider {...form}>
+        <form id={EDIT_FORM_ID} aria-label="Editar processo" noValidate onSubmit={form.handleSubmit(submit)}
+              className="space-y-3">
+          <Field name="numero_processo" id="editar-processo-numero" label="Número do processo (CNJ)"
+                 maxLength={25} placeholder="1234567-89.2026.1.23.4567" rules={{ validate: validarCnj }} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SelectField name="id_area" id="editar-processo-area" label="Área" required options={AREA_OPTIONS} />
+            <SelectField name="id_rito" id="editar-processo-rito" label="Rito" required options={RITO_OPTIONS} />
+            <Field name="data_autua" id="editar-processo-data" label="Data de autuação" type="date" />
+            {podeValorCausa && (
+              <Field name="valor_causa" id="editar-processo-valor" label="Valor da causa (R$)" mask={moeda} />
+            )}
+          </div>
+          <TextareaField name="observacao" id="editar-processo-observacao" label="Observação" rows={3}
+                         maxLength={OBS_MAX} rules={{ minLength: minLength('Observação', 2) }} />
+        </form>
+      </FormProvider>
+    </Modal>
+  );
+};
+
+interface MovimentoForm {
+  data_movimento: string;
+  tipo: string;
+  descricao: string;
+}
+
+const MOV_FORM_ID = 'registrar-movimento-form';
+
+const RegistrarMovimentoModal: React.FC<{ processoId: string; onClose: () => void }> = ({ processoId, onClose }) => {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const form = useForm<MovimentoForm>({ defaultValues: { data_movimento: hoje(), tipo: '', descricao: '' } });
+
+  const registrar = useMutation({
+    mutationFn: (body: Record<string, string>) =>
+      apiFetch('/movimentos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['movimentos'] });
+      toast.success('Movimento registrado.');
+      onClose();
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'Erro ao registrar movimento.')),
+  });
+  const pending = registrar.isPending;
+
+  const submit = (v: MovimentoForm) => {
+    if (pending) return;
+    registrar.mutate({
+      processo_id: processoId,
+      data_movimento: v.data_movimento,
+      tipo: v.tipo.trim(),
+      ...(v.descricao.trim() ? { descricao: v.descricao.trim() } : {}),
+    });
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      closeDisabled={pending}
+      title="Registrar movimento"
+      footer={
+        <>
+          <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancelar</Button>
+          <Button type="submit" form={MOV_FORM_ID} variant="primary" disabled={pending} aria-busy={pending}>
+            {pending ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </>
+      }
+    >
+      <FormProvider {...form}>
+        <form id={MOV_FORM_ID} aria-label="Registrar movimento" noValidate onSubmit={form.handleSubmit(submit)}
+              className="space-y-3">
+          <Field name="data_movimento" id="movimento-data" label="Data" type="date" required />
+          <Field name="tipo" id="movimento-tipo" label="Tipo" required maxLength={50}
+                 rules={{ minLength: minLength('Tipo', 2) }} />
+          <TextareaField name="descricao" id="movimento-descricao" label="Descrição" rows={3}
+                         maxLength={2000} rules={{ minLength: minLength('Descrição', 2) }} />
+        </form>
+      </FormProvider>
+    </Modal>
   );
 };
