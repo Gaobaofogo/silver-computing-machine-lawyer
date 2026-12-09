@@ -2,7 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
-import { Card, Skeleton, EmptyState } from './ui';
+import { Card, Skeleton, EmptyState } from '../ui';
 import { useCurrentOffice } from '../contexts/OfficeContext';
 
 /** Cards de resumo: cada um lê só o `total` da listagem (limit=0). */

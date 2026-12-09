@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { controlClass } from '../../fields';
+import { controlClass } from '../fields';
 
 export interface ComboboxOption {
   value: string;

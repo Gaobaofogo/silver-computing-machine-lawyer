@@ -21,13 +21,13 @@ import { formatMoeda, parseMoeda } from '../lib/masks';
 import { Area, AREA_LABELS, Rito, RITO_LABELS } from '../types/api';
 import { Field, SelectField, TextareaField, minLength, type Mask } from '../fields';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
-import { Badge } from './ui/Badge';
-import { Button } from './ui/Button';
-import { DescriptionList, DetailView } from './ui/DescriptionList';
-import { Modal } from './ui/Modal';
-import { Tabs } from './ui/Tabs';
-import { useToast } from './ui/Toast';
-import { useConfirm } from './ui/useConfirm';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { DescriptionList, DetailView } from '../ui/DescriptionList';
+import { Modal } from '../ui/Modal';
+import { Tabs } from '../ui/Tabs';
+import { useToast } from '../ui/Toast';
+import { useConfirm } from '../ui/useConfirm';
 
 /** Processo como `GET /processos/{id}` devolve. */
 interface ProcessoDetalheData {

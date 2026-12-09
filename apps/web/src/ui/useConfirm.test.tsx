@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
-import { ConfirmProvider, useConfirm, type ConfirmOptions } from '../useConfirm';
+import { ConfirmProvider, useConfirm, type ConfirmOptions } from './useConfirm';
 
 const Harness: React.FC<{ options: ConfirmOptions }> = ({ options }) => {
   const confirm = useConfirm();

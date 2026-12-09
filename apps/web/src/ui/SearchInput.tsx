@@ -1,5 +1,5 @@
 import React from 'react';
-import { controlClass } from '../../fields';
+import { controlClass } from '../fields';
 
 export interface SearchInputProps {
   value: string;

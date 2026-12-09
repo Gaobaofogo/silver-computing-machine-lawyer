@@ -1,4 +1,4 @@
-import type { BadgeTone } from './ui/Badge';
+import type { BadgeTone } from '../ui/Badge';
 
 /**
  * StatusProcesso (GLOSSARY 6.2.2) → tom e rótulo do Badge. Único mapeamento do

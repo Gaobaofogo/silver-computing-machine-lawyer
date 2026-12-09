@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../App';
 import { RelatoriosPage } from './RelatoriosPage';
-import { ToastProvider } from './ui/Toast';
+import { ToastProvider } from '../ui/Toast';
 import { useAuth } from '../hooks/useAuth';
 import { queryClient as appQueryClient } from '../lib/queryClient';
 

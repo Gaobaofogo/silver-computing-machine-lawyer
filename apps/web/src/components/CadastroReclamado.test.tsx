@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { CadastroReclamado } from '../components/CadastroReclamado';
-import { ToastProvider } from '../components/ui/Toast';
+import { ToastProvider } from '../ui/Toast';
 
 describe('CadastroReclamado — ADR-0001', () => {
   test('renderiza tipo PF ou PJ com campos condicionais', () => {

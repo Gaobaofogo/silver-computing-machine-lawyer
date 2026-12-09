@@ -4,8 +4,8 @@ import { vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminVinculos } from '../AdminVinculos';
-import { ToastProvider } from '../ui/Toast';
-import { ConfirmProvider } from '../ui/useConfirm';
+import { ToastProvider } from '../../ui/Toast';
+import { ConfirmProvider } from '../../ui/useConfirm';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });

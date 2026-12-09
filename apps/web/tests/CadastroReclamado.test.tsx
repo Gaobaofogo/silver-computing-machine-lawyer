@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CadastroReclamado } from '../src/components/CadastroReclamado';
-import { ToastProvider } from '../src/components/ui/Toast';
+import { ToastProvider } from '../src/ui/Toast';
 
 describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
   it('PJ não exibe CPF e exibe CNPJ', () => {

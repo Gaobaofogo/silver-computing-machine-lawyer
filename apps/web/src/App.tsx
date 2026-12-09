@@ -2,9 +2,9 @@ import React from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
-import { RequireRole } from './components/RequireRole';
-import { ConfirmProvider } from './components/ui/useConfirm';
-import { Sidebar } from './components/Sidebar';
+import { RequireRole } from './layout/RequireRole';
+import { ConfirmProvider } from './ui/useConfirm';
+import { Sidebar } from './layout/Sidebar';
 import { LoginForm } from './components/LoginForm';
 import { ProcessoDetalhe } from './components/ProcessoDetalhe';
 import { CadastroCliente } from './components/CadastroCliente';
@@ -22,12 +22,12 @@ import { AdminEscritorioForm } from './components/AdminEscritorioForm';
 import { AdminVinculos } from './components/AdminVinculos';
 import { ClienteList } from './components/ClienteList';
 import { ReclamadoList } from './components/ReclamadoList';
-import { WelcomePage } from './components/WelcomePage';
-import { NoVinculoRedirect } from './components/NoVinculoRedirect';
+import { WelcomePage } from './layout/WelcomePage';
+import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
 import Dashboard from './components/Dashboard';
 import { RelatoriosPage } from './components/RelatoriosPage';
 import { MovimentacaoList } from './components/MovimentacaoList';
-import { ToastProvider } from './components/ui/Toast';
+import { ToastProvider } from './ui/Toast';
 
 const CadastroClientePage: React.FC = () => {
   const navigate = useNavigate();

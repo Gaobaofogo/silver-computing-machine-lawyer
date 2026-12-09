@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { CadastroCliente } from '../components/CadastroCliente';
-import { ToastProvider } from '../components/ui/Toast';
+import { ToastProvider } from '../ui/Toast';
 
 describe('CadastroCliente — ADR-0001 + LGPD', () => {
   test('renderiza formulario com CPF e EstadoCivil', () => {

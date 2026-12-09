@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CadastroCliente } from '../src/components/CadastroCliente';
-import { ToastProvider } from '../src/components/ui/Toast';
+import { ToastProvider } from '../src/ui/Toast';
 
 const UF_VALIDAS = [
   'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',

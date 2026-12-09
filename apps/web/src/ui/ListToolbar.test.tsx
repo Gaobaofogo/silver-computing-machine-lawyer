@@ -1,9 +1,9 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import React from 'react';
-import { SearchInput } from '../SearchInput';
-import { FilterChip } from '../FilterChip';
-import { ListToolbar } from '../ListToolbar';
+import { SearchInput } from './SearchInput';
+import { FilterChip } from './FilterChip';
+import { ListToolbar } from './ListToolbar';
 
 describe('SearchInput', () => {
   test('renders with placeholder and aria-label', () => {

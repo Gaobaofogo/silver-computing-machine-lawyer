@@ -5,7 +5,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers } from '../hooks/useUsers';
 import { Field, SelectField, masks, minLength, type SelectOption } from '../fields';
-import { useToast } from './ui/Toast';
+import { useToast } from '../ui/Toast';
 
 interface FormData {
   razao_social: string;

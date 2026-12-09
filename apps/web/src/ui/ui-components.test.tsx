@@ -1,12 +1,12 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import React from 'react';
-import { Button } from '../Button';
-import { Input } from '../Input';
-import { Card } from '../Card';
-import { Chip } from '../Chip';
-import { Skeleton } from '../Skeleton';
-import { EmptyState } from '../EmptyState';
+import { Button } from './Button';
+import { Input } from './Input';
+import { Card } from './Card';
+import { Chip } from './Chip';
+import { Skeleton } from './Skeleton';
+import { EmptyState } from './EmptyState';
 
 describe('UI base components', () => {
   test('Button renders label and calls onClick', () => {

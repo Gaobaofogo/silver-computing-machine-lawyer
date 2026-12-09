@@ -4,7 +4,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import { AdminEscritorioForm } from '../src/components/AdminEscritorioForm';
-import { ToastProvider } from '../src/components/ui/Toast';
+import { ToastProvider } from '../src/ui/Toast';
 
 const okJson = (o: unknown, status = 201) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });

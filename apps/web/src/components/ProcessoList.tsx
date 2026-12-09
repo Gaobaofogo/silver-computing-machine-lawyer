@@ -5,14 +5,14 @@ import { controlClass } from '../fields';
 import { useEntityList } from '../hooks/useEntityList';
 import { apiErrorMessage } from '../lib/api';
 import { Area, Rito } from '../types/api';
-import { ExportButtons } from './ExportButtons';
+import { ExportButtons } from '../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
-import { Badge } from './ui/Badge';
-import { Button } from './ui/Button';
-import { DataTable, type DataTableColumn } from './ui/DataTable';
-import { EmptyState } from './ui/EmptyState';
-import { useToast } from './ui/Toast';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { DataTable, type DataTableColumn } from '../ui/DataTable';
+import { EmptyState } from '../ui/EmptyState';
+import { useToast } from '../ui/Toast';
 
 export interface ProcessoListItem {
   processo_id: string;

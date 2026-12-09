@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import React from 'react';
-import { ToastProvider, useToast } from '../Toast';
+import { ToastProvider, useToast } from './Toast';
 
 const Trigger: React.FC = () => {
   const toast = useToast();

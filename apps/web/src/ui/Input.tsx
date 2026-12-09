@@ -1,5 +1,5 @@
 import React from 'react';
-import { controlClass } from '../../fields';
+import { controlClass } from '../fields';
 
 /** Input avulso para buscas e filtros, fora de formulários; em formulários use `Field` (src/fields). */
 

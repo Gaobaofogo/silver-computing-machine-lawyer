@@ -5,11 +5,11 @@ import { useEntityList, type EntityListFilters } from '../hooks/useEntityList';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useUsers } from '../hooks/useUsers';
 import { controlClass, Field, SelectField } from '../fields';
-import { Button } from './ui/Button';
-import { DataTable, type DataTableColumn } from './ui/DataTable';
-import { EmptyState } from './ui/EmptyState';
-import { useToast } from './ui/Toast';
-import { useConfirm } from './ui/useConfirm';
+import { Button } from '../ui/Button';
+import { DataTable, type DataTableColumn } from '../ui/DataTable';
+import { EmptyState } from '../ui/EmptyState';
+import { useToast } from '../ui/Toast';
+import { useConfirm } from '../ui/useConfirm';
 
 interface VinculoRow {
   vinculo_id: string;

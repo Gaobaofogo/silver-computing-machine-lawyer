@@ -4,8 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoDetalhe } from './ProcessoDetalhe';
-import { ToastProvider } from './ui/Toast';
-import { ConfirmProvider } from './ui/useConfirm';
+import { ToastProvider } from '../ui/Toast';
+import { ConfirmProvider } from '../ui/useConfirm';
 import App from '../App';
 import { queryClient as appQueryClient } from '../lib/queryClient';
 

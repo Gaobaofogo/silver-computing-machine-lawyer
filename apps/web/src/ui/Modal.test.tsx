@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { Modal } from '../Modal';
+import { Modal } from './Modal';
 
 const renderModal = (props: Partial<React.ComponentProps<typeof Modal>> = {}) => {
   const onClose = vi.fn();

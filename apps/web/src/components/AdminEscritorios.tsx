@@ -9,12 +9,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useEntityList, type EntityListFilters } from '../hooks/useEntityList';
 import { apiErrorMessage, apiFetch } from '../lib/api';
-import { Button } from './ui/Button';
-import { DataTable, type DataTableColumn } from './ui/DataTable';
-import { EmptyState } from './ui/EmptyState';
-import { Input } from './ui/Input';
-import { useToast } from './ui/Toast';
-import { useConfirm } from './ui/useConfirm';
+import { Button } from '../ui/Button';
+import { DataTable, type DataTableColumn } from '../ui/DataTable';
+import { EmptyState } from '../ui/EmptyState';
+import { Input } from '../ui/Input';
+import { useToast } from '../ui/Toast';
+import { useConfirm } from '../ui/useConfirm';
 
 interface EscritorioRow {
   escritorio_id: string;

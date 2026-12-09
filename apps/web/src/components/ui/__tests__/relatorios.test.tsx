@@ -9,7 +9,7 @@ import { ReclamadoList } from '../../ReclamadoList';
 import { MovimentacaoList } from '../../MovimentacaoList';
 import { RelatoriosPage } from '../../RelatoriosPage';
 import { toCSV, reportFilename } from '../../../lib/export';
-import { ToastProvider } from '../Toast';
+import { ToastProvider } from '../../../ui/Toast';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
