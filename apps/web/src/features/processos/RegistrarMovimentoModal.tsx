@@ -37,6 +37,8 @@ export const RegistrarMovimentoModal: React.FC<{ processoId: string; onClose: ()
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['movimentos'] }),
         qc.invalidateQueries({ queryKey: ['entity-list', '/movimentos'] }),
+        // Um movimento pode mudar o status do Processo (status_novo).
+        qc.invalidateQueries({ queryKey: ['entity-list', '/processos'] }),
       ]);
       toast.success('Movimento registrado.');
       onClose();

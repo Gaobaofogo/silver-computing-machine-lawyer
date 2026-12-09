@@ -180,6 +180,18 @@ describe('ProcessoDetalhe — editar', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  test('após salvar, a lista paginada de Processos em cache fica desatualizada', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const listaKey = ['entity-list', '/processos', {}, 1];
+    qc.setQueryData(listaKey, { processos: [], total: 0 });
+    renderAs('advogado', 'p1', qc);
+    const dialog = await openEdit();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
+    expect(qc.getQueryState(listaKey)?.isInvalidated).toBe(true);
+  });
+
   test('número fora do padrão CNJ é recusado no formulário, sem PUT', async () => {
     renderAs('advogado');
     const dialog = await openEdit();

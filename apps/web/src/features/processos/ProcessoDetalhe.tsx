@@ -77,7 +77,10 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
       }),
     onSuccess: async (resp) => {
       qc.setQueryData(processoKey(id), resp.processo);
-      await qc.invalidateQueries({ queryKey: ['processos'] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['processos'] }),
+        qc.invalidateQueries({ queryKey: ['entity-list', '/processos'] }),
+      ]);
     },
   });
 
@@ -86,6 +89,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
     onSuccess: () => {
       qc.removeQueries({ queryKey: processoKey(id) });
       void qc.invalidateQueries({ queryKey: ['processos'] });
+      void qc.invalidateQueries({ queryKey: ['entity-list', '/processos'] });
       toast.success('Processo excluído.');
       navigate('/processos', { replace: true });
     },
