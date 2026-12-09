@@ -85,7 +85,7 @@ export const RelatoriosPage: React.FC = () => {
         Erro ao carregar dados: {apiError.message || 'Erro desconhecido'}
       </p>}
 
-      <Card className="p-6 rounded-lg bg-white shadow-sm border border-border">
+      <Card className="p-6 rounded-lg bg-card shadow-sm border border-border">
         <form onSubmit={(e) => { e.preventDefault(); handleGenerate(); }} className="space-y-4">
           <div>
             <label htmlFor="relatorio-entidade" className="block text-sm font-medium mb-2">Entidade</label>
@@ -132,8 +132,8 @@ export const RelatoriosPage: React.FC = () => {
                 onClick={() => setFormat('csv')}
                 className={`flex-1 rounded-md px-3 py-2 text-sm font-medium border ${
                   format === 'csv'
-                    ? 'bg-primary text-white border-primary'
-                    : 'bg-white text-text border-border'
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'bg-card text-text border-border'
                 }`}
               >
                 CSV
@@ -143,8 +143,8 @@ export const RelatoriosPage: React.FC = () => {
                 onClick={() => setFormat('pdf')}
                 className={`flex-1 rounded-md px-3 py-2 text-sm font-medium border ${
                   format === 'pdf'
-                    ? 'bg-primary text-white border-primary'
-                    : 'bg-white text-text border-border'
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'bg-card text-text border-border'
                 }`}
               >
                 PDF

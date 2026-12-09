@@ -8,7 +8,7 @@ export interface FilterChipProps {
 
 export const FilterChip: React.FC<FilterChipProps> = ({ label, onRemove, removable = true }) => (
   <div
-    className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium text-[var(--color-primary)] bg-[var(--color-primary)]/10 border border-[var(--color-primary)]/20"
+    className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium text-primary bg-primary/10 border border-primary/20"
     role="button"
     aria-label={`Remover ${label}`}
     onClick={onRemove}
@@ -16,7 +16,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({ label, onRemove, removab
   >
     {label}
     {removable && (
-      <span className="ml-1 text-xs font-medium opacity-50 text-[var(--color-secondaryLabel)]">×</span>
+      <span className="ml-1 text-xs font-medium opacity-50 text-muted">×</span>
     )}
   </div>
 );

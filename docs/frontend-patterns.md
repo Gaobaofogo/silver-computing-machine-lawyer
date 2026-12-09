@@ -237,10 +237,10 @@ Referencia: `react-patterns`, `baseline-ui` (feedback patterns).
 
 Referencia: `.claude/skills/baseline-ui`, `baseline-ui` (design tokens, composição acessível).
 
-- **Arquivo de referência**: `styles/design-tokens.css` ou `theme/config.ts` (escolha uma; não inventar paleta sem ADR). Se ainda não existe, criar `styles/design-tokens.css` com variáveis CSS (`--color-primary`, `--spacing-unit`, `--font-base`).
+- **Arquivo de referência**: o bloco `:root` de `apps/web/src/index.css` é a fonte única de cores e raios (emenda ADR-0011). `apps/web/tailwind.config.js` apenas mapeia os nomes do tema para essas variáveis. Lista de nomes em `docs/ui/apple-design.md` §2.
 - **Regras**: nao criar novos tokens de cor sem decisao de arquitetura (ADR). Usar apenas tokens definidos neste arquivo.
-- **Aplicação**: todos os componentes (`CadastroCliente`, `ProcessoCard`, `LoginForm`) devem usar `var(--color-primary)` em vez de valores hex diretos (`#005fcc` etc.).
-- **Nota de decisão**: se o projeto futuramente precisar de tema escuro/claro, criar `theme/config.ts` e apontar para ADR futuro; nao adicionar antes.
+- **Aplicação**: componentes e telas usam os nomes do tema Tailwind (`bg-primary`, `text-on-primary`, `border-border`, `rounded-md`), nunca hex, classes da paleta crua (`zinc-*`, `rose-*`, `white`…) nem classes arbitrárias `[var(--…)]`.
+- **Nota de decisão**: tema escuro, se vier, sobrescreve as mesmas variáveis em um seletor `.dark`; exige ADR futuro.
 
 ---
 

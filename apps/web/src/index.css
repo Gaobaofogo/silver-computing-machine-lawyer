@@ -4,29 +4,40 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Design tokens — Apple HIG + JudisAdvocacia (navy primary kept) */
+/*
+ * Theme tokens: the ONLY place colour and radius values are defined (ADR-0011 amendment).
+ * tailwind.config.js maps its theme names to these variables; components use the
+ * Tailwind names (bg-primary, text-muted, rounded-md…), never raw palette classes or hex.
+ *
+ * Colours are space-separated RGB channels so Tailwind opacity modifiers work
+ * (e.g. bg-primary/10 → rgb(var(--color-primary) / 0.1)).
+ */
 :root {
-  --color-primary: #1e3a5f;   /* Azul marinho — ADR-0011, Q5/Q9 */
-  --color-primary-light: #3a5a70;
-  --color-primary-dark: #1e3a5f;
-  --color-success: #38a169;    /* Verde — Q5 */
-  --color-error: #e53e3e;      /* Vermelho — Q5 */
-  --color-warning: #d97706;    /* Âmbar — Q5 */
-  --color-info: #0ea5e9;
-  --color-background: #ffffff;
-  --color-surface: #f3f4f6;
-  --color-text: #111827;
-  --color-muted: #6b7280;
-  --color-card: #ffffff;
-  --color-border: #e5e7eb;
-  --color-secondary: #3a5a70;
-  --color-gray: #6b6969;
+  --color-primary: 30 58 95;        /* azul-marinho — ADR-0011 */
+  --color-primary-light: 58 90 112;
+  --color-secondary: 58 90 112;
+  --color-on-primary: 255 255 255;  /* texto sobre fundos preenchidos (primary, error, success…) */
+  --color-success: 56 161 105;      /* verde */
+  --color-error: 229 62 62;         /* vermelho */
+  --color-warning: 217 119 6;       /* âmbar */
+  --color-info: 14 165 233;
+  --color-background: 255 255 255;
+  --color-surface: 243 244 246;
+  --color-card: 255 255 255;
+  --color-text: 17 24 39;
+  --color-muted: 107 114 128;
+  --color-border: 229 231 235;
+  --color-overlay: 0 0 0;           /* fundo escurecido atrás de modais */
+
+  --radius-sm: 0.125rem;
+  --radius: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
 }
 
 /* Base styles */
 body {
-  @apply font-sans text-primary sm:px-6 md:px-8 lg:px-12;
-  background-color: var(--color-background);
-  color: var(--color-text);
+  @apply font-sans bg-background text-text sm:px-6 md:px-8 lg:px-12;
   min-height: 100vh;
 }

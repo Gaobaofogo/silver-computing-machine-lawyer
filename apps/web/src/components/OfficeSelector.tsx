@@ -21,7 +21,7 @@ export const OfficeSelector: React.FC<OfficeSelectorProps> = ({ offices }) => {
           void setCurrentOffice(selectedOffice.id);
         }
       }}
-      className="rounded bg-slate-700 text-xs px-2 py-1"
+      className="rounded bg-surface text-xs px-2 py-1"
     >
       {offices.map((office) => (
         <option key={office.id} value={office.id}>{office.nome_fantasia}</option>

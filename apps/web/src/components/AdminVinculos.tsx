@@ -157,12 +157,12 @@ export const AdminVinculos: React.FC = () => {
       </p>
 
       {erro && (
-        <div role="alert" className="text-rose-700 text-sm p-2 bg-rose-50 border border-rose-300 rounded mb-4">
+        <div role="alert" className="text-error text-sm p-2 bg-error/10 border border-error/30 rounded mb-4">
           {erro}
         </div>
       )}
       {alerta && (
-        <div className="text-green-700 text-sm p-2 bg-green-50 border border-green-300 rounded mb-4">
+        <div className="text-success text-sm p-2 bg-success/10 border border-success/30 rounded mb-4">
           {alerta}
         </div>
       )}
@@ -239,7 +239,7 @@ export const AdminVinculos: React.FC = () => {
         <button
           type="submit"
           disabled={carregando}
-          className="rounded bg-primary text-white py-2 px-4 disabled:opacity-60"
+          className="rounded bg-primary text-on-primary py-2 px-4 disabled:opacity-60"
         >
           {carregando ? 'Vinculando…' : 'Vincular'}
         </button>
@@ -271,7 +271,7 @@ export const AdminVinculos: React.FC = () => {
                       void qc.invalidateQueries({ queryKey: ['vinculos'] });
                     }
                   }}
-                  className="underline text-rose-600 text-xs"
+                  className="underline text-error text-xs"
                 >
                   Remover
                 </button>

@@ -149,7 +149,7 @@ export const AdminEscritorioForm: React.FC = () => {
 
       {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
-      <button type="submit" disabled={carregando} className="bg-primary text-white px-4 py-2 rounded">
+      <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
         {carregando ? 'Salvando...' : 'Salvar'}
       </button>
     </form>

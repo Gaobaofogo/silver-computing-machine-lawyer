@@ -16,7 +16,7 @@ export const AdminAuditoria: React.FC = () => {
   });
   return (
     <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-bold text-blue-900">Auditoria LGPD</h1>
+      <h1 className="text-2xl font-bold text-primary">Auditoria LGPD</h1>
       <label className="block text-sm">Buscar (op ou path)
         <input aria-label="Buscar" value={filtro} onChange={(e) => setFiltro(e.target.value)}
                className="ml-2 rounded-md border border-border px-2 py-1 text-sm focus:ring-2 focus:ring-primary" placeholder="GET, /clientes…" />

@@ -128,7 +128,7 @@ export const ProcessoList: React.FC = () => {
                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
         </label>
 
-        <button type="submit" className="px-3 py-1.5 rounded bg-primary text-white text-sm hover:bg-primary/90 transition-colors">
+        <button type="submit" className="px-3 py-1.5 rounded bg-primary text-on-primary text-sm hover:bg-primary/90 transition-colors">
           Filtrar
         </button>
       </form>
