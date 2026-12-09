@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Reclamado } from '../types/api';
@@ -7,6 +7,7 @@ import { CnpjField } from './CnpjField';
 import { TelefoneField } from './TelefoneField';
 import { EmailField } from './EmailField';
 import { CepField } from './CepField';
+import { useToast } from './ui/Toast';
 
 const ESTADO_CIVIS = ['Solteiro', 'Casado', 'Divorciado', 'Viúvo', 'Separado Judicialmente'];
 
@@ -38,10 +39,9 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
     defaultValues: { tipo: '', cpf: '', estado_civil: '', cnpj: '', razao: '', nome: '', observacao: '', telefone: '', email: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: '', cep: '' },
   });
   const tipo = useWatch({ control, name: 'tipo' });
-  const [erro, setErro] = useState<string | null>(null);
+  const toast = useToast();
 
   const onSubmit = async (values: CadastroReclamadoForm) => {
-    setErro(null);
     if (values.tipo !== 'pf' && values.tipo !== 'pj') return;
     const endereco = {
       logradouro: values.logradouro,
@@ -66,9 +66,10 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      toast.success('Reclamado cadastrado.');
       onCreated?.(resp.reclamado);
     } catch (e) {
-      setErro(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao cadastrar reclamado.');
+      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao cadastrar reclamado.');
     }
   };
 
@@ -168,7 +169,6 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
           />
         </fieldset>
 
-        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
         <button type="submit" disabled={isSubmitting} className="bg-primary text-on-primary px-4 py-2 rounded">Cadastrar Reclamado</button>
 

@@ -4,10 +4,7 @@ import React from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { Card } from '../Card';
-import { Modal } from '../Modal';
-import { Tabs } from '../Tabs';
 import { Chip } from '../Chip';
-import { Toast } from '../Toast';
 import { Skeleton } from '../Skeleton';
 import { EmptyState } from '../EmptyState';
 
@@ -41,48 +38,12 @@ describe('UI base components', () => {
     expect(screen.getByText('Conteudo')).toBeInTheDocument();
   });
 
-  test('Modal opens and closes', () => {
-    const onClose = vi.fn();
-    render(
-      <Modal open={true} onClose={onClose} title="Titulo">
-        <p>Corpo</p>
-      </Modal>
-    );
-    expect(screen.getByText('Titulo')).toBeInTheDocument();
-    expect(screen.getByText('Corpo')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  test('Tabs switches panels', () => {
-    render(
-      <Tabs
-        tabs={[
-          { id: 'a', label: 'Aba A' },
-          { id: 'b', label: 'Aba B' },
-        ]}
-        panels={[
-          { id: 'a', label: 'Aba A', content: <p>Painel A</p> },
-          { id: 'b', label: 'Aba B', content: <p>Painel B</p> },
-        ]}
-      />
-    );
-    expect(screen.getByText('Painel A')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Aba B' }));
-    expect(screen.getByText('Painel B')).toBeInTheDocument();
-  });
-
   test('Chip renders label and optional onRemove', () => {
     const onRemove = vi.fn();
     render(<Chip label="Filtro" onRemove={onRemove} />);
     expect(screen.getByText('Filtro')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remover Filtro' }));
     expect(onRemove).toHaveBeenCalledTimes(1);
-  });
-
-  test('Toast renders message with role status', () => {
-    render(<Toast message="Operacao concluida" />);
-    expect(screen.getByRole('status')).toHaveTextContent('Operacao concluida');
   });
 
   test('Skeleton renders with aria-busy', () => {

@@ -1,4 +1,4 @@
-import { validarCpf, validarCnpj, validarEmail, validarTelefone, validarCep, validarPisPasep, validarRg } from '../validators';
+import { validarCpf, validarCnpj, validarEmail, validarTelefone, validarCep, validarPisPasep, validarRg, validarCpt } from '../validators';
 
 describe('validarCpf', () => {
   it('valid CPF returns true', () => {
@@ -73,5 +73,17 @@ describe('validarRg', () => {
   });
   it('empty RG returns false', () => {
     expect(validarRg('').valid).toBe(false);
+  });
+});
+
+describe('validarCpt', () => {
+  it('aceita número de CTPS de 7 a 12 dígitos, formatado ou não', () => {
+    expect(validarCpt('1234567').valid).toBe(true);
+    expect(validarCpt('12.345.678-9').valid).toBe(true);
+    expect(validarCpt('123456789012').valid).toBe(true);
+  });
+  it('rejeita menos de 7 ou mais de 12 dígitos', () => {
+    expect(validarCpt('123456').valid).toBe(false);
+    expect(validarCpt('1234567890123').valid).toBe(false);
   });
 });

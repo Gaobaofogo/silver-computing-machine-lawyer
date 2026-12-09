@@ -53,13 +53,10 @@ export function validarRg(rg: string): { valid: boolean; formatted: string } {
 }
 
 export function validarCpt(cpt: string): { valid: boolean; formatted: string } {
+  // Número da CTPS: de 7 a 12 dígitos (a máscara aceita até 12).
   const cleaned = cpt.replace(/\D/g, '');
-  if (cleaned.length !== 12) {
-    return { valid: false, formatted: formatCpt(cpt) };
-  }
-  const valid = true;
-  const formatted = formatCpt(cleaned);
-  return { valid, formatted };
+  const valid = cleaned.length >= 7 && cleaned.length <= 12;
+  return { valid, formatted: formatCpt(cleaned) };
 }
 
 export function validarSerie(serie: string): { valid: boolean } {

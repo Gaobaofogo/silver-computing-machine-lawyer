@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ProcessoList } from './ProcessoList';
+import { ToastProvider } from './ui/Toast';
 import { useAuth as _useAuth } from '../hooks/useAuth';
 
 vi.mock('../hooks/useAuth', () => ({ useAuth: vi.fn() }));
@@ -56,15 +57,19 @@ const renderList = (role = 'advogado', entry = '/processos') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
+      <ToastProvider duration={50}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/processos" element={<><ProcessoList /><LocationProbe /></>} />
           <Route path="/processos/:id" element={<div>detalhe-page</div>} />
         </Routes>
       </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 };
+
+const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
 const openModal = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Novo Processo' }));
@@ -284,7 +289,7 @@ describe('ProcessoList — Novo Processo', () => {
     submit();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByText('1234567-89.2026.1.23.4567')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Processo cadastrado com sucesso.');
+    expect(within(notifications()).getByText('Processo cadastrado com sucesso.')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos$/);
   });
 
@@ -293,9 +298,9 @@ describe('ProcessoList — Novo Processo', () => {
     await openModal();
     await fillRequired();
     submit();
-    await screen.findByRole('status');
-    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument(), { timeout: 6000 });
-  }, 10000);
+    await within(notifications()).findByText('Processo cadastrado com sucesso.');
+    await waitFor(() => expect(within(notifications()).queryByText('Processo cadastrado com sucesso.')).not.toBeInTheDocument());
+  });
 
   test('reabrir o modal após salvar começa com o formulário limpo', async () => {
     renderList();
@@ -337,6 +342,14 @@ describe('ProcessoList — Novo Processo', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     resolvePost(okJson({ status: 'criado', processo: PROCESSO_NOVO }, 201));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  test('o modal tem uma única linha de ações: Cancelar e Salvar', async () => {
+    renderList();
+    const dialog = await openModal();
+    const cancelar = within(dialog).getAllByRole('button', { name: 'Cancelar' });
+    expect(cancelar).toHaveLength(1);
+    expect(cancelar[0].parentElement).toBe(within(dialog).getByRole('button', { name: 'Salvar' }).parentElement);
   });
 
   test('Cancelar e Escape fecham sem enviar nada', async () => {

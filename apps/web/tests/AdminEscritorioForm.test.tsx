@@ -1,9 +1,10 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import { AdminEscritorioForm } from '../src/components/AdminEscritorioForm';
+import { ToastProvider } from '../src/components/ui/Toast';
 
 const okJson = (o: unknown, status = 201) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -17,7 +18,8 @@ const renderForm = () => render(
     <MemoryRouter>
       <AdminEscritorioForm />
     </MemoryRouter>
-  </QueryClientProvider>
+  </QueryClientProvider>,
+  { wrapper: ToastProvider },
 );
 
 describe('AdminEscritorioForm — máscaras e integração', () => {
@@ -79,8 +81,11 @@ const renderEdit = () => render(
         <Route path="/admin/escritorios" element={<h1>Lista de Escritórios</h1>} />
       </Routes>
     </MemoryRouter>
-  </QueryClientProvider>
+  </QueryClientProvider>,
+  { wrapper: ToastProvider },
 );
+
+const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
 describe('AdminEscritorioForm — edição', () => {
   afterEach(() => {
@@ -111,11 +116,26 @@ describe('AdminEscritorioForm — edição', () => {
     fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+    expect(within(notifications()).getByText('Escritório atualizado.')).toBeInTheDocument();
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
     expect(put?.[0]).toContain('/escritorios/esc-1');
     expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
       razao_social: 'Silva & Associados Ltda',
       responsavel_id: ESCRITORIO.responsavel_id,
     });
+  });
+
+  it('erro da API ao salvar aparece como aviso de erro e permanece no formulário', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'PUT'
+        ? okJson({ detail: 'conflito' }, 409)
+        : okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200)));
+    renderEdit();
+
+    await screen.findByDisplayValue('Silva & Associados Ltda');
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await within(notifications()).findByText('Erro na API (409).')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Lista de Escritórios' })).not.toBeInTheDocument();
   });
 });
