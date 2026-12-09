@@ -1,30 +1,33 @@
 import React, { useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Reclamado } from '../types/api';
-import { CpfField } from './CpfField';
-import { CnpjField } from './CnpjField';
-import { TelefoneField } from './TelefoneField';
-import { EmailField } from './EmailField';
-import { CepField } from './CepField';
+import { Field, SelectField, TextareaField, masks } from '../fields';
 
-const ESTADO_CIVIS = ['Solteiro', 'Casado', 'Divorciado', 'Viúvo', 'Separado Judicialmente'];
+const TIPOS = [
+  { value: 'pf', label: 'PF' },
+  { value: 'pj', label: 'PJ' },
+] as const;
 
-const UF_VALIDAS = [
+const UFS = [
   'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
   'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
-];
+].map((uf) => ({ value: uf, label: uf }));
+
+const minLength = (label: string, value: number) => ({
+  value,
+  message: `${label} deve ter ao menos ${value} caracteres.`,
+});
 
 interface CadastroReclamadoForm {
   tipo: '' | 'pf' | 'pj';
-  cpf?: string;
-  estado_civil?: string;
-  cnpj?: string;
-  razao?: string;
-  nome?: string;
-  observacao?: string;
-  telefone?: string;
-  email?: string;
+  cpf: string;
+  cnpj: string;
+  razao: string;
+  nome: string;
+  observacao: string;
+  telefone: string;
+  email: string;
   logradouro: string;
   numero: string;
   bairro: string;
@@ -33,10 +36,14 @@ interface CadastroReclamadoForm {
   cep: string;
 }
 
+const EMPTY_FORM: CadastroReclamadoForm = {
+  tipo: '', cpf: '', cnpj: '', razao: '', nome: '', observacao: '', telefone: '', email: '',
+  logradouro: '', numero: '', bairro: '', cidade: '', uf: '', cep: '',
+};
+
 export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) => void }> = ({ onCreated }) => {
-  const { register, handleSubmit, control, formState: { errors, isSubmitting } } = useForm<CadastroReclamadoForm>({
-    defaultValues: { tipo: '', cpf: '', estado_civil: '', cnpj: '', razao: '', nome: '', observacao: '', telefone: '', email: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: '', cep: '' },
-  });
+  const form = useForm<CadastroReclamadoForm>({ defaultValues: EMPTY_FORM, shouldUnregister: true });
+  const { handleSubmit, control, formState: { isSubmitting } } = form;
   const tipo = useWatch({ control, name: 'tipo' });
   const [erro, setErro] = useState<string | null>(null);
 
@@ -52,14 +59,9 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
       cep: values.cep,
     };
     const body: Record<string, unknown> = { tipo: values.tipo, endereco };
-    if (values.cpf) body.cpf = values.cpf;
-    if (values.cnpj) body.cnpj = values.cnpj;
-    if (values.razao) body.razao = values.razao;
-    if (values.nome) body.nome = values.nome;
-    if (values.observacao) body.observacao = values.observacao;
-    if (values.telefone) body.telefone = values.telefone;
-    if (values.email) body.email = values.email;
-    if (values.estado_civil) body.estado_civil = values.estado_civil;
+    for (const key of ['cpf', 'cnpj', 'razao', 'nome', 'observacao', 'telefone', 'email'] as const) {
+      if (values[key]) body[key] = values[key];
+    }
     try {
       const resp = await apiFetch<{ status: string; reclamado: Reclamado }>('/reclamados', {
         method: 'POST',
@@ -73,107 +75,75 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
   };
 
   return (
-    <form aria-label="Cadastro de Reclamado" onSubmit={handleSubmit(onSubmit)}>
-      <div className="space-y-4">
-        <label htmlFor="tipo">
-          Tipo <span className="text-error ml-1">*</span>
-        </label>
-        <select id="tipo" required aria-label="Tipo de Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-                {...register('tipo', { required: true })}>
-          <option value="">Selecione</option>
-          <option value="pf">PF</option>
-          <option value="pj">PJ</option>
-        </select>
+    <FormProvider {...form}>
+      <form aria-label="Cadastro de Reclamado" noValidate onSubmit={handleSubmit(onSubmit)}>
+        <div className="space-y-4">
+          <SelectField name="tipo" label="Tipo" required options={TIPOS} placeholder="Selecione" />
 
-        {tipo === 'pf' && (
-          <CpfField
-            name="cpf"
-            control={control}
-            label="CPF"
-            error={errors.cpf?.message ?? undefined}
-            required
+          {tipo === 'pf' && <Field name="cpf" label="CPF" mask={masks.cpf} required />}
+
+          {tipo === 'pj' && (
+            <>
+              <Field name="cnpj" label="CNPJ" mask={masks.cnpj} required />
+              <Field
+                name="razao"
+                label="Razão Social"
+                required
+                maxLength={100}
+                rules={{ minLength: minLength('Razão Social', 2) }}
+              />
+            </>
+          )}
+
+          <Field name="nome" label="Nome" maxLength={200} />
+          <TextareaField
+            name="observacao"
+            label="Observações"
+            maxLength={2000}
+            rules={{ minLength: minLength('Observações', 2) }}
           />
-        )}
+          <Field name="telefone" label="Telefone" mask={masks.telefone} />
+          <Field name="email" label="E-mail" mask={masks.email} />
 
-        {tipo === 'pj' && (
-          <CnpjField
-            name="cnpj"
-            control={control}
-            label="CNPJ"
-            error={errors.cnpj?.message ?? undefined}
-            required
-          />
-        )}
+          <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-text">Endereço</legend>
+            <Field
+              name="logradouro"
+              label="Logradouro"
+              required
+              maxLength={200}
+              rules={{ minLength: minLength('Logradouro', 3) }}
+            />
+            <Field name="numero" label="Número" required maxLength={10} />
+            <Field
+              name="bairro"
+              label="Bairro"
+              required
+              maxLength={100}
+              rules={{ minLength: minLength('Bairro', 2) }}
+            />
+            <Field
+              name="cidade"
+              label="Cidade"
+              required
+              maxLength={100}
+              rules={{ minLength: minLength('Cidade', 2) }}
+            />
+            <SelectField name="uf" label="UF" required options={UFS} placeholder="Selecione" />
+            <Field name="cep" label="CEP" mask={masks.cep} required />
+          </fieldset>
 
-        {tipo === 'pj' && (
-          <>
-            <label htmlFor="razao">Razão Social <span className="text-error ml-1">*</span></label>
-            <input id="razao" maxLength={100} aria-label="Razão social do Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-                   {...register('razao', { required: true })} />
-            {errors.razao && <p role="alert">Razão Social é obrigatória.</p>}
-          </>
-        )}
+          {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
-        <label htmlFor="nome" className="block">Nome</label>
-        <input id="nome" type="text" maxLength={200} aria-label="Nome do Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('nome')} />
+          <button type="submit" disabled={isSubmitting} className="bg-primary text-on-primary px-4 py-2 rounded">
+            Cadastrar Reclamado
+          </button>
 
-        <label htmlFor="observacao" className="block">Observações</label>
-        <textarea id="observacao" maxLength={2000} aria-label="Observações do Reclamado" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('observacao')} />
-
-        <TelefoneField
-          name="telefone"
-          control={control}
-          label="Telefone"
-          error={errors.telefone?.message ?? undefined}
-        />
-
-        <EmailField
-          name="email"
-          control={control}
-          label="Email"
-          error={errors.email?.message ?? undefined}
-        />
-
-        <fieldset>
-          <legend>Endereço</legend>
-          <label htmlFor="logradouro">Logradouro</label>
-          <input id="logradouro" minLength={3} maxLength={200} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-                 {...register('logradouro', { required: true, minLength: 3 })} />
-
-          <label htmlFor="numero">Número</label>
-          <input id="numero" minLength={1} maxLength={10} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-                 {...register('numero', { required: true })} />
-
-          <label htmlFor="bairro">Bairro</label>
-          <input id="bairro" minLength={2} maxLength={100} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-                 {...register('bairro', { required: true, minLength: 2 })} />
-
-          <label htmlFor="cidade">Cidade</label>
-          <input id="cidade" minLength={2} maxLength={100} className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-                 {...register('cidade', { required: true, minLength: 2 })} />
-
-          <label htmlFor="uf">UF <span className="text-error ml-1">*</span></label>
-          <select id="uf" className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" {...register('uf', { required: true })}>
-            <option value="">Selecione</option>
-            {UF_VALIDAS.map((u) => (
-              <option key={u} value={u}>{u}</option>
-            ))}
-          </select>
-
-          <CepField
-            name="cep"
-            control={control}
-            label="CEP"
-            error={errors.cep?.message ?? undefined}
-          />
-        </fieldset>
-
-        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
-
-        <button type="submit" disabled={isSubmitting} className="bg-primary text-on-primary px-4 py-2 rounded">Cadastrar Reclamado</button>
-
-        <p className="text-xs text-muted mt-2">* Campos obrigatórios <span className="underline">azul</span>; PF exige CPF, PJ exige CNPJ e Razão Social. CPF/CNPJ registrados sob LGPD. CPF e CNPJ podem coexistir (issue 08/09).</p>
-      </div>
-    </form>
+          <p className="text-xs text-muted mt-2">
+            * Campos obrigatórios. PF exige CPF; PJ exige CNPJ e Razão Social. CPF/CNPJ registrados sob LGPD.
+          </p>
+        </div>
+      </form>
+    </FormProvider>
   );
 };
