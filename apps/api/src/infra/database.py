@@ -787,47 +787,34 @@ def _contains_document(value: str, filtro: str) -> bool:
     return bool(digitos) and digitos in "".join(ch for ch in value if ch.isdigit())
 
 
-def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, razao=None, nome=None, estado_civil=None, telefone=None, email=None):
-    """Lista reclamados do escritório com filtros opcionais (tenant via escritorio_id)."""
+def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, razao=None, nome=None, limit=None, offset=None):
+    """Página de reclamados do escritório: `(linhas, total)`.
+
+    Ordem alfabética pelo nome exibido (razão social da PJ, nome da PF),
+    `reclamado_id` como desempate (ADR-0012). Os filtros se somam; CPF e CNPJ
+    são cifrados (ADR-0009), então são filtrados em Python.
+    """
+    from sqlalchemy import case, func
     from apps.api.src.models.reclamado import Reclamado
-    from apps.api.src.services.crypto import decrypt, is_encrypted
+
     stmt = select(Reclamado).where(Reclamado.escritorio_id == _as_uuid(escritorio_id))
-    
-    # Filtrar CPF em Python pois está cifrado no banco
-    if cpf is not None:
-        filtro = decrypt(cpf) if is_encrypted(cpf) else cpf
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.cpf and filtro in (decrypt(r.cpf) if is_encrypted(r.cpf) else r.cpf)]
-    
-    # Filtrar CNPJ em Python pois está cifrado no banco
-    if cnpj is not None:
-        filtro = decrypt(cnpj) if is_encrypted(cnpj) else cnpj
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.cnpj and filtro in (decrypt(r.cnpj) if is_encrypted(r.cnpj) else r.cnpj)]
-    
-    if razao is not None:
-        filtro = decrypt(razao) if is_encrypted(razao) else razao
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.razao and filtro in str(r.razao)]
-    
-    if nome is not None:
-        filtro = decrypt(nome) if is_encrypted(nome) else nome
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.nome and filtro in str(r.nome)]
-    
-    if estado_civil is not None:
-        filtro = decrypt(estado_civil) if is_encrypted(estado_civil) else estado_civil
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.estado_civil and str(r.estado_civil) == str(filtro)]
-    
-    if telefone is not None:
-        filtro = decrypt(telefone) if is_encrypted(telefone) else telefone
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.telefone and filtro in str(r.telefone)]
-    
-    if email is not None:
-        filtro = decrypt(email) if is_encrypted(email) else email
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.email and filtro in str(r.email)]
-    
-    return list(session.exec(stmt.order_by(Reclamado.created_at)))
+    if tipo:
+        stmt = stmt.where(Reclamado.tipo == tipo)
+    if nome:
+        stmt = stmt.where(Reclamado.nome.ilike(f"%{nome}%"))
+    if razao:
+        stmt = stmt.where(Reclamado.razao.ilike(f"%{razao}%"))
+    nome_exibido = case(
+        (Reclamado.tipo == "pj", func.coalesce(Reclamado.razao, Reclamado.nome, "")),
+        else_=func.coalesce(Reclamado.nome, ""),
+    )
+    stmt = stmt.order_by(nome_exibido, Reclamado.reclamado_id)
+
+    def keep(r):
+        if cpf and not (r.cpf and _contains_document(_dec_sensivel(r.cpf), cpf)):
+            return False
+        if cnpj and not (r.cnpj and _contains_document(_dec_sensivel(r.cnpj), cnpj)):
+            return False
+        return True
+
+    return paginate(session, stmt, limit, offset, keep if (cpf or cnpj) else None)

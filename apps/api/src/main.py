@@ -239,16 +239,17 @@ def listar_reclamados(
     cnpj: str | None = None,
     razao: str | None = None,
     nome: str | None = None,
-    estado_civil: str | None = None,
-    telefone: str | None = None,
-    email: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
+    limit: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista reclamados do escritório do usuário logado com filtros opcionais."""
-    rows = list_reclamados(
+    """Lista reclamados do escritório do usuário logado com filtros opcionais.
+
+    ADR-0012: ordem alfabética pelo nome exibido, `limit`/`offset` opcionais e
+    `total` (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0`
+    só o total."""
+    rows, total = list_reclamados(
         db,
         user["escritorio_id"],
         tipo=tipo,
@@ -256,16 +257,13 @@ def listar_reclamados(
         cnpj=cnpj,
         razao=razao,
         nome=nome,
-        estado_civil=estado_civil,
-        telefone=telefone,
-        email=email,
+        limit=limit,
+        offset=offset,
     )
     reclamados = [reclamado_to_dict(r) for r in rows]
     if user["role"] == "assistente":
-        for r in reclamados:
-            r["cpf"] = mascara_reclamado(r["cpf"])
-            r["cnpj"] = mascara_reclamado(r["cnpj"])
-    return {"status": "listado", "reclamados": reclamados}
+        reclamados = [mascara_reclamado(r) for r in reclamados]
+    return {"status": "listado", "reclamados": reclamados, "total": total}
 
 
 # Rotas Processo — tenant resolve do vínculo do usuário logado

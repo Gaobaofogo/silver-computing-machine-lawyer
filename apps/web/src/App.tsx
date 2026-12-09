@@ -6,13 +6,12 @@ import { RequireRole } from './components/RequireRole';
 import { ConfirmProvider } from './components/ui/useConfirm';
 import { Sidebar } from './components/Sidebar';
 import { LoginForm } from './components/LoginForm';
-import { ProcessoDetalhe, AreaProcesso, RitoProcesso, StatusProcesso } from './components/ProcessoDetalhe';
+import { ProcessoDetalhe } from './components/ProcessoDetalhe';
 import { CadastroCliente } from './components/CadastroCliente';
 import { CadastroReclamado } from './components/CadastroReclamado';
 import { ClienteDetalhe } from './components/ClienteDetalhe';
 import { ReclamadoDetalhe } from './components/ReclamadoDetalhe';
-import { apiFetch } from './lib/api';
-import { useQuery, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { queryClient } from './lib/queryClient';
 import { ProcessoList } from './components/ProcessoList';
@@ -29,20 +28,6 @@ import Dashboard from './components/Dashboard';
 import { RelatoriosPage } from './components/RelatoriosPage';
 import { MovimentacaoList } from './components/MovimentacaoList';
 import { ToastProvider } from './components/ui/Toast';
-import type { ProcessoResponse } from './types/api';
-
-interface ProcessoDTO {
-  id: string;
-  numero_processo: string;
-  id_area: string;
-  id_rito: string;
-  status: string;
-  valor_causa: string;
-  id_cliente?: string;
-  id_reclamado?: string;
-  data_autua?: string;
-  observacao?: string;
-}
 
 const CadastroClientePage: React.FC = () => {
   const navigate = useNavigate();
@@ -68,30 +53,8 @@ const ReclamadoDetalhePage: React.FC = () => {
 
 const ProcessoDetalhePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { data: processo, error } = useQuery({
-    queryKey: ['processo', id],
-    queryFn: async () => {
-      const body = await apiFetch<ProcessoResponse>(`/processos/${encodeURIComponent(id!)}`);
-      return (body?.processo ?? null) as ProcessoDTO | null;
-    },
-    enabled: !!id,
-  });
-
-  if (error) return <p className="p-6">Processo não encontrado.</p>;
-  if (!processo) return <p className="p-6">Carregando processo…</p>;
-  return (
-    <ProcessoDetalhe id={processo.id}
-                     numeroProcesso={processo.numero_processo}
-                     idArea={processo.id_area as AreaProcesso}
-                     idRito={processo.id_rito as RitoProcesso}
-                     status={processo.status as StatusProcesso}
-                     valorCausa={processo.valor_causa != null ? parseFloat(processo.valor_causa) : undefined}
-                     idCliente={processo.id_cliente}
-                     idReclamado={processo.id_reclamado}
-                     dataAutua={processo.data_autua}
-                     observacao={processo.observacao}
-    />
-  );
+  if (!id) return <Navigate to="/processos" replace />;
+  return <ProcessoDetalhe key={id} id={id} />;
 };
 
 function AppLayout({ children }: { children: React.ReactNode }) {
