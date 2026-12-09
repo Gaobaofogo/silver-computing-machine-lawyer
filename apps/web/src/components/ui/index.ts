@@ -6,6 +6,7 @@ export * from './Skeleton';
 export * from './Tabs';
 export * from './Toast';
 export * from './Modal';
+export * from './useConfirm';
 export * from './Input';
 export * from './ListToolbar';
 export * from './SearchInput';

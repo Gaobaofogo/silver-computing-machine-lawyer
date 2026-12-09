@@ -52,6 +52,8 @@ const reclamadoLabel = (r: ReclamadoOption) =>
 const FieldError: React.FC<{ id: string; message?: string }> = ({ id, message }) =>
   message ? <p id={id} role="alert" className="text-error text-xs mt-1">{message}</p> : null;
 
+const FORM_ID = 'novo-processo-form';
+
 export interface NovoProcessoModalProps {
   /** Chamado depois que o Processo foi salvo e a lista invalidada. */
   onSuccess: () => void;
@@ -121,8 +123,21 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
   });
 
   return (
-    <Modal open onClose={onCancel} closeDisabled={busy} title="Novo Processo">
-      <form aria-label="Novo Processo" noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-3">
+    <Modal
+      open
+      onClose={onCancel}
+      closeDisabled={busy}
+      title="Novo Processo"
+      footer={
+        <>
+          <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancelar</Button>
+          <Button type="submit" form={FORM_ID} variant="primary" disabled={busy} aria-busy={busy}>
+            {busy ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </>
+      }
+    >
+      <form id={FORM_ID} aria-label="Novo Processo" noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-3">
         <div>
           <Controller
             control={control}
@@ -224,12 +239,6 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
         </div>
 
         {apiError && <p role="alert" className="text-error text-sm">{apiError}</p>}
-
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary" disabled={busy} aria-busy={busy}>
-            {busy ? 'Salvando…' : 'Salvar'}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

@@ -220,6 +220,16 @@ describe('ClienteList — Contrato por Cliente', () => {
     expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
   });
 
+  test('o diálogo tem uma única linha de ações: Cancelar e Gerar', async () => {
+    renderList();
+    const dialog = await abrirDialogo();
+    const cancelar = within(dialog).getAllByRole('button', { name: 'Cancelar' });
+    expect(cancelar).toHaveLength(1);
+    expect(cancelar[0].parentElement).toBe(within(dialog).getByRole('button', { name: 'Gerar' }).parentElement);
+    fireEvent.click(cancelar[0]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   test('lista os processos como opções com reclamado, área, rito, número e autuação', async () => {
     renderList();
     const dialog = await abrirDialogo();
@@ -310,11 +320,12 @@ describe('ClienteList — Contrato por Cliente', () => {
     renderList();
     const dialog = await abrirDialogo();
     await escolherEGerar(dialog);
-    const linha = screen.getByRole('button', { name: 'Gerar Contrato por Cliente para João da Silva' });
+    // Com o diálogo aberto, o fundo fica aria-hidden (modal); a linha continua visível atrás dele.
+    const linha = screen.getByRole('button', { name: 'Gerar Contrato por Cliente para João da Silva', hidden: true });
     await waitFor(() => expect(linha).toHaveTextContent('Gerando...'));
     expect(linha).toBeDisabled();
     expect(linha).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByRole('button', { name: 'Gerar Contrato por Cliente para Maria Oliveira' })).toHaveTextContent('Contrato por Cliente');
+    expect(screen.getByRole('button', { name: 'Gerar Contrato por Cliente para Maria Oliveira', hidden: true })).toHaveTextContent('Contrato por Cliente');
     release();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(linha).toHaveTextContent('Contrato por Cliente');

@@ -85,14 +85,22 @@ export const ContratoPorClienteDialog: React.FC<ContratoPorClienteDialogProps> =
   }
 
   return (
-    <Modal open onClose={onClose} closeDisabled={generating} title={`Contrato por Cliente — ${cliente.nome}`}>
+    <Modal
+      open
+      onClose={onClose}
+      closeDisabled={generating}
+      title={`Contrato por Cliente — ${cliente.nome}`}
+      footer={
+        <>
+          <Button variant="outline" disabled={generating} onClick={onClose}>Cancelar</Button>
+          <Button variant="primary" disabled={selected === null || generating} aria-busy={generating} onClick={gerar}>
+            {generating ? 'Gerando...' : 'Gerar'}
+          </Button>
+        </>
+      }
+    >
       {body}
       {generateError && <p role="alert" className="text-error text-sm mt-3">Erro: {generateError}</p>}
-      <div className="flex justify-end mt-4">
-        <Button variant="primary" disabled={selected === null || generating} aria-busy={generating} onClick={gerar}>
-          {generating ? 'Gerando...' : 'Gerar'}
-        </Button>
-      </div>
     </Modal>
   );
 };
