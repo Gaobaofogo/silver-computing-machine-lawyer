@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { vi, beforeEach, afterEach } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminVinculos } from '../AdminVinculos';
 import { ToastProvider } from '../ui/Toast';
@@ -27,14 +28,28 @@ const VINCULOS = [
     role: "advogado",
     created_at: "2023-01-01T00:00:00Z",
   },
+  {
+    vinculo_id: "v2",
+    user_id: "00000000-0000-0000-0000-000000000002",
+    escritorio_id: "e2",
+    role: "assistente",
+    created_at: "2023-01-02T00:00:00Z",
+  },
 ];
 
+// GET /escritorios devolve `escritorio_id` (escritorio_to_dict), não `id`.
 const ESCRITURIOS = [
   {
-    id: "e1",
+    escritorio_id: "e1",
     razao_social: "Escritório Teste",
     nome_fantasia: "Escritório Teste",
     cnpj: "12.345.678/0000-01",
+  },
+  {
+    escritorio_id: "e2",
+    razao_social: "Outro Escritório Ltda",
+    nome_fantasia: "Outro Escritório",
+    cnpj: "11.222.333/0001-81",
   },
 ];
 
@@ -42,19 +57,26 @@ const renderIt = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
     <ToastProvider>
       <ConfirmProvider>
-        <AdminVinculos />
+        <MemoryRouter initialEntries={['/admin/vinculos']}><AdminVinculos /></MemoryRouter>
       </ConfirmProvider>
     </ToastProvider>
   </QueryClientProvider>
 );
+
+const tabela = () => screen.getByRole('table', { name: 'Vínculos' });
+const linhas = () => within(tabela()).getAllByRole('row').slice(1);
+const findLinha = async (texto: string) => {
+  const cell = await within(await screen.findByRole('table', { name: 'Vínculos' })).findByText(texto);
+  return cell.closest('tr') as HTMLElement;
+};
 
 const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
 const submitAssistente = async () => {
   await waitFor(() => expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument());
   fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });
-  fireEvent.change(screen.getByLabelText(/papel/i), { target: { value: 'assistente' } });
-  fireEvent.change(screen.getByLabelText(/escritório/i), { target: { value: 'e1' } });
+  fireEvent.change(screen.getByLabelText(/^Papel/), { target: { value: 'assistente' } });
+  fireEvent.change(screen.getByLabelText(/^Escritório/), { target: { value: 'e1' } });
   fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
 };
 
@@ -101,7 +123,7 @@ describe('AdminVinculos Issue 02', () => {
     });
 
     // Check that office selector dropdown is present
-    const officeSelector = screen.getByLabelText(/escritório/i);
+    const officeSelector = screen.getByLabelText(/^Escritório/);
     expect(officeSelector).toBeInTheDocument();
     expect(officeSelector).toHaveValue('');
     expect(officeSelector).toBeInstanceOf(HTMLSelectElement);
@@ -118,10 +140,10 @@ describe('AdminVinculos Issue 02', () => {
     const loginInput = screen.getByLabelText(/login do usuário/i);
     fireEvent.change(loginInput, { target: { value: "test.login" } });
 
-    const roleSelect = screen.getByLabelText(/papel/i);
+    const roleSelect = screen.getByLabelText(/^Papel/);
     fireEvent.change(roleSelect, { target: { value: "advogado" } });
 
-    const officeSelector = screen.getByLabelText(/escritório/i);
+    const officeSelector = screen.getByLabelText(/^Escritório/);
     // Select first office option
     fireEvent.change(officeSelector, { target: { value: "e1" } });
 
@@ -154,10 +176,10 @@ describe('AdminVinculos Issue 02', () => {
     const loginInput = screen.getByLabelText(/login do usuário/i);
     fireEvent.change(loginInput, { target: { value: "test.login" } });
 
-    const roleSelect = screen.getByLabelText(/papel/i);
+    const roleSelect = screen.getByLabelText(/^Papel/);
     fireEvent.change(roleSelect, { target: { value: "assistente" } });
 
-    const officeSelector = screen.getByLabelText(/escritório/i);
+    const officeSelector = screen.getByLabelText(/^Escritório/);
     fireEvent.change(officeSelector, { target: { value: "e1" } });
 
     const submitButton = screen.getByRole('button', { name: /vincular/i });
@@ -208,9 +230,9 @@ describe('AdminVinculos Issue 02', () => {
     renderIt();
 
     await screen.findByText('Gestão de Vínculos');
-    expect(screen.getByText('e1', { selector: 'td' })).toBeInTheDocument();
+    const linhaV1 = await findLinha('Escritório Teste');
 
-    fireEvent.click(screen.getByRole('button', { name: /remover/i }));
+    fireEvent.click(within(linhaV1).getByRole('button', { name: /remover/i }));
     const confirmacao = await screen.findByRole('alertdialog', { name: /remover este vínculo/i });
     fireEvent.click(within(confirmacao).getByRole('button', { name: 'Remover' }));
 
@@ -220,16 +242,15 @@ describe('AdminVinculos Issue 02', () => {
       );
       expect(deleteCalls).toHaveLength(1);
     });
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /remover/i })).not.toBeInTheDocument();
-    });
+    await waitFor(() => expect(linhas()).toHaveLength(1));
+    expect(within(tabela()).queryByText('Escritório Teste')).not.toBeInTheDocument();
   });
 
   test('"Remover" cancelado na confirmação não envia DELETE', async () => {
     renderIt();
 
     await screen.findByText('Gestão de Vínculos');
-    fireEvent.click(screen.getByRole('button', { name: /remover/i }));
+    fireEvent.click(within(await findLinha('Escritório Teste')).getByRole('button', { name: /remover/i }));
     const confirmacao = await screen.findByRole('alertdialog', { name: /remover este vínculo/i });
     fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
@@ -238,6 +259,29 @@ describe('AdminVinculos Issue 02', () => {
       (call: any[]) => call[1]?.method === 'DELETE'
     );
     expect(deleteCalls).toHaveLength(0);
-    expect(screen.getByRole('button', { name: /remover/i })).toBeInTheDocument();
+    expect(linhas()).toHaveLength(2);
+  });
+
+  test('tabela mostra login, nome do escritório e papel de cada vínculo', async () => {
+    renderIt();
+    const linha = await findLinha('Escritório Teste');
+    expect(within(linha).getByText('test.login')).toBeInTheDocument();
+    expect(within(linha).getByText('advogado')).toBeInTheDocument();
+    expect(screen.getByText('2 registros')).toBeInTheDocument();
+  });
+
+  test('filtra vínculos por papel e por escritório', async () => {
+    renderIt();
+    await findLinha('Escritório Teste');
+    fireEvent.change(screen.getByLabelText('Filtrar por papel'), { target: { value: 'assistente' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    await waitFor(() => expect(linhas()).toHaveLength(1));
+    expect(within(tabela()).getByText('Outro Escritório')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filtrar por papel'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Filtrar por escritório'), { target: { value: 'e1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    await waitFor(() => expect(within(tabela()).queryByText('Outro Escritório')).not.toBeInTheDocument());
+    expect(linhas()).toHaveLength(1);
   });
 });

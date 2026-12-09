@@ -104,7 +104,9 @@ describe('AdminEscritorios — lista e filtro', () => {
         : okJson({ detail: 'nf' }, 404)),
     ) as any;
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
 
   const linhas = () => within(screen.getByRole('table', { name: 'Escritórios' })).getAllByRole('row').slice(1);
 
