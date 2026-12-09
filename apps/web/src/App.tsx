@@ -25,6 +25,7 @@ import { ReclamadoList } from './components/ReclamadoList';
 import { WelcomePage } from './components/WelcomePage';
 import { NoVinculoRedirect } from './components/NoVinculoRedirect';
 import Dashboard from './components/Dashboard';
+import { ToastProvider } from './components/ui/Toast';
 import type { ProcessoResponse } from './types/api';
 
 interface ProcessoDTO {
@@ -101,6 +102,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <ToastProvider>
       <AuthProvider>
         <OfficeProvider>
           <AppLayout>
@@ -131,6 +133,7 @@ function App() {
           </AppLayout>
         </OfficeProvider>
       </AuthProvider>
+      </ToastProvider>
       {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>
   );

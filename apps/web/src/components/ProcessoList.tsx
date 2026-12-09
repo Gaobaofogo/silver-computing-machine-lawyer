@@ -6,7 +6,7 @@ import { Area, Rito } from '../types/api';
 import { ExportButtons } from './ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { Button } from './ui/Button';
-import { Toast } from './ui/Toast';
+import { useToast } from './ui/Toast';
 
 export interface ProcessoListItem {
   processo_id?: string;
@@ -61,7 +61,7 @@ export const ProcessoList: React.FC = () => {
       else next.delete('novo');
       return next;
     }, { replace: true });
-  const [toast, setToast] = useState<string | null>(null);
+  const toast = useToast();
 
   const { data, error, isLoading } = useQuery({
     queryKey: ['processos', filtros],
@@ -173,10 +173,9 @@ export const ProcessoList: React.FC = () => {
       {isCreateOpen && (
         <NovoProcessoModal
           onCancel={() => setCreateOpen(false)}
-          onSuccess={() => { setCreateOpen(false); setToast('Processo cadastrado com sucesso.'); }}
+          onSuccess={() => { setCreateOpen(false); toast.success('Processo cadastrado com sucesso.'); }}
         />
       )}
-      {toast && <Toast message={toast} onClose={() => setToast(null)} autoDismissMs={4000} />}
     </section>
   );
 };
