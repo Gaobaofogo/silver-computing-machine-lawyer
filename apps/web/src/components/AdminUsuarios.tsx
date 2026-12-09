@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, ApiError } from '../lib/api';
-import type { UsersResponse, ResetSenhaResponse } from '../types/api';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEntityList, type EntityListFilters } from '../hooks/useEntityList';
+import type { UserOut } from '../hooks/useUsers';
+import { apiErrorMessage, apiFetch } from '../lib/api';
+import type { ResetSenhaResponse } from '../types/api';
 import { Field, SelectField } from '../fields';
+import { Badge } from './ui/Badge';
+import { Button } from './ui/Button';
+import { DataTable, type DataTableColumn } from './ui/DataTable';
+import { EmptyState } from './ui/EmptyState';
+import { Input } from './ui/Input';
 import { useToast } from './ui/Toast';
-
-// NOTA: GET /users não retorna `id` hoje; desativar/resetar usam /users/{id ?? login}.
-// Depende de follow-up no backend (UserOut incluir id UUID).
 
 interface FormValues { login: string; nome: string; role: string; password: string }
 const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '' };
@@ -16,12 +20,17 @@ const ROLE_OPTIONS = [
   { value: 'assistente', label: 'assistente' },
   { value: 'admin', label: 'admin' },
 ];
-const errMsg = (e: unknown) => {
-  if (e instanceof ApiError) {
-    const d = (e.body as any)?.detail;
-    return `${e.status}: ${typeof d === 'string' ? d : JSON.stringify(d ?? e.message)}`;
-  }
-  return 'Erro na operação.';
+
+const ENDPOINT = '/users';
+const FILTERS = ['busca'] as const;
+type Filtros = EntityListFilters<(typeof FILTERS)[number]>;
+
+const selectUsers = (body: { users: UserOut[] }) => body.users;
+
+/** Busca sem diferenciar maiúsculas no login ou no nome. */
+const matchesUser = (u: UserOut, { busca }: Filtros) => {
+  const q = busca.trim().toLowerCase();
+  return !q || u.login.toLowerCase().includes(q) || u.nome.toLowerCase().includes(q);
 };
 
 export const AdminUsuarios: React.FC = () => {
@@ -31,26 +40,49 @@ export const AdminUsuarios: React.FC = () => {
   const form = useForm<FormValues>({ defaultValues: VAZIO });
   const { handleSubmit, reset } = form;
 
-  const { data, isLoading } = useQuery({ queryKey: ['users'], queryFn: () => apiFetch<UsersResponse>('/users') });
+  const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectUsers, mode: 'client', matches: matchesUser });
+  const [filtros, setFiltros] = useState<Filtros>(list.filters);
+  useEffect(() => setFiltros(list.filters), [list.filters]);
+  const refetchUsers = () => {
+    void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
+    void qc.invalidateQueries({ queryKey: ['users'] });
+  };
 
   const criar = useMutation({
     mutationFn: (v: FormValues) => apiFetch('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) }),
-    onSuccess: () => { toast.success('Usuário criado.'); reset(); void qc.invalidateQueries({ queryKey: ['users'] }); },
-    onError: (e) => toast.error(errMsg(e)),
+    onSuccess: () => { toast.success('Usuário criado.'); reset(); refetchUsers(); },
+    onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
   const desativar = useMutation({
-    // Backend exige UUID; UserOut não traz id — usa id ?? login (follow-up backend).
-    mutationFn: (u: { id?: string; login: string }) => apiFetch(`/users/${encodeURIComponent(u.id ?? u.login)}/desativar`, { method: 'PATCH' }),
-    onSuccess: () => { toast.success('Usuário desativado.'); void qc.invalidateQueries({ queryKey: ['users'] }); },
-    onError: (e) => toast.error(errMsg(e)),
+    mutationFn: (u: UserOut) => apiFetch(`/users/${encodeURIComponent(u.user_id)}/desativar`, { method: 'PATCH' }),
+    onSuccess: () => { toast.success('Usuário desativado.'); refetchUsers(); },
+    onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
   const resetar = useMutation({
-    mutationFn: (u: { id?: string; login: string }) => apiFetch<ResetSenhaResponse>(`/users/${encodeURIComponent(u.id ?? u.login)}/resetar-senha`, { method: 'POST' }),
-    onSuccess: (r) => { setSenhaTemp({ login: r.login, senha: r.senha_temporaria }); void qc.invalidateQueries({ queryKey: ['users'] }); },
-    onError: (e) => toast.error(errMsg(e)),
+    mutationFn: (u: UserOut) => apiFetch<ResetSenhaResponse>(`/users/${encodeURIComponent(u.user_id)}/resetar-senha`, { method: 'POST' }),
+    onSuccess: (r) => { setSenhaTemp({ login: r.login, senha: r.senha_temporaria }); refetchUsers(); },
+    onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
 
-  const users = data?.users ?? [];
+  const columns: DataTableColumn<UserOut>[] = [
+    { header: 'Login', cell: (u) => u.login },
+    { header: 'Nome', cell: (u) => u.nome },
+    { header: 'Papel', cell: (u) => u.role },
+    {
+      header: 'Situação',
+      cell: (u) => <Badge tone={u.ativo ? 'success' : 'neutral'}>{u.ativo ? 'Ativo' : 'Inativo'}</Badge>,
+    },
+    {
+      header: 'Ações',
+      cell: (u) => (
+        <div className="flex gap-2">
+          <Button type="button" variant="ghost" onClick={() => desativar.mutate(u)}>Desativar</Button>
+          <Button type="button" variant="ghost" onClick={() => resetar.mutate(u)}>Resetar senha</Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <section className="p-6 space-y-4">
       <h1 className="text-2xl font-bold text-primary">Usuários</h1>
@@ -70,25 +102,25 @@ export const AdminUsuarios: React.FC = () => {
           <button type="submit" className="bg-primary text-on-primary px-3 py-1 rounded">Criar</button>
         </form>
       </FormProvider>
-      {isLoading ? <p>Carregando…</p> : (
-        <table className="min-w-full text-sm border">
-          <thead><tr>{['login','nome','role','ativo',''].map(h => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.login}>
-                <td className="border px-2 py-1">{u.login}</td>
-                <td className="border px-2 py-1">{u.nome}</td>
-                <td className="border px-2 py-1">{u.role}</td>
-                <td className="border px-2 py-1">{u.ativo ? 'sim' : 'não'}</td>
-                <td className="border px-2 py-1 space-x-2">
-                  <button onClick={() => desativar.mutate(u)} className="underline">Desativar</button>
-                  <button onClick={() => resetar.mutate(u)} className="underline">Resetar senha</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <form
+        onSubmit={(e) => { e.preventDefault(); list.setFilters(filtros); }}
+        className="flex flex-wrap items-end gap-4"
+        aria-label="Filtros"
+      >
+        <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
+               value={filtros.busca} onChange={(e) => setFiltros({ ...filtros, busca: e.target.value })} />
+        <Button type="submit" variant="primary">Filtrar</Button>
+      </form>
+      <DataTable
+        ariaLabel="Usuários"
+        columns={columns}
+        rows={list.rows}
+        rowKey={(u) => u.user_id}
+        isLoading={list.isLoading}
+        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar usuários.') : null}
+        emptyState={<EmptyState title="Nenhum usuário encontrado." />}
+        pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+      />
     </section>
   );
 };

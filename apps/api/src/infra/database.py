@@ -750,6 +750,38 @@ def paginate(session, stmt, limit=None, offset=None, keep=None):
     return list(session.exec(stmt)), total
 
 
+def list_logs_acesso(session, busca=None, limit=None, offset=None):
+    """Página do log de acesso LGPD: `(linhas, total)` (ADR-0007, ADR-0012).
+
+    Mais novo primeiro (`ts` desc), `log_id` como desempate. `busca` casa, sem
+    diferenciar maiúsculas, com a operação ou o path.
+    """
+    from sqlalchemy import or_
+
+    from apps.api.src.models.audit import LogsAcesso
+
+    stmt = select(LogsAcesso)
+    if busca:
+        stmt = stmt.where(or_(LogsAcesso.op.ilike(f"%{busca}%"), LogsAcesso.path.ilike(f"%{busca}%")))
+    stmt = stmt.order_by(LogsAcesso.ts.desc(), LogsAcesso.log_id.desc())
+    return paginate(session, stmt, limit, offset)
+
+
+def log_acesso_to_dict(r) -> dict:
+    """Serializa uma linha de logs_acesso (somente metadados de acesso)."""
+    return {
+        "log_id": str(r.log_id),
+        "ts": r.ts.isoformat() if r.ts else None,
+        "ip": r.ip,
+        "user_id": str(r.user_id) if r.user_id else None,
+        "role": r.role,
+        "escritorio_id": r.escritorio_id,
+        "op": r.op,
+        "path": r.path,
+        "status_code": r.status_code,
+    }
+
+
 def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_civil=None, status=None, limit=None, offset=None):
     """Página de clientes do escritório: `(linhas, total)`.
 

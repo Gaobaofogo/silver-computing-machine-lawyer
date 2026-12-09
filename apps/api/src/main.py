@@ -917,22 +917,17 @@ def relatorio_contrato(
     )
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
-def admin_logs_acesso(db: Session = Depends(get_db)):
-    """LogsAcesso — somente Administrador (ADR-0007)."""
-    from sqlmodel import select
-    from apps.api.src.models.audit import LogsAcesso
-    rows = list(db.exec(select(LogsAcesso).order_by(LogsAcesso.ts.desc())))
-    logs = [
-        {
-            "ts": r.ts.isoformat() if r.ts else None,
-            "ip": r.ip,
-            "user_id": str(r.user_id) if r.user_id else None,
-            "role": r.role,
-            "escritorio_id": r.escritorio_id,
-            "op": r.op,
-            "path": r.path,
-            "status_code": r.status_code,
-        }
-        for r in rows
-    ]
-    return {"status": "ok", "logs": logs}
+def admin_logs_acesso(
+    busca: str | None = None,
+    limit: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0),
+    db: Session = Depends(get_db),
+):
+    """LogsAcesso — somente Administrador (ADR-0007), paginado (ADR-0012).
+
+    Mais novo primeiro; `busca` filtra por operação ou path; `total` conta as
+    linhas após o filtro, antes de limit/offset.
+    """
+    from apps.api.src.infra.database import list_logs_acesso, log_acesso_to_dict
+    rows, total = list_logs_acesso(db, busca=busca, limit=limit, offset=offset)
+    return {"status": "ok", "logs": [log_acesso_to_dict(r) for r in rows], "total": total}

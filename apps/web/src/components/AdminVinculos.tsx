@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
-import { apiFetch, ApiError } from '../lib/api';
-import { useUsers, type UserOut } from '../hooks/useUsers';
-import { Field, SelectField } from '../fields';
+import { useEntityList, type EntityListFilters } from '../hooks/useEntityList';
+import { apiErrorMessage, apiFetch } from '../lib/api';
+import { useUsers } from '../hooks/useUsers';
+import { controlClass, Field, SelectField } from '../fields';
+import { Button } from './ui/Button';
+import { DataTable, type DataTableColumn } from './ui/DataTable';
+import { EmptyState } from './ui/EmptyState';
 import { useToast } from './ui/Toast';
 import { useConfirm } from './ui/useConfirm';
 
@@ -21,7 +25,7 @@ interface VinculosEscritorioResponse {
 }
 
 interface Escritorio {
-  id: string;
+  escritorio_id: string;
   razao_social: string;
   nome_fantasia: string;
   cnpj: string;
@@ -52,13 +56,17 @@ const ROLE_OPTIONS = [
   { value: 'assistente', label: 'assistente' },
 ];
 
-const errMsg = (e: unknown) => {
-  if (e instanceof ApiError) {
-    const d = (e.body as any)?.detail;
-    return `${e.status}: ${typeof d === 'string' ? d : JSON.stringify(d ?? e.message)}`;
-  }
-  return 'Erro na operação.';
-};
+// A tabela lista /vinculos/me (os vínculos do próprio admin; ver ticket 04).
+const ENDPOINT = '/vinculos/me';
+const FILTERS = ['role', 'escritorio_id'] as const;
+type Filtros = EntityListFilters<(typeof FILTERS)[number]>;
+
+const selectVinculos = (body: VinculosEscritorioResponse) => body.vinculos;
+
+const matchesVinculo = (v: VinculoRow, f: Filtros) =>
+  (!f.role || v.role === f.role) && (!f.escritorio_id || v.escritorio_id === f.escritorio_id);
+
+const formatData = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
 
 export const AdminVinculos: React.FC = () => {
   const qc = useQueryClient();
@@ -68,14 +76,19 @@ export const AdminVinculos: React.FC = () => {
   const [carregando, setCarregando] = useState(false);
   const form = useForm<VinculoForm>({ defaultValues: VAZIO });
 
-  // O usuário do escritório atual vem da query de /vinculos/me
-  const { data: vinculoData, isLoading: isVinculoLoading } = useQuery<VinculosEscritorioResponse>({
-    queryKey: ['vinculos'],
-    queryFn: () => apiFetch<VinculosEscritorioResponse>('/vinculos/me'),
-    retry: false,
+  const list = useEntityList({
+    endpoint: ENDPOINT,
+    filters: FILTERS,
+    selectRows: selectVinculos,
+    mode: 'client',
+    matches: matchesVinculo,
   });
-
-  const vinculos = vinculoData?.vinculos ?? [];
+  const [filtros, setFiltros] = useState<Filtros>(list.filters);
+  useEffect(() => setFiltros(list.filters), [list.filters]);
+  const refetchVinculos = () => {
+    void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
+    void qc.invalidateQueries({ queryKey: ['vinculos'] });
+  };
 
   // Lista de escritórios disponíveis para seleção
   const { data: escritoriosData, isLoading: isLoadingEscritorios } = useQuery<EscritoriosResponse>({
@@ -85,9 +98,17 @@ export const AdminVinculos: React.FC = () => {
   });
 
   const escritorios = escritoriosData?.escritorios ?? [];
+  const nomeEscritorio = useMemo(
+    () => new Map(escritorios.map((e) => [e.escritorio_id, e.nome_fantasia])),
+    [escritorios],
+  );
 
   // Lista de usuários (para login → UUID)
   const { data: usersData, isLoading: isUsersLoading } = useUsers();
+  const loginDe = useMemo(
+    () => new Map((usersData?.users ?? []).map((u) => [u.user_id, u.login])),
+    [usersData],
+  );
 
   const userIdFromLogin = (login: string) => {
     if (isUsersLoading) return null;
@@ -106,9 +127,9 @@ export const AdminVinculos: React.FC = () => {
       toast.success('Vínculo criado.');
       setErro(null);
       form.reset(VAZIO);
-      void qc.invalidateQueries({ queryKey: ['vinculos'] });
+      refetchVinculos();
     },
-    onError: (e) => toast.error(errMsg(e)),
+    onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
 
   const remover = useMutation({
@@ -116,9 +137,9 @@ export const AdminVinculos: React.FC = () => {
       apiFetch(`/vinculos/${vinculoId}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Vínculo removido.');
-      void qc.invalidateQueries({ queryKey: ['vinculos'] });
+      refetchVinculos();
     },
-    onError: (e) => toast.error(errMsg(e)),
+    onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
 
   const submit = async (formValues: VinculoForm) => {
@@ -134,7 +155,7 @@ export const AdminVinculos: React.FC = () => {
         return;
       }
 
-      const escritorio_id = formValues.escritorio_id || (escritorios.length > 0 ? escritorios[0].id : '');
+      const escritorio_id = formValues.escritorio_id || (escritorios.length > 0 ? escritorios[0].escritorio_id : '');
       if (!escritorio_id) {
         setErro('Nenhum escritório disponível para seleção.');
         setCarregando(false);
@@ -151,7 +172,31 @@ export const AdminVinculos: React.FC = () => {
     }
   };
 
-  if (isVinculoLoading || isUsersLoading || isLoadingEscritorios) {
+  const columns: DataTableColumn<VinculoRow>[] = [
+    { header: 'Usuário', cell: (v) => loginDe.get(v.user_id) ?? v.user_id },
+    { header: 'Papel', cell: (v) => v.role },
+    { header: 'Escritório', cell: (v) => nomeEscritorio.get(v.escritorio_id) ?? v.escritorio_id },
+    { header: 'Criado em', cell: (v) => formatData(v.created_at), className: 'whitespace-nowrap' },
+    {
+      header: 'Ações',
+      cell: (v) => (
+        <Button
+          type="button"
+          variant="ghost"
+          className="text-error"
+          disabled={remover.isPending}
+          onClick={async () => {
+            const ok = await confirm({ title: 'Remover este vínculo?', confirmLabel: 'Remover', destructive: true });
+            if (ok) remover.mutate(v.vinculo_id);
+          }}
+        >
+          Remover
+        </Button>
+      ),
+    },
+  ];
+
+  if (isUsersLoading || isLoadingEscritorios) {
     return <p className="p-6">Carregando vínculos…</p>;
   }
 
@@ -176,7 +221,7 @@ export const AdminVinculos: React.FC = () => {
             name="escritorio_id"
             label="Escritório"
             placeholder="Selecione um escritório"
-            options={escritorios.map((esc) => ({ value: esc.id, label: `${esc.nome_fantasia} (${esc.id})` }))}
+            options={escritorios.map((esc) => ({ value: esc.escritorio_id, label: esc.nome_fantasia }))}
             disabled={escritorios.length === 0}
           />
           <button
@@ -189,46 +234,36 @@ export const AdminVinculos: React.FC = () => {
         </form>
       </FormProvider>
 
-      <table className="min-w-full text-sm border">
-        <thead>
-          <tr>
-            <th className="border px-2 py-1">Usuário</th>
-            <th className="border px-2 py-1">Papel</th>
-            <th className="border px-2 py-1">Escritório</th>
-            <th className="border px-2 py-1">Criado</th>
-            <th className="border px-2 py-1">Ações</th>
-          </tr>
-        </thead>
-        <tbody>
-          {vinculos.map((v) => (
-            <tr key={v.vinculo_id}>
-              <td className="border px-2 py-1">{v.user_id}</td>
-              <td className="border px-2 py-1">{v.role}</td>
-              <td className="border px-2 py-1">{v.escritorio_id}</td>
-              <td className="border px-2 py-1 text-xs">
-                {v.created_at ?? '—'}
-              </td>
-              <td className="border px-2 py-1">
-                <button
-                  type="button"
-                  disabled={remover.isPending}
-                  onClick={async () => {
-                    const ok = await confirm({
-                      title: 'Remover este vínculo?',
-                      confirmLabel: 'Remover',
-                      destructive: true,
-                    });
-                    if (ok) remover.mutate(v.vinculo_id);
-                  }}
-                  className="underline text-error text-xs"
-                >
-                  Remover
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <form
+        onSubmit={(e) => { e.preventDefault(); list.setFilters(filtros); }}
+        className="flex flex-wrap items-end gap-4"
+        aria-label="Filtros"
+      >
+        <label className="flex flex-col text-sm font-medium text-muted">Filtrar por papel
+          <select className={controlClass} value={filtros.role} onChange={(e) => setFiltros({ ...filtros, role: e.target.value })}>
+            <option value="">Todos</option>
+            {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col text-sm font-medium text-muted">Filtrar por escritório
+          <select className={controlClass} value={filtros.escritorio_id} onChange={(e) => setFiltros({ ...filtros, escritorio_id: e.target.value })}>
+            <option value="">Todos</option>
+            {escritorios.map((esc) => <option key={esc.escritorio_id} value={esc.escritorio_id}>{esc.nome_fantasia}</option>)}
+          </select>
+        </label>
+        <Button type="submit" variant="primary">Filtrar</Button>
+      </form>
+
+      <DataTable
+        ariaLabel="Vínculos"
+        columns={columns}
+        rows={list.rows}
+        rowKey={(v) => v.vinculo_id}
+        isLoading={list.isLoading}
+        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar vínculos.') : null}
+        emptyState={<EmptyState title="Nenhum vínculo encontrado." />}
+        pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+      />
     </section>
   );
 };

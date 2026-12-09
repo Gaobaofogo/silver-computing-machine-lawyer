@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { vi, beforeEach } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminUsuarios } from './AdminUsuarios';
 import { ToastProvider } from './ui/Toast';
@@ -9,15 +10,19 @@ const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
 const USERS = [
-  { login: 'ana', nome: 'Ana Admin', role: 'admin', ativo: true },
-  { login: 'bob', nome: 'Bob Adv', role: 'advogado', ativo: true },
+  { user_id: 'uuid-ana', login: 'ana', nome: 'Ana Admin', role: 'admin', ativo: true },
+  { user_id: 'uuid-bob', login: 'bob', nome: 'Bob Adv', role: 'advogado', ativo: false },
 ];
 
-const renderIt = () => render(
+const renderIt = (url = '/admin/usuarios') => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-    <ToastProvider><AdminUsuarios /></ToastProvider>
+    <ToastProvider>
+      <MemoryRouter initialEntries={[url]}><AdminUsuarios /></MemoryRouter>
+    </ToastProvider>
   </QueryClientProvider>
 );
+
+const tabela = () => screen.getByRole('table', { name: 'Usuários' });
 
 const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
@@ -66,7 +71,29 @@ describe('AdminUsuarios', () => {
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
     const btns = screen.getAllByRole('button', { name: /desativar/i });
     fireEvent.click(btns[0]);
-    expect(await within(notifications()).findByText(/último admin/i)).toBeInTheDocument();
+    expect(await within(notifications()).findByText('último admin ativo')).toBeInTheDocument();
+  });
+
+  test('desativar e resetar senha usam o user_id na URL', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByRole('button', { name: /desativar/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /resetar senha/i })[1]);
+    await waitFor(() => {
+      const urls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+      expect(urls).toContain('/users/uuid-ana/desativar');
+      expect(urls).toContain('/users/uuid-bob/resetar-senha');
+    });
+  });
+
+  test('tabela mostra situação e filtra por login ou nome', async () => {
+    renderIt();
+    await waitFor(() => expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument());
+    expect(within(tabela()).getByText('Inativo')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filtrar usuários'), { target: { value: 'BOB' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    await waitFor(() => expect(within(tabela()).queryByText('Ana Admin')).not.toBeInTheDocument());
+    expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
   });
 
   test('reset senha exibe senha_temporaria e oculta após ação', async () => {

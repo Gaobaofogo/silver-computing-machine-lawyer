@@ -153,18 +153,19 @@ export interface ProcessoContrato {
 }
 
 export interface LogAcesso {
-  ts: string;
-  ip: string;
-  user_id: string;
-  role: string;
-  escritorio_id: string;
+  log_id: string;
+  ts: string | null;
+  ip: string | null;
+  user_id: string | null;
+  role: string | null;
+  escritorio_id: string | null;
   op: string;
   path: string;
-  status_code: number;
+  status_code: number | null;
 }
 
 export interface ProcessosContratoResponse { processos: ProcessoContrato[] }
-export interface LogsResponse extends StatusResponse { logs: LogAcesso[] }
+export interface LogsResponse extends StatusResponse { logs: LogAcesso[]; total: number }
 export interface AdminUser { id?: string; login: string; nome: string; role: 'advogado' | 'assistente' | 'admin' | string; ativo: boolean }
 export interface UsersResponse extends StatusResponse { users: AdminUser[] }
 export interface ResetSenhaResponse extends StatusResponse { login: string; senha_temporaria: string }
