@@ -77,6 +77,14 @@ describe('Relatórios', () => {
     expect(screen.getByLabelText('Entidade')).toBeInTheDocument();
   });
 
+  test('mostra os controles de entidade, período e o botão Gerar Relatório', () => {
+    renderPage();
+    expect(screen.getByLabelText('Entidade')).toBeInTheDocument();
+    expect(screen.getByLabelText('Data inicial')).toBeInTheDocument();
+    expect(screen.getByLabelText('Data final')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gerar Relatório' })).toBeInTheDocument();
+  });
+
   test('avisa por toast quando o relatório CSV é gerado', async () => {
     renderPage();
     const btn = await screen.findByRole('button', { name: 'Gerar Relatório' });

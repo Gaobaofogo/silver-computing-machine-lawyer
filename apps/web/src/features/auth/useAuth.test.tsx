@@ -21,6 +21,18 @@ describe('useAuth (RBAC)', () => {
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
+  test('ao montar, restaura a sessão via /me com role string e sem token em JS (ADR-0006)', async () => {
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <MemoryRouter initialEntries={['/']}>
+        <AuthProvider>{children}</AuthProvider>
+      </MemoryRouter>
+    );
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    expect(result.current.user?.role).toBe('advogado');
+    expect(result.current.user).not.toHaveProperty('token');
+  });
+
   test('login POSTs para /auth/login e popula user via /me', async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
     <MemoryRouter initialEntries={['/login']}>

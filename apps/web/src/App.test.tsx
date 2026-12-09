@@ -1,10 +1,10 @@
 import { test, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
-import App from '../src/App';
-import { useAuth } from '../src/features/auth/useAuth';
+import App from './App';
+import { useAuth } from './features/auth/useAuth';
 
-vi.mock('../src/features/auth/useAuth', () => ({
+vi.mock('./features/auth/useAuth', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useAuth: vi.fn(),
 }));

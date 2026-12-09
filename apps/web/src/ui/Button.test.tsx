@@ -28,4 +28,9 @@ describe('Button', () => {
     render(<Button ref={ref}>Foco</Button>);
     expect(ref.current).toBe(screen.getByRole('button', { name: 'Foco' }));
   });
+
+  test('encaminha type e atributos aria para o button', () => {
+    render(<Button type="submit" aria-label="Gerar relatório">Gerar</Button>);
+    expect(screen.getByRole('button', { name: 'Gerar relatório' })).toHaveAttribute('type', 'submit');
+  });
 });

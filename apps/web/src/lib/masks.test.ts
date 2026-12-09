@@ -1,4 +1,4 @@
-import { formatCpf, formatCnpj, formatTelefone, formatCep, formatPisPasep, formatRg } from '../masks';
+import { formatCpf, formatCnpj, formatTelefone, formatCep, formatPisPasep, formatRg } from './masks';
 
 describe('formatCpf', () => {
   it('formats a valid CPF (11 digits)', () => {

@@ -1,4 +1,4 @@
-import { validarCpf, validarCnpj, validarEmail, validarTelefone, validarCep, validarPisPasep, validarRg, validarCpt } from '../validators';
+import { validarCpf, validarCnpj, validarEmail, validarTelefone, validarCep, validarPisPasep, validarRg, validarCpt } from './validators';
 
 describe('validarCpf', () => {
   it('valid CPF returns true', () => {
