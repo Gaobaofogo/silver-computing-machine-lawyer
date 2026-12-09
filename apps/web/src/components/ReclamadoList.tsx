@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { controlClass } from '../fields';
 import { useEntityList } from '../hooks/useEntityList';
 import { apiErrorMessage } from '../lib/api';
 import { ExportButtons } from './ExportButtons';
@@ -43,7 +44,6 @@ const toExportRow = (r: ReclamadoListItem) => ({
   cnpj: r.cnpj ?? '',
 });
 
-const selectClass = 'w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary';
 
 export const ReclamadoList: React.FC = () => {
   const navigate = useNavigate();
@@ -83,7 +83,7 @@ export const ReclamadoList: React.FC = () => {
 
       <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <label className="text-sm font-medium text-secondary flex flex-col">Tipo
-          <select aria-label="Tipo" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} className={selectClass}>
+          <select aria-label="Tipo" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} className={controlClass}>
             <option value="">Todos</option>
             <option value="pf">{reclamadoTipoLabel('pf')}</option>
             <option value="pj">{reclamadoTipoLabel('pj')}</option>
