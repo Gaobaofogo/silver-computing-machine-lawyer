@@ -111,13 +111,9 @@ def list_processos(
         stmt = stmt.where(Processo.data_autua <= data_autuacao_ate)
     if id_reclamado is not None:
         try:
-            rid = UUID(str(id_reclamado))
+            stmt = stmt.where(Processo.id_reclamado == UUID(str(id_reclamado)))
         except ValueError:
-            rid = None
-        if rid is not None:
-            stmt = stmt.where(Processo.id_reclamado == rid)
-        else:
-            stmt = stmt.where(False)
+            return [], 0  # id malformado: nenhum processo casa com o filtro
     stmt = stmt.order_by(Processo.created_at.desc(), Processo.processo_id.desc())
     return paginate(session, stmt, limit, offset)
 
@@ -241,7 +237,7 @@ def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=N
         try:
             stmt = stmt.where(MovimentoProcessual.processo_id == UUID(str(processo_id)))
         except ValueError:
-            return [], 0
+            return [], 0  # id malformado: nenhum movimento casa com o filtro
     if busca:
         termo = f"%{busca}%"
         stmt = stmt.where(or_(

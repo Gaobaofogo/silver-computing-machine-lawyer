@@ -124,3 +124,10 @@ def test_assistente_nao_recebe_valor_da_causa_na_pagina(client):
 def test_limit_e_offset_negativos_sao_rejeitados(client):
     assert client.get("/processos?limit=-1").status_code == 422
     assert client.get("/processos?offset=-1").status_code == 422
+
+
+def test_id_reclamado_invalido_nao_casa_com_nada(client):
+    _seed(("A", 1))
+    body = client.get("/processos?id_reclamado=nao-e-uuid").json()
+    assert body["processos"] == []
+    assert body["total"] == 0
