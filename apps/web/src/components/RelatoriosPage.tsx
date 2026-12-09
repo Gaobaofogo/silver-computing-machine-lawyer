@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
-import { ExportButtons } from './ExportButtons';
 import { Skeleton } from './ui/Skeleton';
 import { EmptyState } from './ui/EmptyState';
-import { Input } from './ui/Input';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
+import { useToast } from './ui/Toast';
 import { downloadCSV, toCSV, reportFilename } from '../lib/export';
 
 export interface EntityOption {
@@ -20,7 +19,7 @@ const ENTITY_OPTIONS: EntityOption[] = [
   { value: 'processos', label: 'Processos', endpoint: '/processos', pathKey: 'processos' },
   { value: 'clientes', label: 'Clientes', endpoint: '/clientes', pathKey: 'clientes' },
   { value: 'reclamados', label: 'Reclamados', endpoint: '/reclamados', pathKey: 'reclamados' },
-  { value: 'movimentacoes', label: 'Movimentações', endpoint: '/movimentacoes', pathKey: 'movimentacoes' },
+  { value: 'movimentacoes', label: 'Movimentações', endpoint: '/movimentos', pathKey: 'movimentos' },
 ];
 
 export const RelatoriosPage: React.FC = () => {
@@ -29,6 +28,7 @@ export const RelatoriosPage: React.FC = () => {
   const [dateTo, setDateTo] = useState('');
   const [format, setFormat] = useState<'csv' | 'pdf'>('csv');
   const [isGenerating, setIsGenerating] = useState(false);
+  const toast = useToast();
 
   const entity = ENTITY_OPTIONS.find((e) => e.value === entityType)!;
 
@@ -51,6 +51,10 @@ export const RelatoriosPage: React.FC = () => {
   const rows = rowsRaw ?? [];
   const apiError = error as (Error & { status?: number }) | null;
 
+  useEffect(() => {
+    if (apiError) toast.error(`Erro ao carregar dados: ${apiError.message || 'Erro desconhecido'}`);
+  }, [apiError, toast]);
+
   const columns = entityType === 'processos'
     ? ['numero_processo', 'id_area', 'id_rito', 'data_autuacao', 'valor_causa', 'status']
     : entityType === 'clientes'
@@ -68,6 +72,9 @@ export const RelatoriosPage: React.FC = () => {
       } else {
         printReport();
       }
+      toast.success('Relatório gerado.');
+    } catch {
+      toast.error('Não foi possível gerar o relatório.');
     } finally {
       setIsGenerating(false);
     }
@@ -81,11 +88,7 @@ export const RelatoriosPage: React.FC = () => {
         isolamento do escritório vinculado (ADR-0008).
       </p>
 
-      {apiError && <p role="alert" className="text-error text-sm p-2 bg-error/50 border border-error/25 rounded">
-        Erro ao carregar dados: {apiError.message || 'Erro desconhecido'}
-      </p>}
-
-      <Card className="p-6 rounded-lg bg-card shadow-sm border border-border">
+      <Card className="p-6">
         <form onSubmit={(e) => { e.preventDefault(); handleGenerate(); }} className="space-y-4">
           <div>
             <label htmlFor="relatorio-entidade" className="block text-sm font-medium mb-2">Entidade</label>
@@ -181,15 +184,4 @@ export default RelatoriosPage;
 
 function printReport(): void {
   window.print();
-}
-
-interface CardProps {
-  className?: string;
-  children?: React.ReactNode;
-}
-
-function Card({ className = '', children = '' }: CardProps) {
-  return (
-    <div className={`bg-card rounded-lg shadow-sm border border-border p-6 ${className}`}>{children}</div>
-  );
 }
