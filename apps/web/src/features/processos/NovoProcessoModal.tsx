@@ -6,14 +6,14 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../hooks/useAuth';
-import { apiErrorMessage, apiFetch } from '../lib/api';
-import { formatMoeda, maskCnpjLgpd, maskCpfLgpd, parseMoeda } from '../lib/masks';
-import { Area, AREA_LABELS, type CriarProcessoPayload, Rito, RITO_LABELS } from '../types/api';
-import { Field, SelectField, TextareaField, type Mask } from '../fields';
-import { Button } from '../ui/Button';
-import { Combobox, type ComboboxOption } from '../ui/Combobox';
-import { Modal } from '../ui/Modal';
+import { useAuth } from '../../hooks/useAuth';
+import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { formatMoeda, maskCnpjLgpd, maskCpfLgpd, parseMoeda } from '../../lib/masks';
+import { Area, AREA_LABELS, type CriarProcessoPayload, Rito, RITO_LABELS } from '../../types/api';
+import { Field, SelectField, TextareaField, type Mask } from '../../fields';
+import { Button } from '../../ui/Button';
+import { Combobox, type ComboboxOption } from '../../ui/Combobox';
+import { Modal } from '../../ui/Modal';
 
 interface ClienteOption { cliente_id: string; nome_completo: string; cpf?: string | null }
 interface ReclamadoOption {

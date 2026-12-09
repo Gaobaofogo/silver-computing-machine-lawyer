@@ -4,10 +4,10 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ProcessoList } from './ProcessoList';
-import { ToastProvider } from '../ui/Toast';
-import { useAuth as _useAuth } from '../hooks/useAuth';
+import { ToastProvider } from '../../ui/Toast';
+import { useAuth as _useAuth } from '../../hooks/useAuth';
 
-vi.mock('../hooks/useAuth', () => ({ useAuth: vi.fn() }));
+vi.mock('../../hooks/useAuth', () => ({ useAuth: vi.fn() }));
 const mockUseAuth = vi.mocked(_useAuth);
 
 const okJson = (o: unknown, status = 200) =>

@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ProcessoList } from '../../ProcessoList';
+import { ProcessoList } from '../../../features/processos/ProcessoList';
 import { ClienteList } from '../../../features/clientes/ClienteList';
 import { ReclamadoList } from '../../../features/reclamados/ReclamadoList';
 import { MovimentacaoList } from '../../MovimentacaoList';
