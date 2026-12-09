@@ -43,12 +43,19 @@ const renderIt = () => render(
 );
 
 describe('AdminVinculos Issue 02', () => {
+  let vinculosNoServidor = VINCULOS;
+
   beforeEach(() => {
+    vinculosNoServidor = VINCULOS;
     global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url === '/users' && method === 'GET') return Promise.resolve(okJson({ status: "listado", users: USERS }));
-      if (url === '/vinculos/me' && method === 'GET') return Promise.resolve(okJson({ status: "listado", vinculos: VINCULOS }));
+      if (url === '/vinculos/me' && method === 'GET') return Promise.resolve(okJson({ status: "listado", vinculos: vinculosNoServidor }));
+      if (url === '/vinculos/v1' && method === 'DELETE') {
+        vinculosNoServidor = vinculosNoServidor.filter((v) => v.vinculo_id !== 'v1');
+        return Promise.resolve(okJson({ status: 'deletado' }));
+      }
       if (url === '/escritorios' && method === 'GET') return Promise.resolve(okJson({ status: "listado", escritorios: ESCRITURIOS }));
       if (url === '/vinculos' && method === 'POST') return Promise.resolve(okJson({ status: 'ok' }, 201));
       return Promise.resolve(okJson({ detail: 'nf' }, 404));
@@ -91,12 +98,6 @@ describe('AdminVinculos Issue 02', () => {
     const officeSelector = screen.getByLabelText(/escritório/i);
     // Select first office option
     fireEvent.change(officeSelector, { target: { value: "e1" } });
-
-    const oabNumeroInput = screen.getByLabelText(/OAB número/i);
-    fireEvent.change(oabNumeroInput, { target: { value: "OAB-12345" } });
-
-    const oabUflabel = screen.getByLabelText(/OAB UF/i);
-    fireEvent.change(oabUflabel, { target: { value: "UF-RJ" } });
 
     const submitButton = screen.getByRole('button', { name: /vincular/i });
     fireEvent.click(submitButton);
@@ -149,5 +150,48 @@ describe('AdminVinculos Issue 02', () => {
         role: "assistente",
       });
     });
+  });
+
+  test('não pede OAB no formulário: a OAB vive no cadastro do usuário', async () => {
+    renderIt();
+    await screen.findByText('Gestão de Vínculos');
+    expect(screen.queryByLabelText(/OAB número/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/OAB UF/i)).not.toBeInTheDocument();
+  });
+
+  test('"Remover" envia DELETE /vinculos/{id} e a linha some da lista', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderIt();
+
+    await screen.findByText('Gestão de Vínculos');
+    expect(screen.getByText('e1', { selector: 'td' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /remover/i }));
+
+    await waitFor(() => {
+      const deleteCalls = (global.fetch as any).mock.calls.filter(
+        (call: any[]) => String(call[0]) === '/vinculos/v1' && call[1]?.method === 'DELETE'
+      );
+      expect(deleteCalls).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /remover/i })).not.toBeInTheDocument();
+    });
+    confirmSpy.mockRestore();
+  });
+
+  test('"Remover" cancelado no confirm não envia DELETE', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderIt();
+
+    await screen.findByText('Gestão de Vínculos');
+    fireEvent.click(screen.getByRole('button', { name: /remover/i }));
+
+    const deleteCalls = (global.fetch as any).mock.calls.filter(
+      (call: any[]) => call[1]?.method === 'DELETE'
+    );
+    expect(deleteCalls).toHaveLength(0);
+    expect(screen.getByRole('button', { name: /remover/i })).toBeInTheDocument();
+    confirmSpy.mockRestore();
   });
 });
