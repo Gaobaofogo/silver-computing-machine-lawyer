@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { FormProvider, useForm } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers, type UserOut } from '../hooks/useUsers';
+import { Field, SelectField } from '../fields';
 import { useToast } from './ui/Toast';
 import { useConfirm } from './ui/useConfirm';
 
@@ -38,6 +40,18 @@ interface EscritoriosResponse {
 
 type RoleOption = 'advogado' | 'assistente';
 
+interface VinculoForm {
+  login: string;
+  role: RoleOption;
+  escritorio_id: string;
+}
+
+const VAZIO: VinculoForm = { login: '', role: 'advogado', escritorio_id: '' };
+const ROLE_OPTIONS = [
+  { value: 'advogado', label: 'advogado' },
+  { value: 'assistente', label: 'assistente' },
+];
+
 const errMsg = (e: unknown) => {
   if (e instanceof ApiError) {
     const d = (e.body as any)?.detail;
@@ -52,11 +66,7 @@ export const AdminVinculos: React.FC = () => {
   const [erro, setErro] = useState<string | null>(null);
   const toast = useToast();
   const [carregando, setCarregando] = useState(false);
-  const [formValues, setFormValues] = useState({
-    login: '',
-    role: 'advogado' as RoleOption,
-    escritorio_id: '',
-  });
+  const form = useForm<VinculoForm>({ defaultValues: VAZIO });
 
   // O usuário do escritório atual vem da query de /vinculos/me
   const { data: vinculoData, isLoading: isVinculoLoading } = useQuery<VinculosEscritorioResponse>({
@@ -95,7 +105,7 @@ export const AdminVinculos: React.FC = () => {
     onSuccess: () => {
       toast.success('Vínculo criado.');
       setErro(null);
-      setFormValues({ login: '', role: 'advogado', escritorio_id: '' });
+      form.reset(VAZIO);
       void qc.invalidateQueries({ queryKey: ['vinculos'] });
     },
     onError: (e) => toast.error(errMsg(e)),
@@ -111,8 +121,7 @@ export const AdminVinculos: React.FC = () => {
     onError: (e) => toast.error(errMsg(e)),
   });
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (formValues: VinculoForm) => {
     setErro(null);
     setCarregando(true);
     try {
@@ -159,58 +168,26 @@ export const AdminVinculos: React.FC = () => {
         </div>
       )}
 
-      <form onSubmit={submit} className="flex flex-wrap gap-4 items-end max-w-lg">
-        <label className="text-sm font-semibold block">
-          Login do usuário
-          <input
-            value={formValues.login}
-            onChange={(e) => setFormValues({ ...formValues, login: e.target.value })}
-            required
-            className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-48"
-          />
-        </label>
-
-        <label className="text-sm font-semibold block">
-          Papel
-          <select
-            value={formValues.role}
-            onChange={(e) =>
-              setFormValues({ ...formValues, role: e.target.value as RoleOption })
-            }
-            className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-32"
-          >
-            <option value="advogado">advogado</option>
-            <option value="assistente">assistente</option>
-          </select>
-        </label>
-
-        <label className="text-sm font-semibold block">
-          Escritório
-          <select
-            value={formValues.escritorio_id}
-            onChange={(e) =>
-              setFormValues({ ...formValues, escritorio_id: e.target.value })
-            }
-            className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-48"
+      <FormProvider {...form}>
+        <form noValidate onSubmit={form.handleSubmit(submit)} className="flex flex-wrap gap-4 items-end max-w-lg">
+          <Field name="login" label="Login do usuário" required autoComplete="off" />
+          <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
+          <SelectField
+            name="escritorio_id"
+            label="Escritório"
+            placeholder="Selecione um escritório"
+            options={escritorios.map((esc) => ({ value: esc.id, label: `${esc.nome_fantasia} (${esc.id})` }))}
             disabled={escritorios.length === 0}
+          />
+          <button
+            type="submit"
+            disabled={carregando}
+            className="rounded bg-primary text-on-primary py-2 px-4 disabled:opacity-60"
           >
-            <option value="">Selecione um escritório</option>
-            {escritorios.map((esc) => (
-              <option key={esc.id} value={esc.id}>
-                {esc.nome_fantasia} ({esc.id})
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          type="submit"
-          disabled={carregando}
-          className="rounded bg-primary text-on-primary py-2 px-4 disabled:opacity-60"
-        >
-          {carregando ? 'Vinculando…' : 'Vincular'}
-        </button>
-      </form>
+            {carregando ? 'Vinculando…' : 'Vincular'}
+          </button>
+        </form>
+      </FormProvider>
 
       <table className="min-w-full text-sm border">
         <thead>
