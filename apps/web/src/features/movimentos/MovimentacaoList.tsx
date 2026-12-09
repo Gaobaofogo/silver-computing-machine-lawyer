@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiErrorMessage } from '../../lib/api';
+import { listLoadError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import type { Movimento } from '../../types/api';
 import { ExportButtons } from '../../ui/ExportButtons';
@@ -110,7 +110,7 @@ export const MovimentacaoList: React.FC = () => {
         rowKey={(m) => m.movimento_id}
         onRowClick={(m) => navigate(`/processos/${m.processo_id}`)}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar movimentações') : null}
+        error={list.error ? listLoadError(list.error, 'movimentações') : null}
         emptyState={<EmptyState title="Nenhuma movimentação encontrada." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />

@@ -123,3 +123,10 @@ export const apiErrorMessage = (err: unknown, fallback: string): string => {
   }
   return fallback;
 };
+
+/**
+ * Mensagem de falha ao carregar uma tela de lista (docs/glossario-erros.md):
+ * o `detail` do backend quando houver, senão "Erro ao carregar <itens>.".
+ */
+export const listLoadError = (err: unknown, items: string): string =>
+  apiErrorMessage(err, `Erro ao carregar ${items}.`);

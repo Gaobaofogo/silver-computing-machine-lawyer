@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
-import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useUsers } from './useUsers';
 import { controlClass, Field, SelectField } from '../../fields';
@@ -259,7 +259,7 @@ export const AdminVinculos: React.FC = () => {
         rows={list.rows}
         rowKey={(v) => v.vinculo_id}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar vínculos.') : null}
+        error={list.error ? listLoadError(list.error, 'vínculos') : null}
         emptyState={<EmptyState title="Nenhum vínculo encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />

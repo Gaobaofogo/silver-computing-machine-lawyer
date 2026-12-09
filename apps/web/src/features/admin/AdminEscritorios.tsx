@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
-import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import { Button } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
@@ -129,7 +129,7 @@ export const AdminEscritorios: React.FC = () => {
         rows={list.rows}
         rowKey={(e) => e.escritorio_id}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar escritórios.') : null}
+        error={list.error ? listLoadError(list.error, 'escritórios') : null}
         emptyState={<EmptyState title="Nenhum escritório encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />

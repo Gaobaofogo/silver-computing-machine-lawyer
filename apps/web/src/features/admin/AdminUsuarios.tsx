@@ -3,7 +3,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import type { UserOut } from './useUsers';
-import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import type { ResetSenhaResponse } from '../../types/api';
 import { Field, SelectField } from '../../fields';
 import { Badge } from '../../ui/Badge';
@@ -117,7 +117,7 @@ export const AdminUsuarios: React.FC = () => {
         rows={list.rows}
         rowKey={(u) => u.user_id}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar usuários.') : null}
+        error={list.error ? listLoadError(list.error, 'usuários') : null}
         emptyState={<EmptyState title="Nenhum usuário encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />

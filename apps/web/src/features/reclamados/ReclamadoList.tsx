@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiErrorMessage } from '../../lib/api';
+import { listLoadError } from '../../lib/api';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { Badge } from '../../ui/Badge';
@@ -113,7 +113,7 @@ export const ReclamadoList: React.FC = () => {
         rowKey={(r) => r.reclamado_id}
         onRowClick={(r) => navigate(`/reclamados/${r.reclamado_id}`)}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar reclamados') : null}
+        error={list.error ? listLoadError(list.error, 'reclamados') : null}
         emptyState={<EmptyState title="Nenhum reclamado encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />

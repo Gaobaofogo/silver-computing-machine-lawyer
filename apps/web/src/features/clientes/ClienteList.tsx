@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiDownload, apiErrorMessage } from '../../lib/api';
+import { apiDownload, apiErrorMessage, listLoadError } from '../../lib/api';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
@@ -204,7 +204,7 @@ export const ClienteList: React.FC = () => {
         rowKey={(c) => c.cliente_id}
         onRowClick={(c) => navigate(`/clientes/${c.cliente_id}`)}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar clientes') : null}
+        error={list.error ? listLoadError(list.error, 'clientes') : null}
         emptyState={<EmptyState title="Nenhum cliente encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />

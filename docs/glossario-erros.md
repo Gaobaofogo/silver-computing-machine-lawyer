@@ -9,6 +9,13 @@ semântica de cada um. Criado pela issue 04c (flag `ativo` no `User`).
 - `403` = problema de autorização (a credencial é válida, mas o acesso é recusado).
 - `404` = recurso inexistente/invisível (usado também como anti-enumeração em tenant).
 
+## Telas de lista (frontend)
+
+Quando a carga de uma tela de lista falha, a tabela mostra o `detail` do
+backend, se houver; senão, `Erro ao carregar <itens>.` (ex.: `Erro ao carregar
+processos.`). Todas as listas usam `listLoadError(error, '<itens>')` de
+`apps/web/src/lib/api.ts`.
+
 ## Autenticação e usuários
 
 | Status | Detail (case-insensitive) | Quando ocorre | Semântica |

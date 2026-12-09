@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiErrorMessage } from '../../lib/api';
+import { listLoadError } from '../../lib/api';
 import type { LogAcesso, LogsResponse } from '../../types/api';
 import { Button } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
@@ -56,7 +56,7 @@ export const AdminAuditoria: React.FC = () => {
         rows={list.rows}
         rowKey={(l) => l.log_id}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar logs.') : null}
+        error={list.error ? listLoadError(list.error, 'logs') : null}
         emptyState={<EmptyState title="Nenhum acesso registrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />

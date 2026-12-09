@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiErrorMessage } from '../../lib/api';
+import { listLoadError } from '../../lib/api';
 import { Area, Rito } from '../../types/api';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
@@ -145,7 +145,7 @@ export const ProcessoList: React.FC = () => {
         rowKey={(p) => p.processo_id}
         onRowClick={(p) => navigate(`/processos/${p.processo_id}`)}
         isLoading={list.isLoading}
-        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar processos (verifique os filtros).') : null}
+        error={list.error ? listLoadError(list.error, 'processos') : null}
         emptyState={<EmptyState title="Nenhum processo encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
