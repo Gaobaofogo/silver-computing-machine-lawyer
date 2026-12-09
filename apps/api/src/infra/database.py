@@ -716,33 +716,64 @@ def vinculo_to_dict(row) -> dict:
     }
 
 
+def paginate(session, stmt, limit=None, offset=None, keep=None):
+    """Executa `stmt` (já ordenado) e devolve `(linhas_da_pagina, total)` (ADR-0012).
+
+    `total` conta as linhas após os filtros, antes de limit/offset. Sem `limit`
+    devolve todas as linhas; `limit=0` devolve só o total. `keep` é um predicado
+    Python opcional para filtros que o SQL não consegue aplicar (campos cifrados,
+    ADR-0009); quando presente, filtra e fatia em memória.
+    """
+    from sqlalchemy import func
+
+    start = offset or 0
+    if keep is not None:
+        rows = [r for r in session.exec(stmt) if keep(r)]
+        stop = None if limit is None else start + limit
+        return rows[start:stop], len(rows)
+
+    total = session.exec(select(func.count()).select_from(stmt.order_by(None).subquery())).one()
+    if limit == 0:
+        return [], total
+    if start:
+        stmt = stmt.offset(start)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.exec(stmt)), total
+
+
 def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_civil=None, status=None, limit=None, offset=None):
-    """Lista clientes do escritório com filtros opcionais (tenant via escritorio_id)."""
-    from apps.api.src.models.cliente import Cliente
-    from apps.api.src.services.crypto import decrypt, is_encrypted
+    """Página de clientes do escritório: `(linhas, total)`.
+
+    Ordem alfabética por nome, `cliente_id` como desempate (ADR-0012). Os
+    filtros se somam; CPF é cifrado (ADR-0009), então é filtrado em Python.
+    """
+    from apps.api.src.models.cliente import Cliente, EstadoCivil, StatusCliente
+
     stmt = select(Cliente).where(Cliente.escritorio_id == _as_uuid(escritorio_id))
-    
-    if nome_completo is not None:
+    if nome_completo:
         stmt = stmt.where(Cliente.nome_completo.ilike(f"%{nome_completo}%"))
-    
-    # Aplicar filtro de CPF em Python (não no SQL) pois CPF está cifrado
-    if cpf is not None:
-        filtro = decrypt(cpf) if is_encrypted(cpf) else cpf
-        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        return [r for r in rows if r.cpf and filtro in (decrypt(r.cpf) if is_encrypted(r.cpf) else r.cpf)]
-    
-    if estado_civil is not None:
-        filtro = decrypt(estado_civil) if is_encrypted(estado_civil) else estado_civil
-        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        return [r for r in rows if r.estado_civil and r.estado_civil.value == str(filtro)]
-    
-    if status is not None:
-        filtro = decrypt(status) if is_encrypted(status) else status
-        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        # str() de um (str, Enum) devolve "StatusCliente.ATIVO" no Python >= 3.11: comparar pelo .value.
-        return [r for r in rows if r.status and getattr(r.status, "value", r.status) == str(filtro)]
-    
-    return list(session.exec(stmt.order_by(Cliente.created_at)))
+    try:
+        if estado_civil:
+            stmt = stmt.where(Cliente.estado_civil == EstadoCivil(estado_civil))
+        if status:
+            stmt = stmt.where(Cliente.status == StatusCliente(status))
+    except ValueError:
+        return [], 0  # valor fora do enum: nenhum cliente casa com o filtro
+    stmt = stmt.order_by(Cliente.nome_completo, Cliente.cliente_id)
+
+    keep = None
+    if cpf:
+        keep = lambda r: bool(r.cpf) and _contains_document(_dec_sensivel(r.cpf), cpf)  # noqa: E731
+    return paginate(session, stmt, limit, offset, keep)
+
+
+def _contains_document(value: str, filtro: str) -> bool:
+    """Busca parcial de documento: casa com ou sem pontuação ("529.982" ou "529982")."""
+    if filtro in value:
+        return True
+    digitos = "".join(ch for ch in filtro if ch.isdigit())
+    return bool(digitos) and digitos in "".join(ch for ch in value if ch.isdigit())
 
 
 def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, razao=None, nome=None, estado_civil=None, telefone=None, email=None):

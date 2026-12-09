@@ -5,7 +5,7 @@ import os
 import secrets
 import urllib.parse
 from uuid import UUID
-from fastapi import FastAPI, HTTPException, Depends, Response
+from fastapi import FastAPI, HTTPException, Depends, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 from apps.api.src.models.audit import LogsAcesso
@@ -168,13 +168,16 @@ def listar_clientes(
     cpf: str | None = None,
     estado_civil: str | None = None,
     status: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
+    limit: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista clientes do escritório do usuário logado com filtros opcionais."""
-    rows = list_clientes(
+    """Lista clientes do escritório do usuário logado com filtros opcionais.
+
+    ADR-0012: ordem alfabética, `limit`/`offset` opcionais e `total` (após os
+    filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
+    rows, total = list_clientes(
         db,
         user["escritorio_id"],
         nome_completo=nome_completo,
@@ -188,7 +191,7 @@ def listar_clientes(
     if user["role"] == "assistente":
         for c in clientes:
             c["cpf"] = mascara_cpf(c["cpf"])
-    return {"status": "listado", "clientes": clientes}
+    return {"status": "listado", "clientes": clientes, "total": total}
 
 
 # Rotas Reclamado — tenant resolve do vínculo do usuário logado
