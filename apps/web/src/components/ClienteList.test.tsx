@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
@@ -156,5 +156,209 @@ describe('ClienteList — Declaração de Hipossuficiência', () => {
     renderList();
     fireEvent.click(await botaoDeclaracao('João da Silva'));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+  });
+});
+
+describe('ClienteList — Contrato por Cliente', () => {
+  const ROWS = [
+    { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo' },
+    { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Ativo' },
+  ];
+  const PROCESSOS = [
+    { processo_id: 'p1', numero_processo: '0000123-45.2026.5.21.0011', data_autua: '2026-03-15', area: 'Direito do Trabalho', rito: 'Ordinário', reclamado_nome: 'ZORTEA CONSTRUÇÕES LTDA' },
+    { processo_id: 'p2', numero_processo: null, data_autua: null, area: 'Direito do Trabalho', rito: 'Sumaríssimo', reclamado_nome: 'ZORTEA CONSTRUÇÕES LTDA' },
+  ];
+  const pdf = (filename?: string) =>
+    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+      status: 200,
+      headers: filename
+        ? { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` }
+        : { 'Content-Type': 'application/pdf' },
+    });
+
+  let downloads: string[];
+  let listingResponse: () => Promise<Response>;
+  let contratoResponse: () => Promise<Response>;
+
+  const fetchedUrls = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+
+  beforeEach(() => {
+    downloads = [];
+    listingResponse = () => Promise.resolve(okJson({ processos: PROCESSOS }));
+    contratoResponse = () => Promise.resolve(pdf('contrato_por_cliente_c1_p1.pdf'));
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: ROWS }));
+      if (/^\/reports\/contrato\/[^/?]+\/processos$/.test(url)) return listingResponse();
+      if (url.startsWith('/reports/contrato/')) return contratoResponse();
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const abrirDialogo = async (nome = 'João da Silva') => {
+    fireEvent.click(await screen.findByRole('button', { name: `Gerar Contrato por Cliente para ${nome}` }));
+    return screen.findByRole('dialog', { name: `Contrato por Cliente — ${nome}` });
+  };
+
+  test('o botão abre o diálogo e consulta os processos daquele cliente', async () => {
+    renderList();
+    await abrirDialogo('Maria Oliveira');
+    await waitFor(() => expect(fetchedUrls()).toContain('/reports/contrato/c2/processos'));
+    expect(fetchedUrls()).not.toContain('/reports/contrato/c1/processos');
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+  });
+
+  test('lista os processos como opções com reclamado, área, rito, número e autuação', async () => {
+    renderList();
+    const dialog = await abrirDialogo();
+    const opcoes = await within(dialog).findAllByRole('radio');
+    expect(opcoes).toHaveLength(2);
+    expect(opcoes[0]).toHaveAccessibleName(
+      'ZORTEA CONSTRUÇÕES LTDA · Direito do Trabalho · Ordinário nº 0000123-45.2026.5.21.0011 autuado em 15/03/2026',
+    );
+    expect(opcoes[1]).toHaveAccessibleName('ZORTEA CONSTRUÇÕES LTDA · Direito do Trabalho · Sumaríssimo');
+    expect(opcoes.every((o) => !(o as HTMLInputElement).checked)).toBe(true);
+  });
+
+  test('sem processos mostra a mensagem de vazio', async () => {
+    listingResponse = () => Promise.resolve(okJson({ processos: [] }));
+    renderList();
+    const dialog = await abrirDialogo();
+    expect(await within(dialog).findByText('Este cliente não possui processos cadastrados.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Gerar' })).toBeDisabled();
+  });
+
+  test('mostra carregamento enquanto a lista não chega', async () => {
+    let release!: () => void;
+    listingResponse = () => new Promise((r) => { release = () => r(okJson({ processos: PROCESSOS })); });
+    renderList();
+    const dialog = await abrirDialogo();
+    expect(await within(dialog).findByText('Carregando processos...')).toBeInTheDocument();
+    release();
+    expect(await within(dialog).findAllByRole('radio')).toHaveLength(2);
+    expect(within(dialog).queryByText('Carregando processos...')).not.toBeInTheDocument();
+  });
+
+  test('erro na listagem mostra o detail do backend no diálogo', async () => {
+    listingResponse = () => Promise.resolve(okJson({ detail: 'apenas advogados vinculados ao escritório podem gerar o contrato' }, 403));
+    renderList();
+    const dialog = await abrirDialogo();
+    expect(await within(dialog).findByText(/apenas advogados vinculados ao escritório podem gerar o contrato/)).toBeInTheDocument();
+  });
+
+  test('"Gerar" só habilita após escolher; gera com id_processo e baixa com o nome do servidor', async () => {
+    renderList();
+    const dialog = await abrirDialogo();
+    const gerar = within(dialog).getByRole('button', { name: 'Gerar' });
+    expect(gerar).toBeDisabled();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[1]);
+    expect(gerar).toBeEnabled();
+    fireEvent.click(gerar);
+    await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p1.pdf']));
+    const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]).startsWith('/reports/contrato/c1?'));
+    expect(call[0]).toBe('/reports/contrato/c1?id_processo=p2');
+    expect(call[1]).toMatchObject({ credentials: 'include' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+  });
+
+  test('sem Content-Disposition baixa com o nome padrão', async () => {
+    contratoResponse = () => Promise.resolve(pdf());
+    renderList();
+    const dialog = await abrirDialogo();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[1]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar' }));
+    await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p2.pdf']));
+  });
+
+  const escolherEGerar = async (dialog: HTMLElement) => {
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar' }));
+  };
+
+  test('durante a geração mostra "Gerando..." e bloqueia novo clique', async () => {
+    let release!: () => void;
+    contratoResponse = () => new Promise((r) => { release = () => r(pdf('contrato_por_cliente_c1_p1.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    const gerando = await within(dialog).findByRole('button', { name: 'Gerando...' });
+    expect(gerando).toBeDisabled();
+    expect(gerando).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(gerando);
+    expect(fetchedUrls().filter((u) => u.startsWith('/reports/contrato/c1?'))).toHaveLength(1);
+    release();
+    await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p1.pdf']));
+  });
+
+  test('durante a geração o botão da linha mostra "Gerando..." e fica desabilitado', async () => {
+    let release!: () => void;
+    contratoResponse = () => new Promise((r) => { release = () => r(pdf('contrato_por_cliente_c1_p1.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    const linha = screen.getByRole('button', { name: 'Gerar Contrato por Cliente para João da Silva' });
+    await waitFor(() => expect(linha).toHaveTextContent('Gerando...'));
+    expect(linha).toBeDisabled();
+    expect(linha).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Gerar Contrato por Cliente para Maria Oliveira' })).toHaveTextContent('Contrato por Cliente');
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(linha).toHaveTextContent('Contrato por Cliente');
+    expect(linha).toBeEnabled();
+  });
+
+  test('durante a geração Cancelar, X e o fundo não fecham o diálogo', async () => {
+    let release!: () => void;
+    contratoResponse = () => new Promise((r) => { release = () => r(pdf('contrato_por_cliente_c1_p1.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    await within(dialog).findByRole('button', { name: 'Gerando...' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    fireEvent.click(dialog.querySelector('[aria-hidden="true"]')!);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p1.pdf']));
+  });
+
+  test('erro na geração mostra o detail do backend no diálogo e não baixa', async () => {
+    contratoResponse = () => Promise.resolve(okJson({ detail: 'OAB do advogado não cadastrada' }, 409));
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    expect(await within(dialog).findByText(/OAB do advogado não cadastrada/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Gerar' })).toBeEnabled();
+    expect(downloads).toEqual([]);
+  });
+
+  test('401 na geração redireciona para /login', async () => {
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as any);
+    contratoResponse = () => Promise.resolve(okJson({ detail: 'não autenticado' }, 401));
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+  });
+
+  test('"Cancelar" fecha o diálogo sem gerar', async () => {
+    renderList();
+    const dialog = await abrirDialogo();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchedUrls().some((u) => u.startsWith('/reports/contrato/c1?'))).toBe(false);
+    expect(downloads).toEqual([]);
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
   });
 });

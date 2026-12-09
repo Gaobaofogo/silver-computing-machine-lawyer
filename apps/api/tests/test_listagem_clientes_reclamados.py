@@ -95,6 +95,15 @@ class TestListagemClientes:
         body = resp.json()
         assert len(body["clientes"]) == 1
 
+    def test_get_clientes_filtra_por_status(self):
+        """Seam: GET /clientes?status=Ativo (usado pelo modal Novo Processo) retorna os ativos."""
+        client = TestClient(app)
+        client.post("/clientes", json=_cliente_json())
+        resp = client.get("/clientes?status=Ativo")
+        assert resp.status_code == 200
+        assert len(resp.json()["clientes"]) == 1
+        assert client.get("/clientes?status=Inativo").json()["clientes"] == []
+
     def test_get_clientes_rejeita_filtros_sem_resultado(self):
         """Seam: GET /clientes com filtros que nao correspondem retorna lista vazia."""
         client = TestClient(app)

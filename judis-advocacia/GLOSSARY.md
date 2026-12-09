@@ -254,6 +254,8 @@ classDiagram
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9).
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
 - **Procuração por Cliente** é o documento (PDF) em que o **CadastroCliente** é o **outorgante** e o **advogado vinculado** que a emite é o **outorgado** (nome, OAB e endereço do Escritório). Só um usuário com vínculo `advogado` e **Oab** cadastrada pode emiti-la; `assistente` não emite, e o admin só emite após auto-vincular-se como advogado.
+- **Contrato por Cliente** é o contrato de honorários (PDF) de **um Processo**, emitido por um **advogado vinculado**, que é o seu **Contratado** (nome, OAB e endereço do Escritório). Mesmas regras de emissão da Procuração: só vínculo `advogado` com **Oab** cadastrada.
+- **Contratante** é o **CadastroCliente** do Processo no Contrato por Cliente.
 
 ### 6.2 Modelo detalhado — namespace `Processos`
 

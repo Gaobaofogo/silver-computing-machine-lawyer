@@ -10,6 +10,7 @@ from apps.api.src.models.auth import Role, User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.services.auth import create_user
+from apps.api.tests._partes import seed_partes
 
 PW = "Admin#2026a"
 
@@ -54,10 +55,9 @@ def _login(client, login):
     return r.cookies.get("access_token")
 
 
-def _payload(**over):
+def _payload(client, token, **over):
     base = {
-        "id_cliente": "11111111-1111-1111-1111-111111111111",
-        "id_reclamado": "22222222-2222-2222-2222-222222222222",
+        **seed_partes(client, {"access_token": token}),
         "numero_processo": "0001234-56.2026.8.06.0001",
         "data_autua": "2026-11-09",
         "valor_causa": 15000.50,
@@ -72,25 +72,25 @@ def _payload(**over):
 
 def test_assistente_com_valor_causa_403(client):
     token = _login(client, "ass@test")
-    r = client.post("/processos", json=_payload(), cookies={"access_token": token})
+    r = client.post("/processos", json=_payload(client, token), cookies={"access_token": token})
     assert r.status_code == 403
 
 
 def test_advogado_com_valor_causa_201(client):
     token = _login(client, "adv@test")
-    r = client.post("/processos", json=_payload(numero_processo="0001234-57.2026.8.06.0001"), cookies={"access_token": token})
+    r = client.post("/processos", json=_payload(client, token, numero_processo="0001234-57.2026.8.06.0001"), cookies={"access_token": token})
     assert r.status_code == 201
 
 
 def test_admin_com_valor_causa_201(client):
     token = _login(client, "admin@test")
-    r = client.post("/processos", json=_payload(numero_processo="0001234-58.2026.8.06.0001"), cookies={"access_token": token})
+    r = client.post("/processos", json=_payload(client, token, numero_processo="0001234-58.2026.8.06.0001"), cookies={"access_token": token})
     assert r.status_code == 201
 
 
 def test_assistente_sem_valor_causa_201(client):
     token = _login(client, "ass@test")
-    payload = _payload()
+    payload = _payload(client, token)
     payload.pop("valor_causa")
     r = client.post("/processos", json=payload, cookies={"access_token": token})
     assert r.status_code == 201

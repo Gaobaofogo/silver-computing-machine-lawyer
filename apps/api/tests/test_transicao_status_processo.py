@@ -13,6 +13,8 @@ from apps.api.src.infra import database
 from apps.api.src.services.processo import transicionar_status, transicoes_permitidas
 from apps.api.src.models.processo import StatusProcesso
 
+from apps.api.tests._partes import seed_partes
+
 TEST_ESCRITORIO_ID = "00000000-0000-0000-0000-000000000099"
 
 _PAYLOAD = {
@@ -27,7 +29,7 @@ _PAYLOAD = {
 
 
 def _proc(client, payload=None):
-    payload = payload or _PAYLOAD
+    payload = {**(payload or _PAYLOAD), **seed_partes(client)}
     r = client.post("/processos", json=payload)
     assert r.status_code == 201
     return r.json()["processo"]["id"]

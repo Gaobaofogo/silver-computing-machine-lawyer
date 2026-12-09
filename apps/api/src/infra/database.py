@@ -66,12 +66,13 @@ def create_processo(session, payload, escritorio_id):
         id_reclamado=payload.id_reclamado,
         numero_processo=payload.numero_processo,
         data_autua=payload.data_autua,
-        valor_causa=Decimal(str(payload.valor_causa)),
         id_area=payload.id_area,
         id_rito=payload.id_rito,
         status=payload.status,
         observacao=payload.observacao,
     )
+    if payload.valor_causa is not None:
+        row.valor_causa = Decimal(str(payload.valor_causa))
     session.add(row)
     session.commit()
     session.refresh(row)
@@ -111,6 +112,27 @@ def list_processos(
         else:
             stmt = stmt.where(False)
     return list(session.exec(stmt.order_by(Processo.created_at)))
+
+
+def list_processos_do_cliente(session, escritorio_id, cliente_id):
+    """Processos de um Cliente no tenant, com o Reclamado de cada um (ou None).
+
+    Ordem: data de autuação decrescente (nulas por último), depois criação decrescente.
+    """
+    from apps.api.src.models.processo import Processo
+    from apps.api.src.models.reclamado import Reclamado
+    stmt = (
+        select(Processo, Reclamado)
+        .join(Reclamado, Reclamado.reclamado_id == Processo.id_reclamado, isouter=True)
+        .where(Processo.id_escritorio == _as_uuid(escritorio_id))
+        .where(Processo.id_cliente == _as_uuid(cliente_id))
+        .order_by(
+            Processo.data_autua.is_(None),
+            Processo.data_autua.desc(),
+            Processo.created_at.desc(),
+        )
+    )
+    return list(session.exec(stmt))
 
 
 def get_processo(session, processo_id: str):
@@ -420,6 +442,7 @@ def create_reclamado(session, payload, escritorio_id):
         cpf=_enc_sensivel(payload.cpf),
         cnpj=_enc_sensivel(payload.cnpj),
         razao=payload.razao,
+        nome=payload.nome,
         endereco=_endereco_for_payload(payload.endereco),
     )
     session.add(row)
@@ -454,6 +477,7 @@ def update_reclamado(session, reclamado_id, payload, escritorio_id=None):
     row.cpf = _enc_sensivel(payload.cpf)
     row.cnpj = _enc_sensivel(payload.cnpj)
     row.razao = payload.razao
+    row.nome = payload.nome
     row.endereco = _endereco_for_payload(payload.endereco)
     row.updated_at = datetime.now().astimezone()
     session.add(row)
@@ -487,6 +511,7 @@ def reclamado_to_dict(row) -> dict:
         "cpf": _dec_sensivel(row.cpf),
         "cnpj": _dec_sensivel(row.cnpj),
         "razao": row.razao,
+        "nome": row.nome,
         "endereco": endereco_dict,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -714,7 +739,8 @@ def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_c
     if status is not None:
         filtro = decrypt(status) if is_encrypted(status) else status
         rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        return [r for r in rows if r.status and str(r.status) == str(filtro)]
+        # str() de um (str, Enum) devolve "StatusCliente.ATIVO" no Python >= 3.11: comparar pelo .value.
+        return [r for r in rows if r.status and getattr(r.status, "value", r.status) == str(filtro)]
     
     return list(session.exec(stmt.order_by(Cliente.created_at)))
 

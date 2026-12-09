@@ -16,10 +16,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color, HexColor, black
+from reportlab.lib.enums import TA_JUSTIFY
 from reportlab.lib.fonts import tt2ps
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfbase.pdfmetrics import (
     getRegisteredFontNames,
@@ -30,18 +33,24 @@ from reportlab.pdfbase.pdfmetrics import (
 )
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
+from reportlab.platypus import Paragraph
 
 from apps.api.src.infra.database import decrypt_sensitive
 from apps.api.src.models.auth import User
 from apps.api.src.models.cliente import Cliente
 from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.processo import Processo
+from apps.api.src.models.reclamado import Reclamado
 from apps.api.src.services.report import ensure_fonts
 from apps.api.src.services.report_format import (
+    format_area,
+    format_cnpj,
     format_cpf,
     format_endereco,
     format_estado_civil,
     format_office_contact,
     format_phone,
+    format_rito,
 )
 
 logger = logging.getLogger(__name__)
@@ -75,6 +84,15 @@ class DadosOutorgado:
     endereco_profissional: str
     telefone: str
     email: str
+
+
+@dataclass(frozen=True)
+class DadosObjetoContrato:
+    """Objeto do Contrato por Cliente: strings prontas para exibição, vazias se ausentes."""
+    rito: str
+    reclamado_nome: str
+    reclamado_documento: str
+    area: str
 
 
 Fonts = tuple[str, str, str]  # (regular, negrito, itálico)
@@ -251,6 +269,64 @@ def draw_author_block(p: Page, style: FieldStyle, rows: Sequence[AuthorRow]) -> 
     return last
 
 
+# Ficha do Cliente da Procuração e do Contrato: mesmas colunas nos dois
+# relatórios (sem Telefone; Observações em toda a largura). Só os y das linhas
+# de rótulo e o FieldStyle mudam.
+_CLIENTE_LEFT_COL = 50
+_CLIENTE_ESTADO_CIVIL_COL = 324
+_CLIENTE_PROFISSAO_COL = 417
+_CLIENTE_RIGHT_COL = 433  # CPF
+_CLIENTE_COLUMN_GAP = 5
+_CLIENTE_NOME_WIDTH = 270
+_CLIENTE_WIDE_WIDTH = 378
+_CLIENTE_FULL_WIDTH = 552 - _CLIENTE_LEFT_COL
+
+
+def draw_cliente_block(p: Page, style: FieldStyle, label_rows_y: Sequence[float],
+                       d: DadosCliente) -> float:
+    """Ficha do Cliente (Procuração e Contrato) nas linhas `label_rows_y`; devolve a última linha base."""
+    rows = [
+        [(_CLIENTE_LEFT_COL, _CLIENTE_NOME_WIDTH, "Informações do Autor", d.nome),
+         (_CLIENTE_ESTADO_CIVIL_COL,
+          _CLIENTE_PROFISSAO_COL - _CLIENTE_ESTADO_CIVIL_COL - _CLIENTE_COLUMN_GAP,
+          "Estado Civil", d.estado_civil),
+         (_CLIENTE_PROFISSAO_COL, RIGHT_MARGIN - _CLIENTE_PROFISSAO_COL, "Profissão", d.profissao)],
+        [(_CLIENTE_LEFT_COL, _CLIENTE_WIDE_WIDTH, "Endereço", d.endereco),
+         (_CLIENTE_RIGHT_COL, RIGHT_MARGIN - _CLIENTE_RIGHT_COL, "CPF", d.cpf)],
+        [(_CLIENTE_LEFT_COL, _CLIENTE_FULL_WIDTH, "Observações", d.observacoes)],
+    ]
+    return draw_author_block(p, style, list(zip(label_rows_y, rows)))
+
+
+class BaselineParagraph:
+    """Parágrafo do ReportLab posicionado pela primeira linha base.
+
+    `bullet` (opcional) é desenhado em `bullet_indent` com o texto recuado
+    `left_indent`, ambos relativos a `x`. `depth` é a extensão abaixo da
+    primeira linha base; `lines`, o número de linhas.
+    """
+
+    def __init__(self, p: Page, markup: str, *, x: float, width: float, size: float,
+                 leading: float, alignment=TA_JUSTIFY, bullet: str | None = None,
+                 left_indent: float = 0, bullet_indent: float = 0):
+        style = ParagraphStyle(
+            "body", fontName=p.regular, fontSize=size, leading=leading,
+            alignment=alignment, textColor=black, leftIndent=left_indent,
+            bulletIndent=bullet_indent, bulletFontName=p.regular, bulletFontSize=size,
+        )
+        self._p = p
+        self._x = x
+        self._size = size
+        self._para = Paragraph(markup, style, bulletText=bullet)
+        _, self._height = self._para.wrap(width, PAGE_H)
+        self.lines = max(len(self._para.blPara.lines), 1)
+        self.depth = self._height - leading
+
+    def draw(self, first_baseline: float) -> None:
+        top = first_baseline - self._size  # o Paragraph põe a 1ª linha base fontSize abaixo do topo
+        self._para.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
+
+
 def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: float,
                 number_right: float) -> None:
     """Régua do rodapé + "Página X de Y" alinhado à direita."""
@@ -259,15 +335,44 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
+# --- Qualificação do advogado (Procuração e Contrato) --------------------------
+# Parágrafo de acordo que segue a qualificação nos dois relatórios (palavra por
+# palavra do Access; erros mantidos de propósito).
+AGREEMENT_TEXT = (
+    "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
+    "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
+    "e sucessores:"
+)
+
+
+def qualification_markup(o: DadosOutorgado, bold_font: str, ending: str = ".") -> str:
+    """Frase de qualificação do advogado (markup do Paragraph; valores escapados).
+
+    "Fone" e "e-mail" são omitidos quando vazios; `ending` fecha a frase.
+    """
+    clauses = [
+        f'<font name="{bold_font}">{escape(o.nome.upper())}</font>',
+        "advogado(a)",
+        f"inscrito(a) na OAB/{escape(o.oab_uf)} sob o nº {escape(o.oab_numero)}",
+        f"com escritório profissional situado à {escape(o.endereco_profissional)}",
+    ]
+    if o.telefone:
+        clauses.append(f"Fone: {escape(o.telefone)}")
+    if o.email:
+        clauses.append(f"e-mail {escape(o.email)}")
+    return ", ".join(clauses) + ending
+
+
 # Paginação: o conteúdo após a ficha flui em blocos indivisíveis. Um bloco que
-# não cabe acima do rodapé vai para uma nova página que repete o título (sem
-# timbre), como o cabeçalho de página do Access.
+# não cabe acima do rodapé vai para uma nova página que começa com
+# `draw_title` (sem timbre), como o cabeçalho de página do Access; com
+# `draw_title=None` a página de continuação começa direto no conteúdo.
 class Flow:
     """Posiciona blocos em sequência, quebrando página quando não cabem."""
 
     def __init__(self, p: Page, y: float, total: int, *,
                  content_limit_y: float, continuation_top_y: float,
-                 draw_title: Callable[[Page], None],
+                 draw_title: Callable[[Page], None] | None,
                  draw_footer: Callable[[Page, int, int], None]):
         self.p = p
         self.y = y
@@ -289,7 +394,8 @@ class Flow:
         if y + height > self._content_limit_y:
             self.close_page()
             self.page += 1
-            self._draw_title(self.p)
+            if self._draw_title is not None:
+                self._draw_title(self.p)
             y = self._continuation_top_y
         draw(y)
         self.y = y + height
@@ -369,4 +475,29 @@ def build_outorgado(user: User, escritorio: Escritorio) -> DadosOutorgado:
         endereco_profissional=escritorio.endereco or "",
         telefone=format_phone(escritorio.telefone),
         email=escritorio.email or "",
+    )
+
+
+def reclamado_display_name(reclamado: Reclamado | None) -> str:
+    """Nome de exibição do Reclamado: `nome` (pessoa física) ou `razao` (jurídica); vazio se ausente."""
+    if reclamado is None:
+        return ""
+    return (reclamado.nome if reclamado.tipo == "pf" else reclamado.razao) or ""
+
+
+def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObjetoContrato:
+    """Processo + Reclamado → objeto do Contrato por Cliente.
+
+    Pessoa física: `nome` + CPF; pessoa jurídica: `razao` + CNPJ. Levanta
+    `SensitiveDataError` se o documento cifrado do Reclamado não puder ser decifrado.
+    """
+    if reclamado.tipo == "pf":
+        documento = format_cpf(decrypt_sensitive(reclamado.cpf))
+    else:
+        documento = format_cnpj(decrypt_sensitive(reclamado.cnpj))
+    return DadosObjetoContrato(
+        rito=format_rito(processo.id_rito),
+        reclamado_nome=reclamado_display_name(reclamado),
+        reclamado_documento=documento,
+        area=format_area(processo.id_area),
     )

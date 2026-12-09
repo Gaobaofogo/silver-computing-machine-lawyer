@@ -1,3 +1,4 @@
+import dataclasses
 from datetime import datetime, timezone
 
 import os
@@ -26,7 +27,7 @@ from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSch
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
-    list_processos,
+    list_processos, list_processos_do_cliente,
     create_cliente, delete_cliente, get_cliente, update_cliente, list_clientes,
     create_reclamado, delete_reclamado, get_reclamado, update_reclamado, list_reclamados,
     cliente_to_dict, reclamado_to_dict,
@@ -58,12 +59,16 @@ from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_recl
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
+    build_objeto_contrato,
     build_outorgado,
     build_report_inputs,
     read_report_logo,
+    reclamado_display_name,
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
+from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
+from apps.api.src.services.report_format import format_area, format_rito
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -79,6 +84,22 @@ except Exception:
 def _tenant_matches(row_escritorio_id, user) -> bool:
     """True se o registro pertence ao escritório do usuário logado (comparação por str)."""
     return user.get("escritorio_id") is not None and str(row_escritorio_id) == str(user["escritorio_id"])
+
+
+def _parse_uuid(value: str, field: str) -> UUID:
+    """UUID do parâmetro `field`, ou 422 "<field> em formato inválido"."""
+    try:
+        return UUID(value)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail=f"{field} em formato inválido")
+
+
+def _get_cliente_do_escritorio(db, cliente_uuid: UUID, user):
+    """Cliente do escritório do usuário logado, ou 404 (inexistente ou de outro tenant)."""
+    row = get_cliente(db, str(cliente_uuid))
+    if row is None or not _tenant_matches(row.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+    return row
 
 
 def _membro_ou_admin(user, escritorio_id: str, db) -> bool:
@@ -249,6 +270,12 @@ def listar_reclamados(
 def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = Depends(get_db)):
     if p.valor_causa is not None and not can_alter_valor_causa(user["role"]):
         raise HTTPException(status_code=403, detail="apenas advogado ou admin pode informar valor da causa")
+    cliente = get_cliente(db, p.id_cliente)
+    if cliente is None or not _tenant_matches(cliente.escritorio_id, user):
+        raise HTTPException(status_code=422, detail="cliente não encontrado no escritório")
+    reclamado = get_reclamado(db, p.id_reclamado)
+    if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
+        raise HTTPException(status_code=422, detail="reclamado não encontrado no escritório")
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
@@ -745,14 +772,8 @@ def relatorio_procuracao(
 
     Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
     """
-    try:
-        cliente_uuid = UUID(id_cliente)
-    except (ValueError, AttributeError):
-        raise HTTPException(status_code=422, detail="id_cliente em formato inválido")
-
-    row = get_cliente(db, str(cliente_uuid))
-    if row is None or not _tenant_matches(row.escritorio_id, user):
-        raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    row = _get_cliente_do_escritorio(db, cliente_uuid, user)
 
     escritorio = get_escritorio(db, user["escritorio_id"])
     if escritorio is None:
@@ -775,6 +796,107 @@ def relatorio_procuracao(
     )
 
     filename = f"procuracao_por_cliente_{cliente_uuid}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+@app.get(
+    "/reports/contrato/{id_cliente}/processos",
+    dependencies=[Depends(require_vinculo_role(
+        "advogado", "apenas advogados vinculados ao escritório podem gerar o contrato",
+    ))],
+)
+def relatorio_contrato_processos(
+    id_cliente: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Processos selecionáveis do Cliente para o diálogo do Contrato por Cliente.
+
+    Só rótulos de exibição e o nome do Reclamado: nunca valor da causa,
+    documentos ou observações.
+    """
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    _get_cliente_do_escritorio(db, cliente_uuid, user)
+
+    processos = [
+        {
+            "processo_id": str(processo.processo_id),
+            "numero_processo": processo.numero_processo,
+            "data_autua": processo.data_autua.isoformat() if processo.data_autua else None,
+            "area": format_area(processo.id_area),
+            "rito": format_rito(processo.id_rito),
+            "reclamado_nome": reclamado_display_name(reclamado),
+        }
+        for processo, reclamado in list_processos_do_cliente(db, user["escritorio_id"], cliente_uuid)
+    ]
+    return {"processos": processos}
+
+@app.get(
+    "/reports/contrato/{id_cliente}",
+    dependencies=[Depends(require_vinculo_role(
+        "advogado", "apenas advogados vinculados ao escritório podem gerar o contrato",
+    ))],
+)
+def relatorio_contrato(
+    id_cliente: str,
+    id_processo: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera o Contrato por Cliente em PDF para um Processo do Cliente.
+
+    O contratado é o advogado logado. Cliente e Processo são filtrados pelo
+    escritório do usuário; um Processo de outro Cliente é tratado como inexistente.
+    """
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    processo_uuid = _parse_uuid(id_processo, "id_processo")
+    cliente = _get_cliente_do_escritorio(db, cliente_uuid, user)
+
+    processo = get_processo(db, str(processo_uuid))
+    if (
+        processo is None
+        or not _tenant_matches(processo.id_escritorio, user)
+        or processo.id_cliente != cliente_uuid
+    ):
+        raise HTTPException(status_code=404, detail="Processo não encontrado para este cliente")
+
+    reclamado = get_reclamado(db, processo.id_reclamado)
+    if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
+        raise HTTPException(status_code=404, detail="Reclamado do processo não encontrado")
+
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+
+    advogado = get_user(db, user["user_id"])
+    if advogado is None or not advogado.oab_numero or not advogado.oab_uf:
+        raise HTTPException(status_code=409, detail="OAB do advogado não cadastrada")
+
+    try:
+        timbre, contratante = build_report_inputs(cliente, escritorio, read_report_logo())
+    except SensitiveDataError:
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível decifrar os dados sensíveis do cliente",
+        )
+    try:
+        objeto = build_objeto_contrato(processo, reclamado)
+    except SensitiveDataError:
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível decifrar os dados sensíveis do reclamado",
+        )
+    # No contrato, as Observações da ficha são as do Processo, não as do Cliente.
+    contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
+    pdf_bytes = generate_contrato_por_cliente(
+        timbre, contratante, build_outorgado(advogado, escritorio), objeto,
+        datetime.now(ZoneInfo("America/Fortaleza")),
+    )
+
+    filename = f"contrato_por_cliente_{cliente_uuid}_{processo_uuid}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

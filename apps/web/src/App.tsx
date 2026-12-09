@@ -15,7 +15,6 @@ import { useQuery, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { queryClient } from './lib/queryClient';
 import { ProcessoList } from './components/ProcessoList';
-import { CriarProcesso } from './components/CriarProcesso';
 import { AdminAuditoria } from './components/AdminAuditoria';
 import { AdminUsuarios } from './components/AdminUsuarios';
 import { AdminEscritorios } from './components/AdminEscritorios';
@@ -110,7 +109,7 @@ function App() {
                 <Route path="/login" element={<LoginForm />} />
                 <Route path="/welcome" element={<WelcomePage />} />
                 <Route path="/processos" element={<ProcessoList />} />
-                <Route path="/processos/novo" element={<RequireRole roles={['admin', 'advogado']}><CriarProcesso /></RequireRole>} />
+                <Route path="/processos/novo" element={<Navigate to="/processos?novo=1" replace />} />
                 <Route path="/processos/:id" element={<ProcessoDetalhePage />} />
                 <Route path="/clientes" element={<ClienteList />} />
                 <Route path="/clientes/novo" element={<RequireRole roles={['admin', 'advogado']}><CadastroClientePage /></RequireRole>} />

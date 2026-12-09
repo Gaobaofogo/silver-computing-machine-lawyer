@@ -17,6 +17,35 @@ export enum Rito {
   Especial = 'Especial',
 }
 
+/** Rótulos legíveis (com acentos) das Áreas; o valor enviado à API é o do enum. */
+export const AREA_LABELS: Record<Area, string> = {
+  [Area.Trabalhista]: 'Trabalhista',
+  [Area.Civel]: 'Cível',
+  [Area.Previdenciario]: 'Previdenciário',
+  [Area.Tributario]: 'Tributário',
+  [Area.Penal]: 'Penal',
+};
+
+/** Rótulos legíveis (com acentos) dos Ritos; o valor enviado à API é o do enum. */
+export const RITO_LABELS: Record<Rito, string> = {
+  [Rito.Ordinario]: 'Ordinário',
+  [Rito.Sumario]: 'Sumário',
+  [Rito.Especial]: 'Especial',
+};
+
+/** Corpo de `POST /processos`: opcionais são omitidos quando vazios; `status` nunca é enviado. */
+export interface CriarProcessoPayload {
+  id_cliente: string;
+  id_reclamado: string;
+  id_area: Area;
+  id_rito: Rito;
+  numero_processo?: string;
+  data_autua?: string;
+  /** Decimal simples (`"10000.00"`); só advogado e admin enviam. */
+  valor_causa?: string;
+  observacao?: string;
+}
+
 export enum EstadoCivil {
   Solteiro = 'Solteiro',
   Casado = 'Casado',
@@ -111,6 +140,17 @@ export interface Movimento {
   status_novo?: StatusProcesso | string | null;
 }
 
+// Processo selecionável no diálogo do Contrato por Cliente
+// (GET /reports/contrato/{id_cliente}/processos): só rótulos de exibição.
+export interface ProcessoContrato {
+  processo_id: string;
+  numero_processo: string | null;
+  data_autua: string | null;
+  area: string;
+  rito: string;
+  reclamado_nome: string;
+}
+
 export interface LogAcesso {
   ts: string;
   ip: string;
@@ -122,6 +162,7 @@ export interface LogAcesso {
   status_code: number;
 }
 
+export interface ProcessosContratoResponse { processos: ProcessoContrato[] }
 export interface LogsResponse extends StatusResponse { logs: LogAcesso[] }
 export interface AdminUser { id?: string; login: string; nome: string; role: 'advogado' | 'assistente' | 'admin' | string; ativo: boolean }
 export interface UsersResponse extends StatusResponse { users: AdminUser[] }

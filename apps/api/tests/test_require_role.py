@@ -13,6 +13,7 @@ from apps.api.src.models.auth import Role, User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.services.auth import create_user
+from apps.api.tests._partes import seed_partes
 
 PW = "Admin#2026a"
 LOGIN = "admin@test"
@@ -60,10 +61,9 @@ def _login_as(client, login):
     return r.cookies.get("access_token")
 
 
-def _jogo_cpfc(client):
+def _jogo_cpfc(client, cookie):
     return {
-        "id_cliente": "11111111-1111-1111-1111-111111111111",
-        "id_reclamado": "22222222-2222-2222-2222-222222222222",
+        **seed_partes(client, {"access_token": cookie}),
         "numero_processo": "0001234-56.2026.8.06.0001",
         "data_autua": "2026-11-09",
         "valor_causa": 15000.50,
@@ -77,49 +77,49 @@ def _jogo_cpfc(client):
 class TestRequireRole:
     def test_advogado_cria_processo(self, client):
         cookie = _login_as(client, "adv@test")
-        r = client.post("/processos", json=_jogo_cpfc(client), cookies={"access_token": cookie})
+        r = client.post("/processos", json=_jogo_cpfc(client, cookie), cookies={"access_token": cookie})
         assert r.status_code == 201
 
     def test_admin_cria_processo(self, client):
         cookie = _login_as(client, LOGIN)
-        r = client.post("/processos", json=_jogo_cpfc(client), cookies={"access_token": cookie})
+        r = client.post("/processos", json=_jogo_cpfc(client, cookie), cookies={"access_token": cookie})
         assert r.status_code == 201
 
     def test_assistente_pode_criar_processo_sem_valor_novo(self, client):
         cookie = _login_as(client, "ass@test")
-        payload = _jogo_cpfc(client)
+        payload = _jogo_cpfc(client, cookie)
         payload.pop("valor_causa")  # ADR-0007: criar sem valor_causa é liberado ao assistente
         resp = client.post("/processos", json=payload, cookies={"access_token": cookie})
         assert resp.status_code == 201
 
     def test_assistente_nao_pode_atualizar_valor_causa(self, client):
         cookie = _login_as(client, "adv@test")
-        sess = client.post("/processos", json=_jogo_cpfc(client), cookies={"access_token": cookie})
+        sess = client.post("/processos", json=_jogo_cpfc(client, cookie), cookies={"access_token": cookie})
         proc_id = sess.json()["processo"]["id"]
 
         cookie_ass = _login_as(client, "ass@test")
-        payload = _jogo_cpfc(client)
+        payload = _jogo_cpfc(client, cookie)
         payload["valor_causa"] = 99999.99
         r = client.put(f"/processos/{proc_id}", json=payload, cookies={"access_token": cookie_ass})
         assert r.status_code == 403
 
     def test_assistente_nao_pode_deletar_processo(self, client):
         cookie = _login_as(client, "adv@test")
-        proc_id = client.post("/processos", json=_jogo_cpfc(client), cookies={"access_token": cookie}).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_jogo_cpfc(client, cookie), cookies={"access_token": cookie}).json()["processo"]["id"]
         cookie_ass = _login_as(client, "ass@test")
         r = client.delete(f"/processos/{proc_id}", cookies={"access_token": cookie_ass})
         assert r.status_code == 403
 
     def test_admin_deleta_processo(self, client):
         cookie = _login_as(client, "adv@test")
-        proc_id = client.post("/processos", json=_jogo_cpfc(client), cookies={"access_token": cookie}).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_jogo_cpfc(client, cookie), cookies={"access_token": cookie}).json()["processo"]["id"]
         cookie_admin = _login_as(client, LOGIN)
         r = client.delete(f"/processos/{proc_id}", cookies={"access_token": cookie_admin})
         assert r.status_code == 200
 
     def test_require_role_invalid_role(self, client):
         cookie = _login_as(client, "ass@test")
-        proc_id = client.post("/processos", json=_jogo_cpfc(client), cookies={"access_token": _login_as(client, "adv@test")}).json()["processo"]["id"]
+        proc_id = client.post("/processos", json=_jogo_cpfc(client, cookie), cookies={"access_token": _login_as(client, "adv@test")}).json()["processo"]["id"]
         r = client.delete(f"/processos/{proc_id}", cookies={"access_token": cookie})
         assert r.status_code == 403
 

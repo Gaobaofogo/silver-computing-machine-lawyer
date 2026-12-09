@@ -77,3 +77,43 @@ def format_office_contact(phone: str | None) -> str:
     """"Telefone {telefone}", ou vazio quando o Escritório não tem telefone."""
     formatted = format_phone(phone)
     return f"Telefone {formatted}" if formatted else ""
+
+
+def format_cnpj(cnpj: str | None) -> str:
+    """14 dígitos → 00.000.000/0000-00; qualquer outra coisa → só os dígitos."""
+    d = _digits(cnpj)
+    if len(d) == 14:
+        return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+    return d
+
+
+_AREA_LABELS = {
+    "Trabalhista": "Direito do Trabalho",
+    "Civel": "Direito Civil",
+    "Previdenciario": "Direito Previdenciário",
+    "Tributario": "Direito Tributário",
+    "Penal": "Direito Penal",
+}
+
+_RITO_LABELS = {
+    "Ordinario": "Ordinário",
+    "Sumario": "Sumário",
+    "Especial": "Especial",
+}
+
+
+def _lookup_label(table: Mapping[str, str], value: object) -> str:
+    raw = getattr(value, "value", value)
+    if raw is None:
+        return ""
+    return table.get(str(raw), str(raw))
+
+
+def format_area(area: object) -> str:
+    """Área do Processo → rótulo do Access ("Direito do Trabalho"…); desconhecida → valor cru."""
+    return _lookup_label(_AREA_LABELS, area)
+
+
+def format_rito(rito: object) -> str:
+    """Rito do Processo → rótulo do Access ("Ordinário"…); desconhecido → valor cru."""
+    return _lookup_label(_RITO_LABELS, rito)

@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { Area, Rito } from '../types/api';
 import { ExportButtons } from './ExportButtons';
+import { NovoProcessoModal } from './NovoProcessoModal';
+import { Button } from './ui/Button';
+import { Toast } from './ui/Toast';
 
 export interface ProcessoListItem {
   processo_id?: string;
@@ -48,6 +51,17 @@ export const ProcessoList: React.FC = () => {
   const navigate = useNavigate();
   const [form, setForm] = useState<Filtros>(VAZIO);
   const [filtros, setFiltros] = useState<Filtros>(VAZIO);
+  // O modal "Novo Processo" vive na URL (?novo=1) para que /processos/novo continue funcionando.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isCreateOpen = searchParams.get('novo') === '1';
+  const setCreateOpen = (open: boolean) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (open) next.set('novo', '1');
+      else next.delete('novo');
+      return next;
+    }, { replace: true });
+  const [toast, setToast] = useState<string | null>(null);
 
   const { data, error, isLoading } = useQuery({
     queryKey: ['processos', filtros],
@@ -119,7 +133,8 @@ export const ProcessoList: React.FC = () => {
         </button>
       </form>
 
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <Button variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
         <ExportButtons entityType="processos" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
       </div>
 
@@ -154,6 +169,14 @@ export const ProcessoList: React.FC = () => {
           )}
         </tbody>
       </table>
+
+      {isCreateOpen && (
+        <NovoProcessoModal
+          onCancel={() => setCreateOpen(false)}
+          onSuccess={() => { setCreateOpen(false); setToast('Processo cadastrado com sucesso.'); }}
+        />
+      )}
+      {toast && <Toast message={toast} onClose={() => setToast(null)} autoDismissMs={4000} />}
     </section>
   );
 };

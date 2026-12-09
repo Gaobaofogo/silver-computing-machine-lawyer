@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { apiFetch, ApiError } from './api';
+import { apiFetch, apiErrorMessage, ApiError } from './api';
 
 const mockResponse = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -39,5 +39,20 @@ describe('apiFetch', () => {
     await expect(apiFetch('/me')).rejects.toBeInstanceOf(ApiError);
     expect(localStorage.getItem('auth')).toBeNull();
     expect(window.location.assign).toHaveBeenCalledWith('/login');
+  });
+});
+
+describe('apiErrorMessage', () => {
+  it('usa o detail string do backend', () => {
+    expect(apiErrorMessage(new ApiError(422, { detail: 'reclamado não encontrado no escritório' }), 'x'))
+      .toBe('reclamado não encontrado no escritório');
+  });
+  it('junta as mensagens de uma lista de erros de validação', () => {
+    const err = new ApiError(422, { detail: [{ msg: 'campo A inválido' }, { loc: ['b'] }, { msg: 'campo B inválido' }] });
+    expect(apiErrorMessage(err, 'x')).toBe('campo A inválido; campo B inválido');
+  });
+  it('cai no fallback sem detail utilizável', () => {
+    expect(apiErrorMessage(new ApiError(500, null), 'Erro genérico')).toBe('Erro genérico');
+    expect(apiErrorMessage(new Error('boom'), 'Erro genérico')).toBe('Erro genérico');
   });
 });
