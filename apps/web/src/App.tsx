@@ -26,7 +26,7 @@ import { WelcomePage } from './layout/WelcomePage';
 import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
 import Dashboard from './components/Dashboard';
 import { RelatoriosPage } from './components/RelatoriosPage';
-import { MovimentacaoList } from './components/MovimentacaoList';
+import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
 import { ToastProvider } from './ui/Toast';
 
 const CadastroClientePage: React.FC = () => {

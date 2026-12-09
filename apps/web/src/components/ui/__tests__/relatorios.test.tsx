@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoList } from '../../../features/processos/ProcessoList';
 import { ClienteList } from '../../../features/clientes/ClienteList';
 import { ReclamadoList } from '../../../features/reclamados/ReclamadoList';
-import { MovimentacaoList } from '../../MovimentacaoList';
+import { MovimentacaoList } from '../../../features/movimentos/MovimentacaoList';
 import { RelatoriosPage } from '../../RelatoriosPage';
 import { toCSV, reportFilename } from '../../../lib/export';
 import { ToastProvider } from '../../../ui/Toast';

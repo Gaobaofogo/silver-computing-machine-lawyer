@@ -3,12 +3,12 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
-import App from '../App';
+import App from '../../App';
 import { MovimentacaoList } from './MovimentacaoList';
-import { useAuth } from '../hooks/useAuth';
-import { queryClient as appQueryClient } from '../lib/queryClient';
+import { useAuth } from '../../hooks/useAuth';
+import { queryClient as appQueryClient } from '../../lib/queryClient';
 
-vi.mock('../hooks/useAuth', () => ({
+vi.mock('../../hooks/useAuth', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useAuth: vi.fn(),
 }));
