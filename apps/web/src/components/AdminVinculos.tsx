@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers, type UserOut } from '../hooks/useUsers';
+import { useToast } from './ui/Toast';
 import { useConfirm } from './ui/useConfirm';
 
 interface VinculoRow {
@@ -49,7 +50,7 @@ export const AdminVinculos: React.FC = () => {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const [erro, setErro] = useState<string | null>(null);
-  const [alerta, setAlerta] = useState<string | null>(null);
+  const toast = useToast();
   const [carregando, setCarregando] = useState(false);
   const [formValues, setFormValues] = useState({
     login: '',
@@ -92,22 +93,22 @@ export const AdminVinculos: React.FC = () => {
         body: JSON.stringify(v),
       }),
     onSuccess: () => {
-      setAlerta(null);
+      toast.success('Vínculo criado.');
       setErro(null);
       setFormValues({ login: '', role: 'advogado', escritorio_id: '' });
       void qc.invalidateQueries({ queryKey: ['vinculos'] });
     },
-    onError: (e) => setErro(errMsg(e)),
+    onError: (e) => toast.error(errMsg(e)),
   });
 
   const remover = useMutation({
     mutationFn: (vinculoId: string) =>
       apiFetch(`/vinculos/${vinculoId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      setErro(null);
+      toast.success('Vínculo removido.');
       void qc.invalidateQueries({ queryKey: ['vinculos'] });
     },
-    onError: (e) => setErro(errMsg(e)),
+    onError: (e) => toast.error(errMsg(e)),
   });
 
   const submit = async (e: React.FormEvent) => {
@@ -132,7 +133,7 @@ export const AdminVinculos: React.FC = () => {
       }
 
       // A OAB vive no cadastro do usuário (ADR-0008 §3): o backend recusa (422)
-      // vínculo advogado de usuário sem OAB, e o erro aparece no alerta.
+      // vínculo advogado de usuário sem OAB, e o erro aparece como aviso (useToast).
       await criar.mutateAsync({ user_id, escritorio_id, role: formValues.role });
     } catch {
       // erro tratado pelo onError da mutation
@@ -155,11 +156,6 @@ export const AdminVinculos: React.FC = () => {
       {erro && (
         <div role="alert" className="text-error text-sm p-2 bg-error/10 border border-error/30 rounded mb-4">
           {erro}
-        </div>
-      )}
-      {alerta && (
-        <div className="text-success text-sm p-2 bg-success/10 border border-success/30 rounded mb-4">
-          {alerta}
         </div>
       )}
 

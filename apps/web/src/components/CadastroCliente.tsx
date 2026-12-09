@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useForm, FormProvider } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Cliente } from '../types/api';
 import { Field, SelectField, TextareaField, masks } from '../fields';
+import { useToast } from './ui/Toast';
 
 const ESTADO_CIVIS = ['Solteiro', 'Casado', 'Divorciado', 'Viúvo', 'Separado Judicialmente'].map((v) => ({ value: v, label: v }));
 
@@ -37,10 +38,9 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
     defaultValues: { nome_completo: '', cpf: '', telefone: '', email: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: '', cep: '', estado_civil: '', profissao: '', ctps: '', serie: '', pis_pasep: '', rg: '', orgao: '', observacao: '' },
   });
   const { handleSubmit, formState: { isSubmitting } } = form;
-  const [erro, setErro] = useState<string | null>(null);
+  const toast = useToast();
 
   const onSubmit = async (values: CadastroClienteForm) => {
-    setErro(null);
     const body: Record<string, unknown> = {
       nome_completo: values.nome_completo,
       cpf: values.cpf,
@@ -69,9 +69,10 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      toast.success('Cliente cadastrado.');
       onCreated?.(resp.cliente);
     } catch (e) {
-      setErro(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao cadastrar cliente.');
+      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao cadastrar cliente.');
     }
   };
 
@@ -103,7 +104,6 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
           <SelectField name="estado_civil" label="Estado Civil" options={ESTADO_CIVIS} placeholder="Selecione" required />
           <TextareaField name="observacao" label="Observações" maxLength={2000} />
 
-          {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
           <button type="submit" disabled={isSubmitting} className="bg-primary text-on-primary px-4 py-2 rounded">Cadastrar Cliente</button>
           <p className="text-xs text-muted mt-2">* Campos obrigatórios; CPF registrado sob LGPD. Email/Telefone opcionais. Profissão, CTPS, Série, PIS/PASEP, RG e Órgão são opcionais.</p>
         </div>

@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminVinculos } from '../AdminVinculos';
+import { ToastProvider } from '../ui/Toast';
 import { ConfirmProvider } from '../ui/useConfirm';
 
 const okJson = (o: unknown, status = 200) =>
@@ -39,11 +40,23 @@ const ESCRITURIOS = [
 
 const renderIt = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-    <ConfirmProvider>
-      <AdminVinculos />
-    </ConfirmProvider>
+    <ToastProvider>
+      <ConfirmProvider>
+        <AdminVinculos />
+      </ConfirmProvider>
+    </ToastProvider>
   </QueryClientProvider>
 );
+
+const notifications = () => screen.getByRole('region', { name: /Notificações/ });
+
+const submitAssistente = async () => {
+  await waitFor(() => expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });
+  fireEvent.change(screen.getByLabelText(/papel/i), { target: { value: 'assistente' } });
+  fireEvent.change(screen.getByLabelText(/escritório/i), { target: { value: 'e1' } });
+  fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
+};
 
 describe('AdminVinculos Issue 02', () => {
   let vinculosNoServidor = VINCULOS;
@@ -153,6 +166,25 @@ describe('AdminVinculos Issue 02', () => {
         role: "assistente",
       });
     });
+  });
+
+  test('vínculo criado mostra aviso de sucesso', async () => {
+    renderIt();
+    await submitAssistente();
+    expect(await within(notifications()).findByText('Vínculo criado.')).toBeInTheDocument();
+  });
+
+  test('erro da API ao vincular aparece como aviso de erro', async () => {
+    const base = global.fetch as any;
+    global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/vinculos' && init?.method === 'POST') {
+        return Promise.resolve(okJson({ detail: 'vínculo já existe' }, 409));
+      }
+      return base(input, init);
+    }) as any;
+    renderIt();
+    await submitAssistente();
+    expect(await within(notifications()).findByText(/vínculo já existe/)).toBeInTheDocument();
   });
 
   test('não pede OAB no formulário: a OAB vive no cadastro do usuário', async () => {

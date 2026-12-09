@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminEscritorios } from './AdminEscritorios';
 import { ConfirmProvider } from './ui/useConfirm';
+import { ToastProvider } from './ui/Toast';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -16,22 +17,35 @@ const ESCRITORIOS = [
 const renderIt = () =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-      <ConfirmProvider>
-        <MemoryRouter>
-          <AdminEscritorios />
-        </MemoryRouter>
-      </ConfirmProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <MemoryRouter>
+            <AdminEscritorios />
+          </MemoryRouter>
+        </ConfirmProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
+
+const notifications = () => screen.getByRole('region', { name: /Notificações/ });
+
+let deleteResponse: () => Response;
+
+const confirmarExclusao = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Excluir' }));
+  const confirmacao = await screen.findByRole('alertdialog', { name: /excluir escritório/i });
+  fireEvent.click(within(confirmacao).getByRole('button', { name: 'Excluir' }));
+};
 
 const deleteCalls = () =>
   (global.fetch as any).mock.calls.filter((c: any[]) => c[1]?.method === 'DELETE');
 
 describe('AdminEscritorios — exclusão', () => {
   beforeEach(() => {
+    deleteResponse = () => okJson({ status: 'deletado' });
     global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (init?.method === 'DELETE') return Promise.resolve(okJson({ status: 'deletado' }));
+      if (init?.method === 'DELETE') return Promise.resolve(deleteResponse());
       if (url === '/escritorios') return Promise.resolve(okJson({ status: 'listado', escritorios: ESCRITORIOS }));
       return Promise.resolve(okJson({ detail: 'nf' }, 404));
     }) as any;
@@ -57,5 +71,21 @@ describe('AdminEscritorios — exclusão', () => {
     fireEvent.click(within(confirmacao).getByRole('button', { name: 'Excluir' }));
     await waitFor(() => expect(deleteCalls()).toHaveLength(1));
     expect(String(deleteCalls()[0][0])).toBe('/escritorios/e1');
+  });
+
+  test('exclusão bem-sucedida mostra aviso de sucesso', async () => {
+    renderIt();
+    await confirmarExclusao();
+    expect(await within(notifications()).findByText('Escritório excluído.')).toBeInTheDocument();
+  });
+
+  test('erro ao excluir mostra aviso de erro sem alert()', async () => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    deleteResponse = () => okJson({ detail: 'escritório possui vínculos' }, 409);
+    renderIt();
+    await confirmarExclusao();
+    expect(await within(notifications()).findByText('escritório possui vínculos')).toBeInTheDocument();
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
   });
 });

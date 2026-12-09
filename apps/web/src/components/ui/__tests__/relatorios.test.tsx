@@ -9,6 +9,7 @@ import { ReclamadoList } from '../../ReclamadoList';
 import { MovimentacaoList } from '../../MovimentacaoList';
 import { RelatoriosPage } from '../../RelatoriosPage';
 import { toCSV, reportFilename } from '../../../lib/export';
+import { ToastProvider } from '../Toast';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -33,7 +34,8 @@ function renderWithProviders(ui: React.ReactElement) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/']}>{ui}</MemoryRouter>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { wrapper: ToastProvider },
   );
 }
 

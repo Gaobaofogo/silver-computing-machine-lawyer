@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Office } from '../contexts/OfficeContext';
+import { useToast } from './ui/Toast';
 import { useConfirm } from './ui/useConfirm';
 
 interface EscritorioRow {
@@ -31,6 +32,7 @@ interface EscritoriosResponse {
 
 export const AdminEscritorios: React.FC = () => {
   const qc = useQueryClient();
+  const toast = useToast();
   const confirm = useConfirm();
   const [filtro, setFiltro] = useState('');
   const [page, setPage] = useState(1);
@@ -45,11 +47,12 @@ export const AdminEscritorios: React.FC = () => {
     mutationFn: (id: string) =>
       apiFetch(`/escritorios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: () => {
+      toast.success('Escritório excluído.');
       void qc.invalidateQueries({ queryKey: ['escritorios'] });
     },
     onError: (e) => {
-      const err = e instanceof ApiError ? e.message : 'Erro ao excluir escritório';
-      alert(err);
+      const detail = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : undefined;
+      toast.error(typeof detail === 'string' ? detail : 'Erro ao excluir escritório.');
     },
   });
 

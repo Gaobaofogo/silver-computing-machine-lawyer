@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoDetalhe } from './ProcessoDetalhe';
+import { ToastProvider } from './ui/Toast';
 import { ConfirmProvider } from './ui/useConfirm';
 import { useAuth } from '../hooks/useAuth';
 
@@ -29,8 +30,10 @@ const renderWithRole = (role: string, ui: React.ReactElement) => {
     login: async () => true, logout: async () => {},
   } as any);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><ConfirmProvider><MemoryRouter initialEntries={['/processos/p1']}>{ui}</MemoryRouter></ConfirmProvider></QueryClientProvider>);
+  return render(<QueryClientProvider client={qc}><ToastProvider><ConfirmProvider><MemoryRouter initialEntries={['/processos/p1']}>{ui}</MemoryRouter></ConfirmProvider></ToastProvider></QueryClientProvider>);
 };
+
+const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
 describe('ProcessoDetalhe — timeline + RBAC', () => {
   beforeEach(() => {
@@ -173,6 +176,7 @@ describe('ProcessoDetalhe — ações F6', () => {
       expect(call).toBeTruthy();
       expect(JSON.parse(call[1].body).status).toBe('Arquivado');
     });
+    expect(await within(notifications()).findByText('Processo arquivado.')).toBeInTheDocument();
   });
 
   test('advogado vê botão excluir (não só admin)', async () => {
@@ -211,7 +215,7 @@ describe('ProcessoDetalhe — ações F6', () => {
     expect(screen.queryByText(/15\.000/)).not.toBeInTheDocument();
   });
 
-  test('erro 409 no arquivar → role=alert visível', async () => {
+  test('erro 409 no arquivar → aviso de erro', async () => {
     global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/processos/p1' && init?.method === 'PUT') {
@@ -223,6 +227,6 @@ describe('ProcessoDetalhe — ações F6', () => {
     renderWithRole('advogado', <ProcessoDetalhe {...baseProps} />);
     await screen.findByRole('list', { name: /linha do tempo/i });
     fireEvent.click(screen.getByRole('button', { name: /arquivar/i }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await within(notifications()).findByText('transicao invalida')).toBeInTheDocument();
   });
 });

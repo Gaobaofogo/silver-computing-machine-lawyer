@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Reclamado } from '../types/api';
 import { Field, SelectField, TextareaField, masks } from '../fields';
+import { useToast } from './ui/Toast';
 
 const TIPOS = [
   { value: 'pf', label: 'PF' },
@@ -45,10 +46,9 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
   const form = useForm<CadastroReclamadoForm>({ defaultValues: EMPTY_FORM, shouldUnregister: true });
   const { handleSubmit, control, formState: { isSubmitting } } = form;
   const tipo = useWatch({ control, name: 'tipo' });
-  const [erro, setErro] = useState<string | null>(null);
+  const toast = useToast();
 
   const onSubmit = async (values: CadastroReclamadoForm) => {
-    setErro(null);
     if (values.tipo !== 'pf' && values.tipo !== 'pj') return;
     const endereco = {
       logradouro: values.logradouro,
@@ -68,9 +68,10 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      toast.success('Reclamado cadastrado.');
       onCreated?.(resp.reclamado);
     } catch (e) {
-      setErro(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao cadastrar reclamado.');
+      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao cadastrar reclamado.');
     }
   };
 
@@ -132,8 +133,6 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
             <SelectField name="uf" label="UF" required options={UFS} placeholder="Selecione" />
             <Field name="cep" label="CEP" mask={masks.cep} required />
           </fieldset>
-
-          {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
           <button type="submit" disabled={isSubmitting} className="bg-primary text-on-primary px-4 py-2 rounded">
             Cadastrar Reclamado

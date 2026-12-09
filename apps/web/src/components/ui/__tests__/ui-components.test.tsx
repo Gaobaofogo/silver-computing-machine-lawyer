@@ -5,7 +5,6 @@ import { Button } from '../Button';
 import { Input } from '../Input';
 import { Card } from '../Card';
 import { Chip } from '../Chip';
-import { Toast } from '../Toast';
 import { Skeleton } from '../Skeleton';
 import { EmptyState } from '../EmptyState';
 
@@ -45,11 +44,6 @@ describe('UI base components', () => {
     expect(screen.getByText('Filtro')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remover Filtro' }));
     expect(onRemove).toHaveBeenCalledTimes(1);
-  });
-
-  test('Toast renders message with role status', () => {
-    render(<Toast message="Operacao concluida" />);
-    expect(screen.getByRole('status')).toHaveTextContent('Operacao concluida');
   });
 
   test('Skeleton renders with aria-busy', () => {

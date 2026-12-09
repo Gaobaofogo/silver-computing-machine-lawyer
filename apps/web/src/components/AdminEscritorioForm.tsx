@@ -5,6 +5,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers } from '../hooks/useUsers';
 import { Field, SelectField, masks, type SelectOption } from '../fields';
+import { useToast } from './ui/Toast';
 
 interface FormData {
   razao_social: string;
@@ -69,7 +70,7 @@ export const AdminEscritorioForm: React.FC = () => {
   });
   const { data: usersData, isLoading: usersLoading } = useUsers();
 
-  const [erro, setErro] = useState<string | null>(null);
+  const toast = useToast();
   const [carregando, setCarregando] = useState(false);
 
   const responsavelAtual = existing?.escritorio?.responsavel_id;
@@ -100,7 +101,6 @@ export const AdminEscritorioForm: React.FC = () => {
   }, [existing, usersLoading, reset]);
 
   const onSubmit = async (data: FormData) => {
-    setErro(null);
     setCarregando(true);
     try {
       const init = {
@@ -113,9 +113,10 @@ export const AdminEscritorioForm: React.FC = () => {
         qc.invalidateQueries({ queryKey: ['escritorios'] }),
         qc.invalidateQueries({ queryKey: ['escritorio', id] }),
       ]);
+      toast.success(isEdit ? 'Escritório atualizado.' : 'Escritório cadastrado.');
       navigate('/admin/escritorios');
     } catch (e) {
-      setErro(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao salvar escritório.');
+      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao salvar escritório.');
     } finally {
       setCarregando(false);
     }
@@ -155,8 +156,6 @@ export const AdminEscritorioForm: React.FC = () => {
           options={responsaveis}
           placeholder={usersLoading ? 'Carregando usuários...' : 'Selecione'}
         />
-
-        {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
         <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
           {carregando ? 'Salvando...' : 'Salvar'}

@@ -26,6 +26,8 @@ import { ReclamadoList } from './components/ReclamadoList';
 import { WelcomePage } from './components/WelcomePage';
 import { NoVinculoRedirect } from './components/NoVinculoRedirect';
 import Dashboard from './components/Dashboard';
+import { RelatoriosPage } from './components/RelatoriosPage';
+import { ToastProvider } from './components/ui/Toast';
 import type { ProcessoResponse } from './types/api';
 
 interface ProcessoDTO {
@@ -102,6 +104,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <ToastProvider>
       <ConfirmProvider>
       <AuthProvider>
         <OfficeProvider>
@@ -125,6 +128,7 @@ function App() {
                 <Route path="/admin/escritorios/new" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/escritorios/:id/edit" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/vinculos" element={<RequireRole roles={['admin']}><AdminVinculos /></RequireRole>} />
+                <Route path="/relatorios" element={<RelatoriosPage />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
@@ -134,6 +138,7 @@ function App() {
         </OfficeProvider>
       </AuthProvider>
       </ConfirmProvider>
+      </ToastProvider>
       {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>
   );

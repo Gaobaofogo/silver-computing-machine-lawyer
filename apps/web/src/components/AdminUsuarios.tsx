@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../lib/api';
 import type { UsersResponse, ResetSenhaResponse } from '../types/api';
+import { useToast } from './ui/Toast';
 
 // NOTA: GET /users não retorna `id` hoje; desativar/resetar usam /users/{id ?? login}.
 // Depende de follow-up no backend (UserOut incluir id UUID).
@@ -18,7 +19,7 @@ const errMsg = (e: unknown) => {
 
 export const AdminUsuarios: React.FC = () => {
   const qc = useQueryClient();
-  const [alerta, setAlerta] = useState<string | null>(null);
+  const toast = useToast();
   const [senhaTemp, setSenhaTemp] = useState<{ login: string; senha: string } | null>(null);
   const { register, handleSubmit, reset } = useForm<FormValues>({ defaultValues: { role: 'advogado' } });
 
@@ -26,26 +27,25 @@ export const AdminUsuarios: React.FC = () => {
 
   const criar = useMutation({
     mutationFn: (v: FormValues) => apiFetch('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) }),
-    onSuccess: () => { setAlerta(null); reset(); void qc.invalidateQueries({ queryKey: ['users'] }); },
-    onError: (e) => setAlerta(errMsg(e)),
+    onSuccess: () => { toast.success('Usuário criado.'); reset(); void qc.invalidateQueries({ queryKey: ['users'] }); },
+    onError: (e) => toast.error(errMsg(e)),
   });
   const desativar = useMutation({
     // Backend exige UUID; UserOut não traz id — usa id ?? login (follow-up backend).
     mutationFn: (u: { id?: string; login: string }) => apiFetch(`/users/${encodeURIComponent(u.id ?? u.login)}/desativar`, { method: 'PATCH' }),
-    onSuccess: () => { setAlerta(null); void qc.invalidateQueries({ queryKey: ['users'] }); },
-    onError: (e) => setAlerta(errMsg(e)),
+    onSuccess: () => { toast.success('Usuário desativado.'); void qc.invalidateQueries({ queryKey: ['users'] }); },
+    onError: (e) => toast.error(errMsg(e)),
   });
   const resetar = useMutation({
     mutationFn: (u: { id?: string; login: string }) => apiFetch<ResetSenhaResponse>(`/users/${encodeURIComponent(u.id ?? u.login)}/resetar-senha`, { method: 'POST' }),
-    onSuccess: (r) => { setAlerta(null); setSenhaTemp({ login: r.login, senha: r.senha_temporaria }); void qc.invalidateQueries({ queryKey: ['users'] }); },
-    onError: (e) => setAlerta(errMsg(e)),
+    onSuccess: (r) => { setSenhaTemp({ login: r.login, senha: r.senha_temporaria }); void qc.invalidateQueries({ queryKey: ['users'] }); },
+    onError: (e) => toast.error(errMsg(e)),
   });
 
   const users = data?.users ?? [];
   return (
     <section className="p-6 space-y-4">
       <h1 className="text-2xl font-bold text-primary">Usuários</h1>
-      {alerta && <p role="alert" className="text-error">{alerta}</p>}
       {senhaTemp && (
         <div role="status" className="border-2 border-warning bg-warning/10 p-3 rounded">
           <p className="font-bold">Senha temporária para {senhaTemp.login} (exibida uma única vez):</p>
