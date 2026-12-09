@@ -39,7 +39,7 @@ describe('AdminUsuarios', () => {
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText(/login/i), { target: { value: 'caio' } });
     fireEvent.change(screen.getByLabelText(/nome/i), { target: { value: 'Caio Novo' } });
-    fireEvent.change(screen.getByLabelText(/role/i), { target: { value: 'assistente' } });
+    fireEvent.change(screen.getByLabelText(/papel/i), { target: { value: 'assistente' } });
     fireEvent.change(screen.getByLabelText(/senha/i), { target: { value: 'Secreta1!' } });
     fireEvent.click(screen.getByRole('button', { name: /criar/i }));
     await waitFor(() => {
@@ -48,6 +48,17 @@ describe('AdminUsuarios', () => {
       expect(JSON.parse(post[1].body)).toEqual({ login: 'caio', nome: 'Caio Novo', role: 'assistente', password: 'Secreta1!' });
     });
     expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
+  });
+
+  test('campos obrigatórios vazios mostram erro inline e não enviam', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    expect(await screen.findByText('Login: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('Nome: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('Senha: campo obrigatório.')).toBeInTheDocument();
+    const post = (global.fetch as any).mock.calls.find(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
+    expect(post).toBeUndefined();
   });
 
   test('desativar 409 → aviso de erro', async () => {

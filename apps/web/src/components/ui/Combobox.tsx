@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from './formClasses';
+import { controlClass } from '../../fields';
 
 export interface ComboboxOption {
   value: string;
@@ -84,8 +84,9 @@ export const Combobox: React.FC<ComboboxProps> = ({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div className="relative">
-        <label htmlFor={id} className={FORM_LABEL_CLASS}>
-          {label}{required && <span className="text-error"> *</span>}
+        <label htmlFor={id} className="block text-sm font-medium text-text">
+          {label}
+          {required && <span aria-hidden="true" className="ml-1 text-error">*</span>}
         </label>
         <Popover.Anchor asChild>
           <input
@@ -100,7 +101,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
             autoComplete="off"
-            className={FORM_INPUT_CLASS}
+            className={`mt-1 ${controlClass}`}
             placeholder={placeholder}
             value={query}
             onFocus={() => setOpen(true)}
@@ -144,7 +145,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
             ))}
           </ul>
         </Popover.Content>
-        {error && <p id={errorId} role="alert" className="text-error text-xs mt-1">{error}</p>}
+        {error && <p id={errorId} role="alert" className="mt-1 text-sm text-error">{error}</p>}
       </div>
     </Popover.Root>
   );

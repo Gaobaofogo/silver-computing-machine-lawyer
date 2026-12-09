@@ -64,7 +64,7 @@ describe('AdminEscritorioForm — máscaras e integração', () => {
     renderForm();
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: 'INVALIDCNPJ' } });
     fireEvent.submit(screen.getByRole('button', { name: /Salvar/i }));
-    expect(await screen.findByText('CNPJ é obrigatório.')).toBeInTheDocument();
+    expect(await screen.findByText('CNPJ: campo obrigatório.')).toBeInTheDocument();
     expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 });
@@ -85,7 +85,9 @@ const ESCRITORIO = {
 const USERS = {
   users: [
     { user_id: ESCRITORIO.responsavel_id, login: 'ana', nome: 'Ana Silva', role: 'admin', ativo: true, oab_numero: null, oab_uf: null },
-    { user_id: 'u-2', login: 'bruno', nome: 'Bruno Inativo', role: 'advogado', ativo: false, oab_numero: null, oab_uf: null },
+    { user_id: 'u-2', login: 'bruno', nome: 'Bruno Inativo', role: 'admin', ativo: false, oab_numero: null, oab_uf: null },
+    { user_id: 'u-3', login: 'carla', nome: 'Carla Advogada', role: 'advogado', ativo: true, oab_numero: null, oab_uf: null },
+    { user_id: 'u-4', login: 'davi', nome: 'Davi Assistente', role: 'assistente', ativo: true, oab_numero: null, oab_uf: null },
   ],
 };
 
@@ -106,6 +108,19 @@ const notifications = () => screen.getByRole('region', { name: /Notificações/ 
 describe('AdminEscritorioForm — edição', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('mantém o responsável atual no select mesmo que não seja admin', async () => {
+    const atual = { ...ESCRITORIO, responsavel_id: 'u-3' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url === '/users' ? okJson(USERS, 200) : okJson({ status: 'consultado', escritorio: atual }, 200)));
+    renderEdit();
+
+    const select = await screen.findByRole('combobox', { name: 'Responsável' });
+    await waitFor(() => expect(select).toHaveValue('u-3'));
+    expect(screen.getByRole('option', { name: 'Carla Advogada (carla)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Ana Silva (ana)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Davi Assistente/ })).not.toBeInTheDocument();
   });
 
   it('preenche o formulário com os valores atuais do Escritório', async () => {
@@ -195,13 +210,15 @@ describe('AdminEscritorioForm — criação', () => {
     vi.unstubAllGlobals();
   });
 
-  it('lista os usuários ativos no select Responsável', async () => {
+  it('lista só admins ativos no select Responsável', async () => {
     vi.stubGlobal('fetch', createFetch());
     renderCreate();
 
     const select = screen.getByRole('combobox', { name: 'Responsável' });
     expect(await screen.findByRole('option', { name: 'Ana Silva (ana)' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Inativo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Carla Advogada/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Davi Assistente/ })).not.toBeInTheDocument();
     expect(select).toHaveValue('');
   });
 
@@ -240,7 +257,7 @@ describe('AdminEscritorioForm — criação', () => {
     preencherObrigatorios();
     fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
 
-    expect(await screen.findByText('Responsável é obrigatório.')).toBeInTheDocument();
+    expect(await screen.findByText('Responsável: campo obrigatório.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 

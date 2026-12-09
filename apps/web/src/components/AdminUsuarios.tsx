@@ -1,14 +1,21 @@
 import React, { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { FormProvider, useForm } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../lib/api';
 import type { UsersResponse, ResetSenhaResponse } from '../types/api';
+import { Field, SelectField } from '../fields';
 import { useToast } from './ui/Toast';
 
 // NOTA: GET /users não retorna `id` hoje; desativar/resetar usam /users/{id ?? login}.
 // Depende de follow-up no backend (UserOut incluir id UUID).
 
 interface FormValues { login: string; nome: string; role: string; password: string }
+const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '' };
+const ROLE_OPTIONS = [
+  { value: 'advogado', label: 'advogado' },
+  { value: 'assistente', label: 'assistente' },
+  { value: 'admin', label: 'admin' },
+];
 const errMsg = (e: unknown) => {
   if (e instanceof ApiError) {
     const d = (e.body as any)?.detail;
@@ -21,7 +28,8 @@ export const AdminUsuarios: React.FC = () => {
   const qc = useQueryClient();
   const toast = useToast();
   const [senhaTemp, setSenhaTemp] = useState<{ login: string; senha: string } | null>(null);
-  const { register, handleSubmit, reset } = useForm<FormValues>({ defaultValues: { role: 'advogado' } });
+  const form = useForm<FormValues>({ defaultValues: VAZIO });
+  const { handleSubmit, reset } = form;
 
   const { data, isLoading } = useQuery({ queryKey: ['users'], queryFn: () => apiFetch<UsersResponse>('/users') });
 
@@ -53,17 +61,15 @@ export const AdminUsuarios: React.FC = () => {
           <button onClick={() => setSenhaTemp(null)} className="underline">Ocultar</button>
         </div>
       )}
-      <form onSubmit={handleSubmit((v) => criar.mutate(v))} className="flex flex-wrap gap-2 items-end">
-        <label className="text-sm">Login<input aria-label="login" {...register('login', { required: true })} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" /></label>
-        <label className="text-sm">Nome<input aria-label="nome" {...register('nome', { required: true })} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" /></label>
-        <label className="text-sm">Role
-          <select aria-label="role" {...register('role')} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
-            <option value="advogado">advogado</option><option value="assistente">assistente</option><option value="admin">admin</option>
-          </select>
-        </label>
-        <label className="text-sm">Senha<input aria-label="senha" type="password" {...register('password', { required: true })} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" /></label>
-        <button type="submit" className="bg-primary text-on-primary px-3 py-1 rounded">Criar</button>
-      </form>
+      <FormProvider {...form}>
+        <form noValidate onSubmit={handleSubmit((v) => criar.mutate(v))} className="flex flex-wrap gap-2 items-end">
+          <Field name="login" label="Login" required autoComplete="off" />
+          <Field name="nome" label="Nome" required />
+          <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
+          <Field name="password" label="Senha" type="password" required autoComplete="new-password" />
+          <button type="submit" className="bg-primary text-on-primary px-3 py-1 rounded">Criar</button>
+        </form>
+      </FormProvider>
       {isLoading ? <p>Carregando…</p> : (
         <table className="min-w-full text-sm border">
           <thead><tr>{['login','nome','role','ativo',''].map(h => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>

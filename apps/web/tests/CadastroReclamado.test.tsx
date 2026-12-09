@@ -134,7 +134,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
 
     render(<CadastroReclamado />, { wrapper: ToastProvider });
 
-    // PisPasepField deve estar ausente do formulário de Reclamado
+    // PIS/PASEP deve estar ausente do formulário de Reclamado
     expect(screen.queryByLabelText(/PIS/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pf' } });
@@ -214,12 +214,12 @@ describe('CadastroReclamado — validação no field module', () => {
     fireEvent.change(screen.getByLabelText(/bairro/i), { target: { value: 'C' } });
     fireEvent.submit(screen.getByRole('form'));
 
-    expect(await screen.findByText('Logradouro é obrigatório.')).toBeInTheDocument();
-    expect(screen.getByText('Número é obrigatório.')).toBeInTheDocument();
+    expect(await screen.findByText('Logradouro: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('Número: campo obrigatório.')).toBeInTheDocument();
     expect(screen.getByText('Bairro deve ter ao menos 2 caracteres.')).toBeInTheDocument();
-    expect(screen.getByText('Cidade é obrigatório.')).toBeInTheDocument();
-    expect(screen.getByText('UF é obrigatório.')).toBeInTheDocument();
-    expect(screen.getByText('CEP é obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('Cidade: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('UF: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('CEP: campo obrigatório.')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
