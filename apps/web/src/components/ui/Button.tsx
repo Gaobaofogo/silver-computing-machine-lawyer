@@ -4,30 +4,28 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
 }
 
-export const Button: React.FC<ButtonProps> = ({
-  className = '',
-  variant = 'primary',
-  onClick,
-  children = '',
-  disabled,
-  ...rest
-}) => {
-  const baseClass = 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors';
-  const variantClass = {
-    primary: 'bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50',
-    secondary: 'bg-secondary text-on-primary hover:bg-secondary/90 disabled:opacity-50',
-    outline: 'border border-text text-text hover:bg-text/10 disabled:opacity-50',
-    ghost: 'bg-transparent text-text border border-text hover:bg-primary/5 disabled:opacity-50',
-  };
+const BASE_CLASS =
+  'rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
-  return (
-    <button
-      {...rest}
-      className={`${className} ${baseClass} ${variantClass[variant]}`}
-      onClick={onClick}
-      disabled={disabled ?? className.includes('disabled')}
-    >
-      {children}
-    </button>
-  );
+const VARIANT_CLASS: Record<NonNullable<ButtonProps['variant']>, string> = {
+  primary: 'bg-primary text-on-primary hover:bg-primary/90',
+  secondary: 'bg-secondary text-on-primary hover:bg-secondary/90',
+  outline: 'border border-text text-text hover:bg-text/10',
+  ghost: 'bg-transparent text-text border border-text hover:bg-primary/5',
 };
+
+/**
+ * Botão base. As classes do chamador vêm depois das de base, para estendê-las;
+ * `disabled` vem só da prop.
+ */
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ className = '', variant = 'primary', ...rest }, ref) => (
+    <button
+      ref={ref}
+      {...rest}
+      className={`${BASE_CLASS} ${VARIANT_CLASS[variant]} ${className}`.trim()}
+    />
+  ),
+);
+
+Button.displayName = 'Button';
