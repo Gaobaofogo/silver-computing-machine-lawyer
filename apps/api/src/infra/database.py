@@ -1,3 +1,10 @@
+def _like(column, term: str):
+    """`column` contém `term`, sem diferenciar maiúsculas. `%` e `_` digitados
+    pelo usuário valem como texto, não como curingas do LIKE."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return column.ilike(f"%{escaped}%", escape="\\")
+
+
 def _as_uuid(value):
     """Converte str/UUID para UUID (tenant ids chegam como str do request)."""
     from uuid import UUID
@@ -239,14 +246,13 @@ def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=N
         except ValueError:
             return [], 0  # id malformado: nenhum movimento casa com o filtro
     if busca:
-        termo = f"%{busca}%"
         stmt = stmt.where(or_(
-            MovimentoProcessual.tipo.ilike(termo),
-            MovimentoProcessual.descricao.ilike(termo),
-            Processo.numero_processo.ilike(termo),
+            _like(MovimentoProcessual.tipo, busca),
+            _like(MovimentoProcessual.descricao, busca),
+            _like(Processo.numero_processo, busca),
         ))
     if tipo:
-        stmt = stmt.where(MovimentoProcessual.tipo.ilike(f"%{tipo}%"))
+        stmt = stmt.where(_like(MovimentoProcessual.tipo, tipo))
     if data_de:
         stmt = stmt.where(MovimentoProcessual.data_movimento >= data_de)
     if data_ate:
@@ -775,7 +781,7 @@ def list_logs_acesso(session, responsavel_id, busca=None, limit=None, offset=Non
     ).all()
     stmt = select(LogsAcesso).where(LogsAcesso.escritorio_id.in_([str(e) for e in escritorios]))
     if busca:
-        stmt = stmt.where(or_(LogsAcesso.op.ilike(f"%{busca}%"), LogsAcesso.path.ilike(f"%{busca}%")))
+        stmt = stmt.where(or_(_like(LogsAcesso.op, busca), _like(LogsAcesso.path, busca)))
     stmt = stmt.order_by(LogsAcesso.ts.desc(), LogsAcesso.log_id.desc())
     return paginate(session, stmt, limit, offset)
 
@@ -805,7 +811,7 @@ def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_c
 
     stmt = select(Cliente).where(Cliente.escritorio_id == _as_uuid(escritorio_id))
     if nome_completo:
-        stmt = stmt.where(Cliente.nome_completo.ilike(f"%{nome_completo}%"))
+        stmt = stmt.where(_like(Cliente.nome_completo, nome_completo))
     try:
         if estado_civil:
             stmt = stmt.where(Cliente.estado_civil == EstadoCivil(estado_civil))
@@ -843,9 +849,9 @@ def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, raza
     if tipo:
         stmt = stmt.where(Reclamado.tipo == tipo)
     if nome:
-        stmt = stmt.where(Reclamado.nome.ilike(f"%{nome}%"))
+        stmt = stmt.where(_like(Reclamado.nome, nome))
     if razao:
-        stmt = stmt.where(Reclamado.razao.ilike(f"%{razao}%"))
+        stmt = stmt.where(_like(Reclamado.razao, razao))
     nome_exibido = case(
         (Reclamado.tipo == "pj", func.coalesce(Reclamado.razao, Reclamado.nome, "")),
         else_=func.coalesce(Reclamado.nome, ""),

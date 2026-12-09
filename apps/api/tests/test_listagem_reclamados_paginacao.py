@@ -160,3 +160,9 @@ def test_assistente_recebe_documentos_mascarados_na_pagina(client):
 def test_limit_e_offset_negativos_sao_rejeitados(client):
     assert client.get("/reclamados?limit=-1").status_code == 422
     assert client.get("/reclamados?offset=-1").status_code == 422
+
+
+def test_filtros_de_nome_e_razao_tratam_percent_e_sublinhado_como_texto(client):
+    _post(client, _pj("Lucro 100% Ltda"), _pj("Lucro 1000 Ltda"), _pf("Ana_Lima"), _pf("Ana Lima"))
+    assert _nomes(client.get("/reclamados", params={"razao": "100%"}).json()) == ["Lucro 100% Ltda"]
+    assert _nomes(client.get("/reclamados", params={"nome": "a_l"}).json()) == ["Ana_Lima"]

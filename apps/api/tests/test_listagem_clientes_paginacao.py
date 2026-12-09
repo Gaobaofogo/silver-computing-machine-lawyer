@@ -154,3 +154,9 @@ def test_assistente_recebe_cpf_mascarado_na_pagina(client):
 def test_limit_e_offset_negativos_sao_rejeitados(client):
     assert client.get("/clientes?limit=-1").status_code == 422
     assert client.get("/clientes?offset=-1").status_code == 422
+
+
+def test_filtro_de_nome_trata_percent_e_sublinhado_como_texto(client):
+    _seed(client, "Ana_Lima", "Ana Lima", "Bia 100% Reis", "Bia 1000 Reis")
+    assert _nomes(client.get("/clientes", params={"nome_completo": "a_l"}).json()) == ["Ana_Lima"]
+    assert _nomes(client.get("/clientes", params={"nome_completo": "100%"}).json()) == ["Bia 100% Reis"]

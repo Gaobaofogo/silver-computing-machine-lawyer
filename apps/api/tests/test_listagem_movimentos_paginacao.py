@@ -174,3 +174,13 @@ def test_filtro_tipo_e_periodo_da_data_do_movimento_se_somam(client):
 
 def test_data_invalida_e_rejeitada(client):
     assert client.get("/movimentos?data_de=ontem").status_code == 422
+
+
+def test_busca_e_tipo_tratam_percent_e_sublinhado_como_texto(client):
+    p = _processo()
+    _movimento(p, "Acordo 100% pago", 1)
+    _movimento(p, "Acordo 1000 pago", 2)
+    _movimento(p, "Custas_finais", 3)
+    _movimento(p, "Custas finais", 4)
+    assert _tipos(client.get("/movimentos", params={"busca": "100%"}).json()) == ["Acordo 100% pago"]
+    assert _tipos(client.get("/movimentos", params={"tipo": "s_f"}).json()) == ["Custas_finais"]

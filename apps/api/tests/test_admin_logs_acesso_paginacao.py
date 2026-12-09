@@ -88,3 +88,9 @@ def test_busca_filtra_por_op_ou_path_e_total_conta_apos_filtro(client):
 def test_limit_e_offset_negativos_sao_recusados(client):
     assert client.get("/admin/logs_acesso?limit=-1").status_code == 422
     assert client.get("/admin/logs_acesso?offset=-1").status_code == 422
+
+
+def test_busca_trata_percent_e_sublinhado_como_texto(client):
+    _seed((1, "GET", "/clientes/100%"), (2, "GET", "/clientes/1000"), (3, "GET", "/a_b"), (4, "GET", "/axb"))
+    assert _paths(client.get("/admin/logs_acesso", params={"busca": "100%"}).json()) == ["/clientes/100%"]
+    assert _paths(client.get("/admin/logs_acesso", params={"busca": "a_b"}).json()) == ["/a_b"]
