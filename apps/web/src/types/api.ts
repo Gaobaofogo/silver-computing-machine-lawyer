@@ -46,14 +46,6 @@ export interface CriarProcessoPayload {
   observacao?: string;
 }
 
-export enum EstadoCivil {
-  Solteiro = 'Solteiro',
-  Casado = 'Casado',
-  Divorciado = 'Divorciado',
-  Viuvo = 'Viuvo',
-  UniaoEstavel = 'Uniao Estavel',
-}
-
 export const UFS = [
   'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
 ] as const;
@@ -64,15 +56,6 @@ export enum StatusProcesso {
   EmAndamento = 'Em Andamento',
   Concluido = 'Concluido',
   Arquivado = 'Arquivado',
-}
-
-export interface User {
-  id: string;
-  nome: string;
-  login: string;
-  role: 'advogado' | 'assistente' | 'admin';
-  oab_numero?: string | null;
-  oab_uf?: UF | null;
 }
 
 /** Resposta de /me: { sub, nome, role } */
@@ -91,49 +74,35 @@ export interface Endereco {
   cep: string;
 }
 
+/** Cliente como o backend devolve (`cliente_to_dict`). */
 export interface Cliente {
-  id: string;
+  cliente_id: string;
   nome_completo: string;
   cpf: string;
-  estado_civil: EstadoCivil | string;
+  estado_civil: string;
   telefone?: string | null;
   email?: string | null;
   endereco: Endereco;
-  profissao?: string | null;
-  ctps?: string | null;
-  serie?: string | null;
-  pis_pasep?: string | null;
-  rg?: string | null;
-  orgao?: string | null;
+  status?: string;
+  observacao?: string | null;
 }
 
+/** Reclamado como o backend devolve (`reclamado_to_dict`). */
 export interface Reclamado {
-  id: string;
+  reclamado_id: string;
   tipo: 'pf' | 'pj';
   cpf?: string | null;
   cnpj?: string | null;
   razao?: string | null;
   nome?: string | null;
-  estado_civil?: EstadoCivil | string | null;
-  telefone?: string | null;
-  email?: string | null;
   endereco: Endereco;
 }
 
-export interface Processo {
-  id: string;
-  numero_processo?: string | null;
-  id_area: Area | string;
-  id_rito: Rito | string;
-  status: StatusProcesso | string;
-  valor_causa: string | null;
-  cliente_id?: string | null;
-  reclamado_id?: string | null;
-}
-
 export interface Movimento {
-  id: string;
+  movimento_id: string;
   processo_id: string;
+  /** Só em GET /movimentos (lista): número do Processo dono do movimento. */
+  numero_processo?: string | null;
   tipo: string;
   descricao?: string | null;
   data_movimento: string;
@@ -152,32 +121,23 @@ export interface ProcessoContrato {
 }
 
 export interface LogAcesso {
-  ts: string;
-  ip: string;
-  user_id: string;
-  role: string;
-  escritorio_id: string;
+  log_id: string;
+  ts: string | null;
+  ip: string | null;
+  user_id: string | null;
+  role: string | null;
+  escritorio_id: string | null;
   op: string;
   path: string;
-  status_code: number;
+  status_code: number | null;
 }
 
 export interface ProcessosContratoResponse { processos: ProcessoContrato[] }
-export interface LogsResponse extends StatusResponse { logs: LogAcesso[] }
-export interface AdminUser { id?: string; login: string; nome: string; role: 'advogado' | 'assistente' | 'admin' | string; ativo: boolean }
-export interface UsersResponse extends StatusResponse { users: AdminUser[] }
+export interface LogsResponse extends StatusResponse { logs: LogAcesso[]; total: number }
 export interface ResetSenhaResponse extends StatusResponse { login: string; senha_temporaria: string }
 
 // Respostas { status, ... }
 export interface StatusResponse { status: string }
-export interface LoginResponse extends StatusResponse { }
 export interface MeResponse extends UserOut { }
-export interface ProcessoResponse extends StatusResponse { processo: Processo }
-export interface ProcessosResponse extends StatusResponse { processos: Processo[] }
-export interface MovimentosResponse extends StatusResponse { movimentos: Movimento[] }
-export interface MovimentoResponse extends StatusResponse { movimento: Movimento }
-export interface ClienteResponse extends StatusResponse { cliente: Cliente }
-export interface ReclamadoResponse extends StatusResponse { reclamado: Reclamado }
-export interface LogAcessoResponse extends StatusResponse { logs: LogAcesso[] }
 export interface ClienteResponse extends StatusResponse { cliente: Cliente }
 export interface ReclamadoResponse extends StatusResponse { reclamado: Reclamado }

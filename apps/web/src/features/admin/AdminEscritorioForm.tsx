@@ -1,0 +1,162 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FormProvider, useForm } from 'react-hook-form';
+import { apiFetch, ApiError } from '../../lib/api';
+import { useUsers } from './useUsers';
+import { Field, SelectField, masks, minLength, type SelectOption } from '../../fields';
+import { useToast } from '../../ui/Toast';
+
+interface FormData {
+  razao_social: string;
+  nome_fantasia: string;
+  cnpj: string;
+  endereco: string;
+  telefone: string;
+  email: string;
+  responsavel_id: string;
+}
+
+/** Shape returned by GET /escritorios/{id} (escritorio_to_dict). */
+interface EscritorioResponse {
+  status: string;
+  escritorio: {
+    escritorio_id: string;
+    razao_social: string;
+    nome_fantasia: string;
+    cnpj: string;
+    endereco: string;
+    telefone: string | null;
+    email: string | null;
+    responsavel_id: string;
+  };
+}
+
+const EMPTY_FORM: FormData = {
+  razao_social: '',
+  nome_fantasia: '',
+  cnpj: '',
+  endereco: '',
+  telefone: '',
+  email: '',
+  responsavel_id: '',
+};
+
+/** Campos opcionais em branco vão como null: o backend rejeita '' (tamanho mínimo). */
+const toPayload = (data: FormData) => ({
+  ...data,
+  telefone: data.telefone.trim() || null,
+  email: data.email.trim() || null,
+});
+
+export const AdminEscritorioForm: React.FC = () => {
+  const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+  const qc = useQueryClient();
+  const isEdit = !!id;
+
+  const form = useForm<FormData>({ defaultValues: EMPTY_FORM });
+  const { handleSubmit, reset } = form;
+
+  const { data: existing } = useQuery<EscritorioResponse>({
+    queryKey: ['escritorio', id],
+    queryFn: () => apiFetch(`/escritorios/${encodeURIComponent(id!)}`),
+    enabled: isEdit,
+  });
+  const { data: usersData, isLoading: usersLoading } = useUsers();
+
+  const toast = useToast();
+  const [carregando, setCarregando] = useState(false);
+
+  const responsavelAtual = existing?.escritorio?.responsavel_id;
+  const responsaveis = useMemo<SelectOption[]>(() => {
+    const users = usersData?.users ?? [];
+    const options = users
+      // Responsável é sempre um admin ativo; na edição, o atual continua na lista.
+      .filter((u) => (u.ativo && u.role === 'admin') || u.user_id === responsavelAtual)
+      .map((u) => ({ value: u.user_id, label: `${u.nome} (${u.login})` }));
+    if (responsavelAtual && !options.some((o) => o.value === responsavelAtual)) {
+      options.push({ value: responsavelAtual, label: responsavelAtual });
+    }
+    return options;
+  }, [usersData, responsavelAtual]);
+
+  // Reset only after the users list settles, so the Responsável option exists when its value is set.
+  useEffect(() => {
+    const e = existing?.escritorio;
+    if (!e || usersLoading) return;
+    reset({
+      razao_social: e.razao_social,
+      nome_fantasia: e.nome_fantasia,
+      cnpj: masks.cnpj.format(e.cnpj ?? ''),
+      endereco: e.endereco ?? '',
+      telefone: masks.telefone.format(e.telefone ?? ''),
+      email: e.email ?? '',
+      responsavel_id: e.responsavel_id ?? '',
+    });
+  }, [existing, usersLoading, reset]);
+
+  const onSubmit = async (data: FormData) => {
+    setCarregando(true);
+    try {
+      const init = {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(toPayload(data)),
+      };
+      await apiFetch(isEdit ? `/escritorios/${encodeURIComponent(id!)}` : '/escritorios', init);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['escritorios'] }),
+        qc.invalidateQueries({ queryKey: ['escritorio', id] }),
+      ]);
+      toast.success(isEdit ? 'Escritório atualizado.' : 'Escritório cadastrado.');
+      navigate('/admin/escritorios');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao salvar escritório.');
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  return (
+    <FormProvider {...form}>
+      <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <Field
+          name="razao_social"
+          label="Razão Social"
+          required
+          maxLength={100}
+          rules={{ minLength: minLength('Razão Social', 2) }}
+        />
+        <Field
+          name="nome_fantasia"
+          label="Nome Fantasia"
+          required
+          maxLength={100}
+          rules={{ minLength: minLength('Nome Fantasia', 2) }}
+        />
+        <Field name="cnpj" label="CNPJ" mask={masks.cnpj} required />
+        <Field
+          name="endereco"
+          label="Endereço"
+          required
+          maxLength={200}
+          rules={{ minLength: minLength('Endereço', 3) }}
+        />
+        <Field name="telefone" label="Telefone" mask={masks.telefone} />
+        <Field name="email" label="E-mail" mask={masks.email} maxLength={120} />
+        <SelectField
+          name="responsavel_id"
+          label="Responsável"
+          required
+          options={responsaveis}
+          placeholder={usersLoading ? 'Carregando usuários...' : 'Selecione'}
+        />
+
+        <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
+          {carregando ? 'Salvando...' : 'Salvar'}
+        </button>
+      </form>
+    </FormProvider>
+  );
+};

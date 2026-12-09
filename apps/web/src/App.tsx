@@ -1,53 +1,42 @@
 import React from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { AuthProvider, useAuth } from './hooks/useAuth';
+import { AuthProvider, useAuth } from './features/auth/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
-import { RequireRole } from './components/RequireRole';
-import { Sidebar } from './components/Sidebar';
-import { LoginForm } from './components/LoginForm';
-import { ProcessoDetalhe, AreaProcesso, RitoProcesso, StatusProcesso } from './components/ProcessoDetalhe';
-import { CadastroCliente } from './components/CadastroCliente';
-import { CadastroReclamado } from './components/CadastroReclamado';
-import { ClienteDetalhe } from './components/ClienteDetalhe';
-import { ReclamadoDetalhe } from './components/ReclamadoDetalhe';
-import { apiFetch } from './lib/api';
-import { useQuery, QueryClientProvider } from '@tanstack/react-query';
+import { RequireRole } from './layout/RequireRole';
+import { ConfirmProvider } from './ui/useConfirm';
+import { Sidebar } from './layout/Sidebar';
+import { LoginForm } from './features/auth/LoginForm';
+import { ProcessoDetalhe } from './features/processos/ProcessoDetalhe';
+import { CadastroCliente } from './features/clientes/CadastroCliente';
+import { CadastroReclamado } from './features/reclamados/CadastroReclamado';
+import { ClienteDetalhe } from './features/clientes/ClienteDetalhe';
+import { ReclamadoDetalhe } from './features/reclamados/ReclamadoDetalhe';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { queryClient } from './lib/queryClient';
-import { ProcessoList } from './components/ProcessoList';
-import { AdminAuditoria } from './components/AdminAuditoria';
-import { AdminUsuarios } from './components/AdminUsuarios';
-import { AdminEscritorios } from './components/AdminEscritorios';
-import { AdminEscritorioForm } from './components/AdminEscritorioForm';
-import { AdminVinculos } from './components/AdminVinculos';
-import { ClienteList } from './components/ClienteList';
-import { ReclamadoList } from './components/ReclamadoList';
-import { WelcomePage } from './components/WelcomePage';
-import { NoVinculoRedirect } from './components/NoVinculoRedirect';
-import Dashboard from './components/Dashboard';
-import type { ProcessoResponse } from './types/api';
-
-interface ProcessoDTO {
-  id: string;
-  numero_processo: string;
-  id_area: string;
-  id_rito: string;
-  status: string;
-  valor_causa: string;
-  id_cliente?: string;
-  id_reclamado?: string;
-  data_autua?: string;
-  observacao?: string;
-}
+import { ProcessoList } from './features/processos/ProcessoList';
+import { AdminAuditoria } from './features/admin/AdminAuditoria';
+import { AdminUsuarios } from './features/admin/AdminUsuarios';
+import { AdminEscritorios } from './features/admin/AdminEscritorios';
+import { AdminEscritorioForm } from './features/admin/AdminEscritorioForm';
+import { AdminVinculos } from './features/admin/AdminVinculos';
+import { ClienteList } from './features/clientes/ClienteList';
+import { ReclamadoList } from './features/reclamados/ReclamadoList';
+import { WelcomePage } from './layout/WelcomePage';
+import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
+import Dashboard from './features/dashboard/Dashboard';
+import { RelatoriosPage } from './features/relatorios/RelatoriosPage';
+import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
+import { ToastProvider } from './ui/Toast';
 
 const CadastroClientePage: React.FC = () => {
   const navigate = useNavigate();
-  return <section className="p-6"><CadastroCliente onCreated={(c) => navigate(`/clientes/${c.id}`)} /></section>;
+  return <section className="p-6"><CadastroCliente onCreated={(c) => navigate(`/clientes/${c.cliente_id}`)} /></section>;
 };
 
 const CadastroReclamadoPage: React.FC = () => {
   const navigate = useNavigate();
-  return <section className="p-6"><CadastroReclamado onCreated={(r) => navigate(`/reclamados/${r.id}`)} /></section>;
+  return <section className="p-6"><CadastroReclamado onCreated={(r) => navigate(`/reclamados/${r.reclamado_id}`)} /></section>;
 };
 
 const ClienteDetalhePage: React.FC = () => {
@@ -64,30 +53,8 @@ const ReclamadoDetalhePage: React.FC = () => {
 
 const ProcessoDetalhePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { data: processo, error } = useQuery({
-    queryKey: ['processo', id],
-    queryFn: async () => {
-      const body = await apiFetch<ProcessoResponse>(`/processos/${encodeURIComponent(id!)}`);
-      return (body?.processo ?? null) as ProcessoDTO | null;
-    },
-    enabled: !!id,
-  });
-
-  if (error) return <p className="p-6">Processo não encontrado.</p>;
-  if (!processo) return <p className="p-6">Carregando processo…</p>;
-  return (
-    <ProcessoDetalhe id={processo.id}
-                     numeroProcesso={processo.numero_processo}
-                     idArea={processo.id_area as AreaProcesso}
-                     idRito={processo.id_rito as RitoProcesso}
-                     status={processo.status as StatusProcesso}
-                     valorCausa={processo.valor_causa != null ? parseFloat(processo.valor_causa) : undefined}
-                     idCliente={processo.id_cliente}
-                     idReclamado={processo.id_reclamado}
-                     dataAutua={processo.data_autua}
-                     observacao={processo.observacao}
-    />
-  );
+  if (!id) return <Navigate to="/processos" replace />;
+  return <ProcessoDetalhe key={id} id={id} />;
 };
 
 function AppLayout({ children }: { children: React.ReactNode }) {
@@ -101,6 +68,8 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+      <ConfirmProvider>
       <AuthProvider>
         <OfficeProvider>
           <AppLayout>
@@ -111,6 +80,7 @@ function App() {
                 <Route path="/processos" element={<ProcessoList />} />
                 <Route path="/processos/novo" element={<Navigate to="/processos?novo=1" replace />} />
                 <Route path="/processos/:id" element={<ProcessoDetalhePage />} />
+                <Route path="/movimentacoes" element={<MovimentacaoList />} />
                 <Route path="/clientes" element={<ClienteList />} />
                 <Route path="/clientes/novo" element={<RequireRole roles={['admin', 'advogado']}><CadastroClientePage /></RequireRole>} />
                 <Route path="/clientes/:id" element={<ClienteDetalhePage />} />
@@ -123,6 +93,7 @@ function App() {
                 <Route path="/admin/escritorios/new" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/escritorios/:id/edit" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/vinculos" element={<RequireRole roles={['admin']}><AdminVinculos /></RequireRole>} />
+                <Route path="/relatorios" element={<RelatoriosPage />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
@@ -131,6 +102,8 @@ function App() {
           </AppLayout>
         </OfficeProvider>
       </AuthProvider>
+      </ConfirmProvider>
+      </ToastProvider>
       {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>
   );

@@ -78,3 +78,16 @@ Tickets verticais (ordem sugerida, com blockers):
 - `AGENTS.md` — stack, gitflow, skills e convenções
 - Skills: `baseline-ui`, `react-patterns`, `react-router-framework-mode`, `grilling`
 - Spec: `docs/specs/ui-design.md`
+
+## Emenda (2026-12-08): o que foi efetivamente adotado
+
+**Status:** Accepted. Ajusta as seções 2 e 3 ao código real.
+
+- **Dados:** TanStack Query (`useQuery`/`useMutation`) é a única forma de buscar e alterar dados. O React Router continua no modo declarativo (`react-router-dom` 6), **sem loaders/actions**. Migrar exigiria reescrever todas as telas, com pouco ganho.
+- **Radix UI** é usado apenas **dentro de `src/ui/`** (Dialog, AlertDialog, Tabs, Toast, Popover). As telas importam somente de `ui/`, nunca de `@radix-ui/*`.
+- **Tokens:** as variáveis CSS em `index.css` são a fonte única; o `tailwind.config.js` referencia essas variáveis. A paleta azul-marinho deste ADR vale até o redesign. `appleTokens.ts` e `design-tokens.ts` foram descartados.
+- **Feedback:** toasts não bloqueantes via `useToast()`, confirmação via `useConfirm()` (promise), `alert()`/`window.confirm` proibidos. Toda ação destrutiva passa por confirmação. O `Modal` não impõe rodapé; quem chama fornece os botões.
+- **Listas:** `useEntityList` (filtros na URL, paginação) + `DataTable` (skeleton, vazio, erro). `ui/Badge` com tons genéricos; o mapeamento status → tom fica em cada domínio.
+- **Detalhe do Processo:** recebe só o `id` e busca os próprios dados. Abas apenas com conteúdo existente (Dados gerais, Movimentações). Edição em Modal com react-hook-form.
+- **Pastas:** `src/ui/`, `src/fields/`, `src/layout/`, `src/features/<domínio>/` (nomes do GLOSSARY), com os testes ao lado do código.
+- **Pendentes da v1:** bottom nav mobile e wizard de Processo.

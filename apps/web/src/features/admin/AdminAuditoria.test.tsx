@@ -1,0 +1,71 @@
+import React from 'react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AdminAuditoria } from './AdminAuditoria';
+
+const okJson = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+
+const log = (path: string, op = 'GET') => ({
+  log_id: `log-${path}`, ts: '2026-11-18T10:00:00+00:00', ip: '10.0.0.1', user_id: 'u1', role: 'admin', escritorio_id: 'e1', op, path, status_code: 200,
+});
+
+const renderIt = (url = '/admin/auditoria') =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[url]}>
+        <AdminAuditoria />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+const requestedUrls = () => (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+
+describe('AdminAuditoria — paginação no servidor', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://x');
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const busca = url.searchParams.get('busca');
+      if (busca) return Promise.resolve(okJson({ status: 'ok', logs: [log('/processos/1', 'POST')], total: 1 }));
+      const logs = offset === 0 ? [log('/clientes'), log('/reclamados')] : [log('/pagina-2')];
+      return Promise.resolve(okJson({ status: 'ok', logs, total: 21 }));
+    }) as any;
+  });
+
+  test('busca a primeira página com limit/offset e mostra o total', async () => {
+    renderIt();
+    const tabela = await screen.findByRole('table', { name: 'Auditoria' });
+    expect(await within(tabela).findByText('/clientes')).toBeInTheDocument();
+    expect(within(tabela).getByText('/reclamados')).toBeInTheDocument();
+    expect(requestedUrls()).toContain('/admin/logs_acesso?limit=20&offset=0');
+    expect(screen.getByText('21 registros')).toBeInTheDocument();
+    expect(screen.getByText('Página 1 de 2')).toBeInTheDocument();
+  });
+
+  test('Próxima página pede o offset seguinte ao servidor', async () => {
+    renderIt();
+    await screen.findByText('/clientes');
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima página' }));
+    expect(await screen.findByText('/pagina-2')).toBeInTheDocument();
+    expect(requestedUrls()).toContain('/admin/logs_acesso?limit=20&offset=20');
+    expect(screen.getByText('Página 2 de 2')).toBeInTheDocument();
+  });
+
+  test('busca por op ou path vai ao servidor e volta à página 1', async () => {
+    renderIt('/admin/auditoria?page=2');
+    await screen.findByText('/pagina-2');
+    fireEvent.change(screen.getByLabelText('Buscar (operação ou path)'), { target: { value: 'processos' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    expect(await screen.findByText('/processos/1')).toBeInTheDocument();
+    expect(requestedUrls()).toContain('/admin/logs_acesso?busca=processos&limit=20&offset=0');
+  });
+
+  test('erro da API aparece no estado de erro da tabela', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ detail: 'falhou' }, 500))) as any;
+    renderIt();
+    expect(await screen.findByRole('alert')).toHaveTextContent('falhou');
+  });
+});

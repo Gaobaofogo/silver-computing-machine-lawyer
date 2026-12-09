@@ -1,11 +1,11 @@
 import dataclasses
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import os
 import secrets
 import urllib.parse
 from uuid import UUID
-from fastapi import FastAPI, HTTPException, Depends, Response
+from fastapi import FastAPI, HTTPException, Depends, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 from apps.api.src.models.audit import LogsAcesso
@@ -36,6 +36,7 @@ from apps.api.src.infra.database import (
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
     list_escritorios, update_escritorio, delete_escritorio,
     create_vinculo, delete_vinculo, get_vinculo, get_user,
+    list_logs_acesso, log_acesso_to_dict,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
@@ -79,6 +80,21 @@ try:
 except Exception:
     # nunca derruba o boot por DDL; erros aparecem no primeiro acesso
     pass
+
+
+@dataclasses.dataclass(frozen=True)
+class Pagination:
+    limit: int | None
+    offset: int | None
+
+
+def pagination(
+    limit: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0),
+) -> Pagination:
+    """Paginação das listas (ADR-0012): `limit`/`offset` opcionais e `total`
+    (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
+    return Pagination(limit=limit, offset=offset)
 
 
 def _tenant_matches(row_escritorio_id, user) -> bool:
@@ -168,27 +184,27 @@ def listar_clientes(
     cpf: str | None = None,
     estado_civil: str | None = None,
     status: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista clientes do escritório do usuário logado com filtros opcionais."""
-    rows = list_clientes(
+    """Lista clientes do escritório do usuário logado com filtros opcionais,
+    em ordem alfabética e paginados (`pagination`)."""
+    rows, total = list_clientes(
         db,
         user["escritorio_id"],
         nome_completo=nome_completo,
         cpf=cpf,
         estado_civil=estado_civil,
         status=status,
-        limit=limit,
-        offset=offset,
+        limit=page.limit,
+        offset=page.offset,
     )
     clientes = [cliente_to_dict(r) for r in rows]
     if user["role"] == "assistente":
         for c in clientes:
             c["cpf"] = mascara_cpf(c["cpf"])
-    return {"status": "listado", "clientes": clientes}
+    return {"status": "listado", "clientes": clientes, "total": total}
 
 
 # Rotas Reclamado — tenant resolve do vínculo do usuário logado
@@ -236,16 +252,13 @@ def listar_reclamados(
     cnpj: str | None = None,
     razao: str | None = None,
     nome: str | None = None,
-    estado_civil: str | None = None,
-    telefone: str | None = None,
-    email: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista reclamados do escritório do usuário logado com filtros opcionais."""
-    rows = list_reclamados(
+    """Lista reclamados do escritório do usuário logado com filtros opcionais,
+    em ordem alfabética pelo nome exibido e paginados (`pagination`)."""
+    rows, total = list_reclamados(
         db,
         user["escritorio_id"],
         tipo=tipo,
@@ -253,16 +266,13 @@ def listar_reclamados(
         cnpj=cnpj,
         razao=razao,
         nome=nome,
-        estado_civil=estado_civil,
-        telefone=telefone,
-        email=email,
+        limit=page.limit,
+        offset=page.offset,
     )
     reclamados = [reclamado_to_dict(r) for r in rows]
     if user["role"] == "assistente":
-        for r in reclamados:
-            r["cpf"] = mascara_reclamado(r["cpf"])
-            r["cnpj"] = mascara_reclamado(r["cnpj"])
-    return {"status": "listado", "reclamados": reclamados}
+        reclamados = [mascara_reclamado(r) for r in reclamados]
+    return {"status": "listado", "reclamados": reclamados, "total": total}
 
 
 # Rotas Processo — tenant resolve do vínculo do usuário logado
@@ -286,10 +296,12 @@ def listar_processos(
     data_autuacao_de: str | None = None,
     data_autuacao_ate: str | None = None,
     id_reclamado: str | None = None,
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista processos do tenant com filtros (spec.md:24,46)."""
+    """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
+    primeiro e paginados (`pagination`)."""
     from datetime import date as _date
     from apps.api.src.models.processo import Area, Rito
     de = ate = None
@@ -317,9 +329,10 @@ def listar_processos(
             rito_enum = Rito(rito)
         except ValueError:
             raise HTTPException(status_code=400, detail="rito invalida")
-    rows = list_processos(
+    rows, total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
+        limit=page.limit, offset=page.offset,
     )
     processos = []
     for row in rows:
@@ -327,7 +340,7 @@ def listar_processos(
         if user["role"] == "assistente":
             item.pop("valor_causa", None)
         processos.append(item)
-    return {"status": "listado", "processos": processos}
+    return {"status": "listado", "processos": processos, "total": total}
 
 @app.get("/processos/{id}", dependencies=[Depends(require_vinculo())])
 def consultar_processo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
@@ -411,9 +424,31 @@ def criar_movimento(m: MovimentoProcessualSchema, user=Depends(current_user), db
     return {"status": "criado", "movimento": {**movimento_to_dict(row), "id": row.movimento_id}}
 
 @app.get("/movimentos", dependencies=[Depends(require_vinculo())])
-def listar_movimentos(processo_id: str | None = None, user=Depends(current_user), db: Session = Depends(get_db)):
-    rows = list_movimentos(db, processo_id, user["escritorio_id"])
-    return {"status": "listado", "movimentos": [movimento_to_dict(r) for r in rows]}
+def listar_movimentos(
+    processo_id: str | None = None,
+    busca: str | None = None,
+    tipo: str | None = None,
+    data_de: date | None = None,
+    data_ate: date | None = None,
+    page: Pagination = Depends(pagination),
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista movimentos do escritório do usuário logado com filtros opcionais,
+    mais recentes primeiro e paginados (`pagination`)."""
+    rows, total = list_movimentos(
+        db,
+        user["escritorio_id"],
+        processo_id=processo_id,
+        busca=busca,
+        tipo=tipo,
+        data_de=data_de,
+        data_ate=data_ate,
+        limit=page.limit,
+        offset=page.offset,
+    )
+    movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
+    return {"status": "listado", "movimentos": movimentos, "total": total}
 
 # Rotas Escritório/Vínculo (ADR-0008) — admin global OU membro do escritório
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])
@@ -479,7 +514,13 @@ def criar_vinculo(payload: VinculoEscritorioSchema, db: Session = Depends(get_db
     return {"status": "criado", "vinculo": vinculo_to_dict(row)}
 
 @app.delete("/vinculos/{id}", dependencies=[Depends(require_role("admin"))])
-def deletar_vinculo(id: str, db: Session = Depends(get_db)):
+def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    # ADR-0008 §5: o admin só administra os escritórios dos quais é responsável;
+    # vínculo de escritório alheio responde 404 para não vazar existência.
+    row = get_vinculo(db, id)
+    escritorio = get_escritorio(db, str(row.escritorio_id)) if row else None
+    if escritorio is None or str(escritorio.responsavel_id) != str(user["user_id"]):
+        raise HTTPException(status_code=404, detail="vinculo nao encontrado")
     success = delete_vinculo(db, id)
     if not success:
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
@@ -683,7 +724,7 @@ def generate_process_report(
             raise HTTPException(status_code=400, detail=f"status invalido: {status}")
     
     # Busca processos do tenant com filtros
-    rows = list_processos(
+    rows, _total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         status=status_enum, id_reclamado=id_reclamado,
     )
@@ -904,22 +945,17 @@ def relatorio_contrato(
     )
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
-def admin_logs_acesso(db: Session = Depends(get_db)):
-    """LogsAcesso — somente Administrador (ADR-0007)."""
-    from sqlmodel import select
-    from apps.api.src.models.audit import LogsAcesso
-    rows = list(db.exec(select(LogsAcesso).order_by(LogsAcesso.ts.desc())))
-    logs = [
-        {
-            "ts": r.ts.isoformat() if r.ts else None,
-            "ip": r.ip,
-            "user_id": str(r.user_id) if r.user_id else None,
-            "role": r.role,
-            "escritorio_id": r.escritorio_id,
-            "op": r.op,
-            "path": r.path,
-            "status_code": r.status_code,
-        }
-        for r in rows
-    ]
-    return {"status": "ok", "logs": logs}
+def admin_logs_acesso(
+    busca: str | None = None,
+    page: Pagination = Depends(pagination),
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """LogsAcesso — somente Administrador (ADR-0007), paginado (`pagination`).
+
+    Só os logs dos Escritórios dos quais o admin logado é responsável
+    (ADR-0008 §5). Mais novo primeiro; `busca` filtra por operação ou path;
+    `total` conta as linhas visíveis após o filtro, antes de limit/offset.
+    """
+    rows, total = list_logs_acesso(db, user["user_id"], busca=busca, limit=page.limit, offset=page.offset)
+    return {"status": "ok", "logs": [log_acesso_to_dict(r) for r in rows], "total": total}

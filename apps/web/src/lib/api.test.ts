@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { apiFetch, apiErrorMessage, ApiError } from './api';
+import { apiFetch, apiErrorMessage, ApiError, listLoadError } from './api';
 
 const mockResponse = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -29,8 +29,7 @@ describe('apiFetch', () => {
     (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(mockResponse(422, { detail: 'invalido' }));
     const err = await apiFetch('/x').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
-    expect(err.status).toBe(422);
-    expect(err.body).toEqual({ detail: 'invalido' });
+    expect(err).toMatchObject({ status: 422, body: { detail: 'invalido' } });
   });
 
   it('on 401 clears auth storage and redirects to /login', async () => {
@@ -54,5 +53,14 @@ describe('apiErrorMessage', () => {
   it('cai no fallback sem detail utilizável', () => {
     expect(apiErrorMessage(new ApiError(500, null), 'Erro genérico')).toBe('Erro genérico');
     expect(apiErrorMessage(new Error('boom'), 'Erro genérico')).toBe('Erro genérico');
+  });
+});
+
+describe('listLoadError', () => {
+  it('sem detail do backend usa "Erro ao carregar <itens>."', () => {
+    expect(listLoadError(new ApiError(500, null), 'processos')).toBe('Erro ao carregar processos.');
+  });
+  it('mostra o detail do backend quando houver', () => {
+    expect(listLoadError(new ApiError(400, { detail: 'area invalida' }), 'processos')).toBe('area invalida');
   });
 });

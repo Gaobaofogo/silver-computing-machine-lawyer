@@ -34,8 +34,10 @@ Full stack: `docker compose up` (Postgres exposed on host **5433**, API 8000, we
 
 **Frontend (`apps/web/src`)** — React 18 + TypeScript + React Router 6 + TanStack Query + React Hook Form + Tailwind.
 - `lib/api.ts::apiFetch` is the single fetch wrapper: `credentials: 'include'`, typed `ApiError`, and on 401 clears storage and redirects to `/login`. The Vite proxy rewrites `/api/*` to the backend without the prefix and forwards the other domain paths as-is.
-- `hooks/useAuth.tsx` (auth state) and `contexts/OfficeContext.tsx` (current Escritório) wrap the app in `App.tsx`; `RequireRole` and `NoVinculoRedirect` gate routes.
-- Shared UI primitives in `components/ui/`, design tokens in `lib/design-tokens.ts` / `theme/` (ADR-0011, `docs/ui/`). Masked document inputs (`CpfField`, `CnpjField`, `PisPasepField`…) follow ADR-0010 with validators/masks in `lib/`.
+- Folder layout (ADR-0011 amendment): `ui/` shared building blocks with no domain knowledge (Button, Modal, DataTable, Badge, Toast/`useToast`, `useConfirm`, ExportButtons…); `fields/` the form field module and masks; `layout/` Sidebar, OfficeSelector, route guards (`RequireRole`, `NoVinculoRedirect`) and the no-vínculo WelcomePage; `features/<domain>/` (`clientes`, `reclamados`, `processos`, `movimentos`, `admin`, `relatorios`, `auth`, `dashboard`) with that domain's screens, forms, status mappings and tests. Cross-cutting code stays in `lib/`, `hooks/` (`useEntityList`), `contexts/` and `types/`. Routes live in `App.tsx`.
+- Tests sit next to the file they test (`X.test.tsx`); the vitest setup file is `src/setupTests.ts`. There are no `tests/` or `__tests__/` folders.
+- `features/auth/useAuth.tsx` (auth state) and `contexts/OfficeContext.tsx` (current Escritório) wrap the app in `App.tsx`; `layout/RequireRole` and `layout/NoVinculoRedirect` gate routes.
+- Shared UI primitives in `ui/`, theme tokens defined only as CSS variables in `index.css` `:root` and mapped to Tailwind names in `tailwind.config.js` (ADR-0011 amendment, `docs/ui/`); use the Tailwind names (`bg-primary`, `text-muted`…), never hex, raw palette classes or `[var(--…)]`. Form inputs come from `fields/` (`Field`, `SelectField`, `TextareaField`, `RadioGroupField` with a `mask` such as `masks.cpf`; ADR-0010 amendment), inside `<FormProvider>` with `noValidate`; formatters/validators live in `lib/masks.ts` and `lib/validators.ts`.
 
 ## Conventions
 

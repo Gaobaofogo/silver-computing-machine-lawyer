@@ -1,0 +1,135 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { vi, beforeEach, afterEach } from 'vitest';
+import App from '../../App';
+import { MovimentacaoList } from './MovimentacaoList';
+import { useAuth } from '../auth/useAuth';
+import { queryClient as appQueryClient } from '../../lib/queryClient';
+
+vi.mock('../auth/useAuth', () => ({
+  AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useAuth: vi.fn(),
+}));
+
+const okJson = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+
+const MOVIMENTOS = [
+  { movimento_id: 'm2', processo_id: 'p1', numero_processo: '0001234-56.2026.8.06.0001', tipo: 'Sentença', descricao: 'Procedente em parte', data_movimento: '2026-11-20', status_novo: 'None' },
+  { movimento_id: 'm1', processo_id: 'p2', numero_processo: '0009999-11.2026.8.06.0001', tipo: 'Petição', descricao: null, data_movimento: '2026-11-10', status_novo: 'None' },
+];
+
+const LocationProbe: React.FC = () => {
+  const location = useLocation();
+  return <div data-testid="location">{decodeURIComponent(location.pathname + location.search)}</div>;
+};
+
+const renderList = (url = '/movimentacoes') => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/movimentacoes" element={<><MovimentacaoList /><LocationProbe /></>} />
+          <Route path="/processos/:id" element={<div>detalhe-processo-page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+};
+
+const fetchedUrls = (): string[] =>
+  vi.mocked(global.fetch).mock.calls.map(([u]) => decodeURIComponent(String(u)));
+
+beforeEach(() => {
+  appQueryClient.clear();
+  vi.mocked(useAuth).mockReturnValue({
+    user: { user_id: 'u1', nome: 'Dra Ana', role: 'user' },
+    isAuthenticated: true, loading: false, logoutError: null,
+    login: vi.fn(), logout: vi.fn(),
+  } as any);
+  global.fetch = vi.fn((input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname === '/vinculos/me') {
+      return Promise.resolve(okJson({ status: 'listado', vinculos: [{ vinculo_id: 'v1', user_id: 'u1', escritorio_id: 'esc-1', role: 'advogado' }] }));
+    }
+    if (url.pathname.startsWith('/escritorios/')) {
+      return Promise.resolve(okJson({ status: 'consultado', escritorio: { id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } }));
+    }
+    if (url.pathname === '/movimentos') return Promise.resolve(okJson({ status: 'listado', movimentos: MOVIMENTOS, total: 45 }));
+    return Promise.resolve(okJson({ status: 'listado' }));
+  }) as any;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('MovimentacaoList', () => {
+  test('advogado abre Movimentações pelo link da barra lateral', async () => {
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('link', { name: 'Movimentações' }));
+    expect(await screen.findByRole('heading', { name: 'Movimentações' })).toBeInTheDocument();
+    expect(await screen.findByText('Sentença')).toBeInTheDocument();
+  });
+
+  test('pede a primeira página com limit/offset e mostra linhas e total', async () => {
+    renderList();
+    expect(await screen.findByText('Sentença')).toBeInTheDocument();
+    expect(screen.getByText('0001234-56.2026.8.06.0001')).toBeInTheDocument();
+    expect(screen.getByText('20/11/2026')).toBeInTheDocument();
+    expect(fetchedUrls()).toContain('/movimentos?limit=20&offset=0');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('45 registros');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 1 de 3');
+  });
+
+  test('mostra os botões Exportar CSV e Exportar PDF', async () => {
+    renderList();
+    await screen.findByText('Sentença');
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exportar PDF' })).toBeInTheDocument();
+  });
+
+  test('a busca é enviada à API, grava na URL e aparece como filtro ativo', async () => {
+    renderList('/movimentacoes?page=2');
+    await screen.findByText('Sentença');
+    fireEvent.change(screen.getByLabelText('Buscar movimentações'), { target: { value: 'sentença' } });
+    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/movimentacoes?busca=sentença'));
+    await waitFor(() => expect(fetchedUrls()).toContain('/movimentos?busca=sentença&limit=20&offset=0'));
+    expect(screen.getByRole('button', { name: 'Remover Busca: sentença' })).toBeInTheDocument();
+  });
+
+  test('filtros iniciais vêm da URL e remover um filtro ativo o tira da URL', async () => {
+    renderList('/movimentacoes?tipo=Petição&data_de=2026-11-01&data_ate=2026-11-30');
+    await screen.findByText('Sentença');
+    expect(screen.getByLabelText('Tipo')).toHaveValue('Petição');
+    expect(screen.getByLabelText('Data de')).toHaveValue('2026-11-01');
+    expect(screen.getByLabelText('Data até')).toHaveValue('2026-11-30');
+    expect(fetchedUrls()).toContain('/movimentos?tipo=Petição&data_de=2026-11-01&data_ate=2026-11-30&limit=20&offset=0');
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Tipo: Petição' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/movimentacoes?data_de=2026-11-01&data_ate=2026-11-30'));
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+  });
+
+  test('próxima página grava page na URL e pede o offset seguinte', async () => {
+    renderList();
+    await screen.findByText('Sentença');
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima página' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/movimentacoes?page=2'));
+    await waitFor(() => expect(fetchedUrls()).toContain('/movimentos?limit=20&offset=20'));
+  });
+
+  test('clicar na linha abre o Processo do movimento', async () => {
+    renderList();
+    fireEvent.click(await screen.findByText('Sentença'));
+    expect(await screen.findByText('detalhe-processo-page')).toBeInTheDocument();
+  });
+});

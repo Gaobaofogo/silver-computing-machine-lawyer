@@ -1,0 +1,351 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { vi, beforeEach } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ProcessoDetalhe } from './ProcessoDetalhe';
+import { ToastProvider } from '../../ui/Toast';
+import { ConfirmProvider } from '../../ui/useConfirm';
+import App from '../../App';
+import { queryClient as appQueryClient } from '../../lib/queryClient';
+
+vi.mock('../auth/useAuth', () => ({
+  AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useAuth: vi.fn(),
+}));
+import { useAuth as _useAuth } from '../auth/useAuth';
+const mockUseAuth = vi.mocked(_useAuth);
+
+const okJson = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+
+const PROCESSO = {
+  processo_id: 'p1', id: 'p1', id_cliente: 'c1', id_reclamado: 'r1',
+  numero_processo: '0001234-56.2026.8.06.0001', data_autua: '2026-01-10',
+  valor_causa: '15000.50', id_area: 'Civel', id_rito: 'Ordinario',
+  status: 'Em Andamento', observacao: 'obs inicial',
+};
+
+const MOVS = [
+  { movimento_id: 'm2', processo_id: 'p1', data_movimento: '2026-11-05', tipo: 'Audiência',
+    descricao: 'Instrução', status_anterior: 'Em Andamento', status_novo: 'Concluido' },
+  { movimento_id: 'm1', processo_id: 'p1', data_movimento: '2026-10-01', tipo: 'Petição',
+    descricao: 'Moção inicial', status_anterior: 'Cadastrado', status_novo: 'Em Andamento' },
+];
+
+type Handler = (url: URL, init?: RequestInit) => Response | undefined;
+let override: Handler | null = null;
+let processo: Record<string, unknown>;
+let movimentos: Record<string, unknown>[];
+
+beforeEach(() => {
+  override = null;
+  processo = { ...PROCESSO };
+  movimentos = [...MOVS];
+  global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    const method = init?.method ?? 'GET';
+    const custom = override?.(url, init);
+    if (custom) return Promise.resolve(custom);
+    if (url.pathname === '/vinculos/me') {
+      return Promise.resolve(okJson({ status: 'listado', vinculos: [{ vinculo_id: 'v1', user_id: 'u', escritorio_id: 'esc-1', role: 'advogado' }] }));
+    }
+    if (url.pathname.startsWith('/escritorios/')) {
+      return Promise.resolve(okJson({ status: 'consultado', escritorio: { id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } }));
+    }
+    if (url.pathname === '/processos/p1' && method === 'GET') {
+      return Promise.resolve(okJson({ status: 'consultado', processo }));
+    }
+    if (url.pathname === '/processos/p1' && method === 'PUT') {
+      processo = { ...processo, ...JSON.parse(String(init?.body)) };
+      return Promise.resolve(okJson({ status: 'atualizado', processo }));
+    }
+    if (url.pathname === '/processos/p1' && method === 'DELETE') {
+      return Promise.resolve(okJson({ status: 'deletado', processo: { id: 'p1' } }));
+    }
+    if (url.pathname === '/movimentos' && method === 'GET') {
+      return Promise.resolve(okJson({ status: 'listado', movimentos }));
+    }
+    if (url.pathname === '/movimentos' && method === 'POST') {
+      const novo = { movimento_id: 'm3', ...JSON.parse(String(init?.body)) };
+      movimentos = [...movimentos, novo];
+      return Promise.resolve(okJson({ status: 'criado', movimento: novo }, 201));
+    }
+    return Promise.resolve(okJson({ detail: 'processo nao encontrado' }, 404));
+  }) as any;
+});
+
+const loginAs = (role: string) =>
+  mockUseAuth.mockReturnValue({
+    user: { user_id: 'u', nome: 'Test', role }, isAuthenticated: true, loading: false,
+    login: async () => true, logout: async () => {},
+  } as any);
+
+const renderAs = (
+  role: string,
+  id = 'p1',
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) => {
+  loginAs(role);
+  return render(
+    <QueryClientProvider client={qc}>
+      <ToastProvider>
+        <ConfirmProvider>
+          <MemoryRouter initialEntries={[`/processos/${id}`]}>
+            <Routes>
+              <Route path="/processos/:id" element={<ProcessoDetalhe id={id} />} />
+              <Route path="/processos" element={<p>Lista de processos</p>} />
+              <Route path="/admin/usuarios" element={<p>Tela de usuários</p>} />
+            </Routes>
+          </MemoryRouter>
+        </ConfirmProvider>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+};
+
+const notices = () => within(screen.getByRole('region', { name: /Notificações/ }));
+const calls = (method: string, path: string) =>
+  (global.fetch as any).mock.calls.filter((c: any[]) =>
+    (c[1]?.method ?? 'GET') === method && new URL(String(c[0]), 'http://localhost').pathname === path);
+const lastBody = (method: string, path: string) => {
+  const list = calls(method, path);
+  return JSON.parse(list[list.length - 1][1].body);
+};
+const loaded = () => screen.findByRole('heading', { name: '0001234-56.2026.8.06.0001' });
+
+describe('ProcessoDetalhe — dados', () => {
+  test('carrega o Processo pelo id e mostra Dados gerais', async () => {
+    renderAs('advogado');
+    await loaded();
+    expect(calls('GET', '/processos/p1')).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: 'Dados gerais', selected: true })).toBeInTheDocument();
+    expect(screen.getByTestId('area')).toHaveTextContent('Cível');
+    expect(screen.getByTestId('rito')).toHaveTextContent('Ordinário');
+    expect(screen.getByTestId('status')).toHaveTextContent('Em Andamento');
+    expect(screen.getByTestId('valor_causa')).toHaveTextContent(/15\.000,50/);
+    expect(screen.getByTestId('observacao')).toHaveTextContent('obs inicial');
+  });
+
+  test('Processo inexistente mostra aviso de erro', async () => {
+    renderAs('advogado', 'nao-existe');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Processo não encontrado.');
+  });
+
+  test('aba Movimentações mostra a linha do tempo em ordem cronológica e só o painel ativo', async () => {
+    renderAs('advogado');
+    await loaded();
+    expect(screen.queryByRole('list', { name: /linha do tempo/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    const timeline = await screen.findByRole('list', { name: /linha do tempo/i });
+    await waitFor(() => expect(within(timeline).getAllByRole('listitem')).toHaveLength(2));
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Petição');
+    expect(items[1]).toHaveTextContent('Audiência');
+    expect(screen.queryByTestId('area')).not.toBeInTheDocument();
+  });
+
+  test('assistente não vê valor_causa', async () => {
+    renderAs('assistente');
+    await loaded();
+    expect(screen.queryByTestId('valor_causa')).not.toBeInTheDocument();
+    expect(screen.queryByText(/15\.000/)).not.toBeInTheDocument();
+  });
+});
+
+describe('ProcessoDetalhe — editar', () => {
+  const openEdit = async () => {
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    return screen.findByRole('dialog', { name: 'Editar processo' });
+  };
+
+  test('abre um Modal preenchido; salvar envia PUT, avisa e atualiza a página', async () => {
+    renderAs('advogado');
+    const dialog = await openEdit();
+    expect(within(dialog).getByLabelText(/^Número do processo/)).toHaveValue('0001234-56.2026.8.06.0001');
+    expect(within(dialog).getByLabelText(/^Valor da causa/)).toHaveValue('R$ 15.000,50');
+    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '0009999-88.2026.8.06.0001' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Valor da causa/), { target: { value: '200000' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(calls('PUT', '/processos/p1')).toHaveLength(1));
+    expect(lastBody('PUT', '/processos/p1')).toEqual({
+      id_cliente: 'c1', id_reclamado: 'r1', numero_processo: '0009999-88.2026.8.06.0001',
+      data_autua: '2026-01-10', valor_causa: '2000.00', id_area: 'Civel', id_rito: 'Ordinario',
+      status: 'Em Andamento', observacao: 'obs inicial',
+    });
+    expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '0009999-88.2026.8.06.0001' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  test('após salvar, a lista paginada de Processos em cache fica desatualizada', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const listaKey = ['entity-list', '/processos', {}, 1];
+    qc.setQueryData(listaKey, { processos: [], total: 0 });
+    renderAs('advogado', 'p1', qc);
+    const dialog = await openEdit();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
+    expect(qc.getQueryState(listaKey)?.isInvalidated).toBe(true);
+  });
+
+  test('número fora do padrão CNJ é recusado no formulário, sem PUT', async () => {
+    renderAs('advogado');
+    const dialog = await openEdit();
+    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '123' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await within(dialog).findByText(/padrão CNJ/)).toBeInTheDocument();
+    expect(calls('PUT', '/processos/p1')).toHaveLength(0);
+  });
+
+  test('erro da API ao salvar vira toast de erro e o Modal continua aberto', async () => {
+    override = (url, init) => (url.pathname === '/processos/p1' && init?.method === 'PUT'
+      ? okJson({ detail: 'numero_processo fora do padrao CNJ' }, 422) : undefined);
+    renderAs('advogado');
+    const dialog = await openEdit();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await notices().findByText('numero_processo fora do padrao CNJ')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Editar processo' })).toBeInTheDocument();
+  });
+
+  test('assistente edita sem o campo valor_causa e o PUT mantém o valor atual', async () => {
+    renderAs('assistente');
+    const dialog = await openEdit();
+    expect(within(dialog).queryByLabelText(/^Valor da causa/)).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Observação/), { target: { value: 'nova obs' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(calls('PUT', '/processos/p1')).toHaveLength(1));
+    const body = lastBody('PUT', '/processos/p1');
+    expect(body.valor_causa).toBe('15000.50');
+    expect(body.observacao).toBe('nova obs');
+  });
+});
+
+describe('ProcessoDetalhe — status e exclusão (ADR-0007)', () => {
+  test('arquivar envia PUT com status Arquivado e avisa', async () => {
+    renderAs('advogado');
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: /arquivar/i }));
+    await waitFor(() => expect(calls('PUT', '/processos/p1')).toHaveLength(1));
+    expect(lastBody('PUT', '/processos/p1').status).toBe('Arquivado');
+    expect(await notices().findByText('Processo arquivado.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('Arquivado'));
+  });
+
+  test('erro 409 ao arquivar vira toast de erro', async () => {
+    override = (url, init) => (url.pathname === '/processos/p1' && init?.method === 'PUT'
+      ? okJson({ detail: 'transicao invalida' }, 409) : undefined);
+    renderAs('advogado');
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: /arquivar/i }));
+    expect(await notices().findByText('transicao invalida')).toBeInTheDocument();
+  });
+
+  test('assistente edita, mas não vê excluir nem arquivar', async () => {
+    renderAs('assistente');
+    await loaded();
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /excluir/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /arquivar/i })).not.toBeInTheDocument();
+  });
+
+  test('excluir pede confirmação; Cancelar não exclui', async () => {
+    renderAs('advogado');
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir processo' }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /excluir processo/i });
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(calls('DELETE', '/processos/p1')).toHaveLength(0);
+  });
+
+  test('excluir confirmado envia DELETE e volta para a lista', async () => {
+    renderAs('admin');
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir processo' }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /excluir processo/i });
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Excluir' }));
+    expect(await screen.findByText('Lista de processos')).toBeInTheDocument();
+    expect(calls('DELETE', '/processos/p1')).toHaveLength(1);
+    expect(await notices().findByText('Processo excluído.')).toBeInTheDocument();
+  });
+
+  test('admin navega para Gerenciar usuários sem recarregar a página', async () => {
+    renderAs('admin');
+    await loaded();
+    fireEvent.click(screen.getByRole('link', { name: 'Gerenciar usuários' }));
+    expect(await screen.findByText('Tela de usuários')).toBeInTheDocument();
+  });
+
+  test('advogado não vê Gerenciar usuários', async () => {
+    renderAs('advogado');
+    await loaded();
+    expect(screen.queryByRole('link', { name: 'Gerenciar usuários' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ProcessoDetalhe — registrar Movimentação', () => {
+  test('Modal envia POST /movimentos e a linha do tempo mostra o novo movimento', async () => {
+    renderAs('assistente');
+    await loaded();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar movimento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
+    fireEvent.change(within(dialog).getByLabelText(/^Data/), { target: { value: '2026-12-01' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Despacho' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Descrição/), { target: { value: 'Envio de docs' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(calls('POST', '/movimentos')).toHaveLength(1));
+    expect(lastBody('POST', '/movimentos')).toEqual({
+      processo_id: 'p1', data_movimento: '2026-12-01', tipo: 'Despacho', descricao: 'Envio de docs',
+    });
+    expect(await notices().findByText('Movimento registrado.')).toBeInTheDocument();
+    const timeline = screen.getByRole('list', { name: /linha do tempo/i });
+    expect(await within(timeline).findByText('Despacho')).toBeInTheDocument();
+  });
+
+  test('após registrar, a lista de Movimentações em cache fica desatualizada e é recarregada', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const listaKey = ['entity-list', '/movimentos', {}, 1];
+    qc.setQueryData(listaKey, { movimentos: MOVS, total: 2 });
+    renderAs('advogado', 'p1', qc);
+    await loaded();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar movimento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Despacho' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await notices().findByText('Movimento registrado.')).toBeInTheDocument();
+    expect(qc.getQueryState(listaKey)?.isInvalidated).toBe(true);
+  });
+
+  test('Tipo é obrigatório', async () => {
+    renderAs('advogado');
+    await loaded();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar movimento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await within(dialog).findByText('Tipo: campo obrigatório.')).toBeInTheDocument();
+    expect(calls('POST', '/movimentos')).toHaveLength(0);
+  });
+});
+
+describe('ProcessoDetalhe — pela URL', () => {
+  test('abrir /processos/p1 no app carrega o Processo a partir do id da rota', async () => {
+    appQueryClient.clear();
+    loginAs('advogado');
+    render(
+      <MemoryRouter initialEntries={['/processos/p1']}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: '0001234-56.2026.8.06.0001' })).toBeInTheDocument();
+    expect(screen.getByTestId('status')).toHaveTextContent('Em Andamento');
+  });
+});

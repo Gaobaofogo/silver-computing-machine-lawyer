@@ -1,0 +1,146 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { vi, beforeEach, afterEach } from 'vitest';
+import { ReclamadoList } from './ReclamadoList';
+
+const okJson = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+
+const RECLAMADOS = [
+  { reclamado_id: 'r1', tipo: 'pf', nome: 'João da Silva', cpf: '411.133.456-32', cnpj: null, razao: null },
+  // PJ com nome preenchido: a linha deve exibir a razão social, não o nome.
+  { reclamado_id: 'r2', tipo: 'pj', nome: 'Contato Interno', razao: 'Empresa XYZ Ltda', cpf: null, cnpj: '11.222.333/0001-81' },
+];
+
+const LocationProbe: React.FC = () => {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+};
+
+const renderList = (url = '/reclamados') => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/reclamados" element={<><ReclamadoList /><LocationProbe /></>} />
+          <Route path="/reclamados/:id" element={<DetailProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+};
+
+const DetailProbe: React.FC = () => {
+  const location = useLocation();
+  return <div>detalhe-reclamado-page {location.pathname}</div>;
+};
+
+const fetchedUrls = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => decodeURIComponent(String(c[0])));
+
+describe('ReclamadoList', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/reclamados')) {
+        return Promise.resolve(okJson({ status: 'listado', reclamados: RECLAMADOS, total: 45 }));
+      }
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('pede a primeira página com limit/offset e mostra o total', async () => {
+    renderList();
+    expect(await screen.findByText('João da Silva')).toBeInTheDocument();
+    expect(fetchedUrls()).toContain('/reclamados?limit=20&offset=0');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('45 registros');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 1 de 3');
+  });
+
+  test('PF exibe nome e CPF; PJ exibe razão social e CNPJ', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    expect(screen.getByText('Empresa XYZ Ltda')).toBeInTheDocument();
+    expect(screen.queryByText('Contato Interno')).not.toBeInTheDocument();
+    expect(screen.getByText('411.133.456-32')).toBeInTheDocument();
+    expect(screen.getByText('11.222.333/0001-81')).toBeInTheDocument();
+  });
+
+  test('tipo aparece como badge com o tom do domínio', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    const badges = screen.getAllByTestId('tipo-badge');
+    expect(badges.map((b) => [b.textContent, b.getAttribute('data-tone')])).toEqual([
+      ['Pessoa Física', 'info'],
+      ['Pessoa Jurídica', 'neutral'],
+    ]);
+  });
+
+  test('filtros e página iniciais vêm da URL', async () => {
+    renderList('/reclamados?tipo=pj&razao=XYZ&page=2');
+    expect(await screen.findByText('Empresa XYZ Ltda')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Tipo$/i)).toHaveValue('pj');
+    expect(screen.getByLabelText(/^Razão Social$/i)).toHaveValue('XYZ');
+    expect(fetchedUrls()).toContain('/reclamados?tipo=pj&razao=XYZ&limit=20&offset=20');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 2 de 3');
+  });
+
+  test('aplicar filtros volta para a página 1, grava na URL e envia à API', async () => {
+    renderList('/reclamados?page=3');
+    await screen.findByText('João da Silva');
+    fireEvent.change(screen.getByLabelText(/^Tipo$/i), { target: { value: 'pf' } });
+    fireEvent.change(screen.getByLabelText(/^Nome$/i), { target: { value: 'Silva' } });
+    fireEvent.change(screen.getByLabelText(/^CPF$/i), { target: { value: '411' } });
+    fireEvent.change(screen.getByLabelText(/^CNPJ$/i), { target: { value: '11.222' } });
+    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/reclamados?tipo=pf&nome=Silva&cpf=411&cnpj=11.222'),
+    );
+    await waitFor(() =>
+      expect(fetchedUrls()).toContain('/reclamados?tipo=pf&nome=Silva&cpf=411&cnpj=11.222&limit=20&offset=0'),
+    );
+  });
+
+  test('próxima página grava page na URL e pede o offset seguinte', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima página' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/reclamados?page=2'));
+    await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?limit=20&offset=20'));
+  });
+
+  test('erro da API aparece no lugar da tabela', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ detail: 'falha no servidor' }, 500))) as any;
+    renderList();
+    expect(await screen.findByRole('alert')).toHaveTextContent('falha no servidor');
+  });
+
+  test('exportar CSV busca todas as linhas filtradas, sem limit', async () => {
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderList('/reclamados?tipo=pf&page=2');
+    await screen.findByText('João da Silva');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?tipo=pf'));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
+  });
+
+  test('clique na linha navega para /reclamados/:reclamado_id', async () => {
+    renderList();
+    const cell = await screen.findByText('Empresa XYZ Ltda');
+    fireEvent.click(cell.closest('tr')!);
+    expect(await screen.findByText('detalhe-reclamado-page /reclamados/r2')).toBeInTheDocument();
+  });
+
+  test('quando nao ha reclamados exibe mensagem', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', reclamados: [], total: 0 }))) as any;
+    renderList();
+    expect(await screen.findByText('Nenhum reclamado encontrado.')).toBeInTheDocument();
+  });
+});

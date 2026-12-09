@@ -1,0 +1,143 @@
+import React from 'react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { useEntityList, type UseEntityListOptions } from './useEntityList';
+
+interface Pessoa {
+  id: string;
+  nome: string;
+  status: string;
+}
+interface PessoasResponse {
+  status: string;
+  pessoas: Pessoa[];
+  total?: number;
+}
+
+const okJson = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+
+const fetched = (): string[] => (global.fetch as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
+
+const SERVER: UseEntityListOptions<Pessoa, PessoasResponse> = {
+  endpoint: '/pessoas',
+  filters: ['nome', 'status'],
+  selectRows: (body) => body.pessoas,
+};
+
+const setup = <TRow, TBody>(options: UseEntityListOptions<TRow, TBody>, url = '/pessoas') => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[url]}>{children}</MemoryRouter>
+    </QueryClientProvider>
+  );
+  return renderHook(() => ({ list: useEntityList(options), location: useLocation() }), { wrapper });
+};
+
+describe('useEntityList — modo servidor', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn(() =>
+      Promise.resolve(okJson({ status: 'listado', pessoas: [{ id: 'p1', nome: 'Ana', status: 'Ativo' }], total: 45 })),
+    ) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('lê filtros e página da URL e pede a página com limit/offset', async () => {
+    const { result } = setup(SERVER, '/pessoas?nome=Ana&page=2');
+    await waitFor(() => expect(result.current.list.isLoading).toBe(false));
+    expect(fetched()).toEqual(['/pessoas?nome=Ana&limit=20&offset=20']);
+    expect(result.current.list.filters).toEqual({ nome: 'Ana', status: '' });
+    expect(result.current.list.page).toBe(2);
+    expect(result.current.list.rows).toEqual([{ id: 'p1', nome: 'Ana', status: 'Ativo' }]);
+    expect(result.current.list.total).toBe(45);
+    expect(result.current.list.pageCount).toBe(3);
+  });
+
+  test('mudar um filtro grava na URL e volta para a página 1', async () => {
+    const { result } = setup(SERVER, '/pessoas?nome=Ana&page=3');
+    act(() => result.current.list.setFilters({ status: 'Inativo' }));
+    expect(new URLSearchParams(result.current.location.search).get('status')).toBe('Inativo');
+    expect(new URLSearchParams(result.current.location.search).get('nome')).toBe('Ana');
+    expect(new URLSearchParams(result.current.location.search).has('page')).toBe(false);
+    expect(result.current.list.page).toBe(1);
+    await waitFor(() => expect(fetched()).toContain('/pessoas?nome=Ana&status=Inativo&limit=20&offset=0'));
+  });
+
+  test('filtro vazio sai da URL', () => {
+    const { result } = setup(SERVER, '/pessoas?nome=Ana');
+    act(() => result.current.list.setFilters({ nome: '' }));
+    expect(result.current.location.search).toBe('');
+  });
+
+  test('setPage grava a página na URL mantendo os filtros', async () => {
+    const { result } = setup(SERVER, '/pessoas?status=Ativo');
+    act(() => result.current.list.setPage(2));
+    expect(result.current.location.search).toBe('?status=Ativo&page=2');
+    await waitFor(() => expect(fetched()).toContain('/pessoas?status=Ativo&limit=20&offset=20'));
+  });
+
+  test('página inválida na URL vira 1', async () => {
+    const { result } = setup(SERVER, '/pessoas?page=abc');
+    expect(result.current.list.page).toBe(1);
+    await waitFor(() => expect(fetched()).toEqual(['/pessoas?limit=20&offset=0']));
+  });
+
+  test('fetchAll busca todas as linhas filtradas, sem limit', async () => {
+    const { result } = setup(SERVER, '/pessoas?nome=Ana&page=2');
+    await waitFor(() => expect(result.current.list.isLoading).toBe(false));
+    const all = await result.current.list.fetchAll();
+    expect(fetched()).toContain('/pessoas?nome=Ana');
+    expect(all).toEqual([{ id: 'p1', nome: 'Ana', status: 'Ativo' }]);
+  });
+
+  test('erro da API fica em error', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ detail: 'boom' }, 500))) as unknown as typeof fetch;
+    const { result } = setup(SERVER);
+    await waitFor(() => expect(result.current.list.error).toBeTruthy());
+    expect(result.current.list.rows).toEqual([]);
+  });
+});
+
+describe('useEntityList — modo cliente', () => {
+  const TODOS: Pessoa[] = Array.from({ length: 25 }, (_, i) => ({
+    id: `p${i + 1}`,
+    nome: `Pessoa ${String(i + 1).padStart(2, '0')}`,
+    status: i % 5 === 0 ? 'Inativo' : 'Ativo',
+  }));
+  const CLIENT: UseEntityListOptions<Pessoa, PessoasResponse> = {
+    ...SERVER,
+    mode: 'client',
+    matches: (p, f) => (!f.status || p.status === f.status) && (!f.nome || p.nome.includes(f.nome)),
+  };
+
+  beforeEach(() => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', pessoas: TODOS }))) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('busca tudo uma vez e pagina em memória', async () => {
+    const { result } = setup(CLIENT, '/pessoas?page=2');
+    await waitFor(() => expect(result.current.list.isLoading).toBe(false));
+    expect(fetched()).toEqual(['/pessoas']);
+    expect(result.current.list.total).toBe(25);
+    expect(result.current.list.pageCount).toBe(2);
+    expect(result.current.list.rows.map((p) => p.id)).toEqual(['p21', 'p22', 'p23', 'p24', 'p25']);
+  });
+
+  test('filtra em memória sem refazer a requisição', async () => {
+    const { result } = setup(CLIENT);
+    await waitFor(() => expect(result.current.list.isLoading).toBe(false));
+    act(() => result.current.list.setFilters({ status: 'Inativo' }));
+    expect(result.current.list.total).toBe(5);
+    expect(result.current.list.rows.map((p) => p.id)).toEqual(['p1', 'p6', 'p11', 'p16', 'p21']);
+    expect(fetched()).toEqual(['/pessoas']);
+    expect(await result.current.list.fetchAll()).toHaveLength(5);
+  });
+});

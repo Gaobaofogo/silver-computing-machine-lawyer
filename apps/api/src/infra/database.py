@@ -1,3 +1,10 @@
+def _like(column, term: str):
+    """`column` contém `term`, sem diferenciar maiúsculas. `%` e `_` digitados
+    pelo usuário valem como texto, não como curingas do LIKE."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return column.ilike(f"%{escaped}%", escape="\\")
+
+
 def _as_uuid(value):
     """Converte str/UUID para UUID (tenant ids chegam como str do request)."""
     from uuid import UUID
@@ -88,7 +95,14 @@ def list_processos(
     data_autuacao_de=None,
     data_autuacao_ate=None,
     id_reclamado=None,
+    limit=None,
+    offset=None,
 ):
+    """Página de processos do escritório: `(linhas, total)`.
+
+    Ordem: mais recentes primeiro (`created_at` desc), `processo_id` como
+    desempate (ADR-0012). Sem `limit` devolve tudo; `limit=0` só o total.
+    """
     from apps.api.src.models.processo import Processo
     from uuid import UUID
     stmt = select(Processo).where(Processo.id_escritorio == _as_uuid(escritorio_id))
@@ -104,14 +118,11 @@ def list_processos(
         stmt = stmt.where(Processo.data_autua <= data_autuacao_ate)
     if id_reclamado is not None:
         try:
-            rid = UUID(str(id_reclamado))
+            stmt = stmt.where(Processo.id_reclamado == UUID(str(id_reclamado)))
         except ValueError:
-            rid = None
-        if rid is not None:
-            stmt = stmt.where(Processo.id_reclamado == rid)
-        else:
-            stmt = stmt.where(False)
-    return list(session.exec(stmt.order_by(Processo.created_at)))
+            return [], 0  # id malformado: nenhum processo casa com o filtro
+    stmt = stmt.order_by(Processo.created_at.desc(), Processo.processo_id.desc())
+    return paginate(session, stmt, limit, offset)
 
 
 def list_processos_do_cliente(session, escritorio_id, cliente_id):
@@ -210,34 +221,44 @@ def create_movimento(session, payload):
     return row
 
 
-def list_movimentos(session, processo_id=None, escritorio_id=None):
-    from apps.api.src.models.processo import MovimentoProcessual, Processo
+def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=None, data_de=None, data_ate=None, limit=None, offset=None):
+    """Página de movimentos do escritório: `(linhas, total)`.
+
+    Cada linha é `(MovimentoProcessual, numero_processo)`. Mais recentes
+    primeiro por `created_at`, `movimento_id` como desempate (ADR-0012). O
+    tenant vem do Processo dono do movimento. Os filtros se somam; `busca`
+    casa tipo, descrição ou número do processo.
+    """
     from uuid import UUID
-    if escritorio_id is not None:
+
+    from sqlalchemy import or_
+
+    from apps.api.src.models.processo import MovimentoProcessual, Processo
+
+    stmt = (
+        select(MovimentoProcessual, Processo.numero_processo)
+        .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+        .where(Processo.id_escritorio == _as_uuid(escritorio_id))
+    )
+    if processo_id:
         try:
-            eid = UUID(str(escritorio_id))
+            stmt = stmt.where(MovimentoProcessual.processo_id == UUID(str(processo_id)))
         except ValueError:
-            return []
-        stmt = (
-            select(MovimentoProcessual)
-            .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
-            .where(Processo.id_escritorio == eid)
-        )
-        if processo_id is not None:
-            try:
-                pid = UUID(processo_id)
-            except ValueError:
-                return []
-            stmt = stmt.where(MovimentoProcessual.processo_id == pid)
-        return list(session.exec(stmt))
-    stmt = select(MovimentoProcessual)
-    if processo_id is not None:
-        try:
-            pid = UUID(processo_id)
-        except ValueError:
-            return []
-        stmt = stmt.where(MovimentoProcessual.processo_id == pid)
-    return list(session.exec(stmt))
+            return [], 0  # id malformado: nenhum movimento casa com o filtro
+    if busca:
+        stmt = stmt.where(or_(
+            _like(MovimentoProcessual.tipo, busca),
+            _like(MovimentoProcessual.descricao, busca),
+            _like(Processo.numero_processo, busca),
+        ))
+    if tipo:
+        stmt = stmt.where(_like(MovimentoProcessual.tipo, tipo))
+    if data_de:
+        stmt = stmt.where(MovimentoProcessual.data_movimento >= data_de)
+    if data_ate:
+        stmt = stmt.where(MovimentoProcessual.data_movimento <= data_ate)
+    stmt = stmt.order_by(MovimentoProcessual.created_at.desc(), MovimentoProcessual.movimento_id.desc())
+    return paginate(session, stmt, limit, offset)
 
 
 def processo_to_dict(row) -> dict:
@@ -716,76 +737,133 @@ def vinculo_to_dict(row) -> dict:
     }
 
 
+def paginate(session, stmt, limit=None, offset=None, keep=None):
+    """Executa `stmt` (já ordenado) e devolve `(linhas_da_pagina, total)` (ADR-0012).
+
+    `total` conta as linhas após os filtros, antes de limit/offset. Sem `limit`
+    devolve todas as linhas; `limit=0` devolve só o total. `keep` é um predicado
+    Python opcional para filtros que o SQL não consegue aplicar (campos cifrados,
+    ADR-0009); quando presente, filtra e fatia em memória.
+    """
+    from sqlalchemy import func
+
+    start = offset or 0
+    if keep is not None:
+        rows = [r for r in session.exec(stmt) if keep(r)]
+        stop = None if limit is None else start + limit
+        return rows[start:stop], len(rows)
+
+    total = session.exec(select(func.count()).select_from(stmt.order_by(None).subquery())).one()
+    if limit == 0:
+        return [], total
+    if start:
+        stmt = stmt.offset(start)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.exec(stmt)), total
+
+
+def list_logs_acesso(session, responsavel_id, busca=None, limit=None, offset=None):
+    """Página do log de acesso LGPD: `(linhas, total)` (ADR-0007, ADR-0012).
+
+    Só entram as linhas dos Escritórios dos quais `responsavel_id` é o
+    responsável (ADR-0008 §5); linhas sem Escritório ficam de fora. Mais novo
+    primeiro (`ts` desc), `log_id` como desempate. `busca` casa, sem
+    diferenciar maiúsculas, com a operação ou o path.
+    """
+    from sqlalchemy import or_
+
+    from apps.api.src.models.audit import LogsAcesso
+    from apps.api.src.models.escritorio import Escritorio
+
+    escritorios = session.exec(
+        select(Escritorio.escritorio_id).where(Escritorio.responsavel_id == _as_uuid(responsavel_id))
+    ).all()
+    stmt = select(LogsAcesso).where(LogsAcesso.escritorio_id.in_([str(e) for e in escritorios]))
+    if busca:
+        stmt = stmt.where(or_(_like(LogsAcesso.op, busca), _like(LogsAcesso.path, busca)))
+    stmt = stmt.order_by(LogsAcesso.ts.desc(), LogsAcesso.log_id.desc())
+    return paginate(session, stmt, limit, offset)
+
+
+def log_acesso_to_dict(r) -> dict:
+    """Serializa uma linha de logs_acesso (somente metadados de acesso)."""
+    return {
+        "log_id": str(r.log_id),
+        "ts": r.ts.isoformat() if r.ts else None,
+        "ip": r.ip,
+        "user_id": str(r.user_id) if r.user_id else None,
+        "role": r.role,
+        "escritorio_id": r.escritorio_id,
+        "op": r.op,
+        "path": r.path,
+        "status_code": r.status_code,
+    }
+
+
 def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_civil=None, status=None, limit=None, offset=None):
-    """Lista clientes do escritório com filtros opcionais (tenant via escritorio_id)."""
-    from apps.api.src.models.cliente import Cliente
-    from apps.api.src.services.crypto import decrypt, is_encrypted
+    """Página de clientes do escritório: `(linhas, total)`.
+
+    Ordem alfabética por nome, `cliente_id` como desempate (ADR-0012). Os
+    filtros se somam; CPF é cifrado (ADR-0009), então é filtrado em Python.
+    """
+    from apps.api.src.models.cliente import Cliente, EstadoCivil, StatusCliente
+
     stmt = select(Cliente).where(Cliente.escritorio_id == _as_uuid(escritorio_id))
-    
-    if nome_completo is not None:
-        stmt = stmt.where(Cliente.nome_completo.ilike(f"%{nome_completo}%"))
-    
-    # Aplicar filtro de CPF em Python (não no SQL) pois CPF está cifrado
-    if cpf is not None:
-        filtro = decrypt(cpf) if is_encrypted(cpf) else cpf
-        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        return [r for r in rows if r.cpf and filtro in (decrypt(r.cpf) if is_encrypted(r.cpf) else r.cpf)]
-    
-    if estado_civil is not None:
-        filtro = decrypt(estado_civil) if is_encrypted(estado_civil) else estado_civil
-        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        return [r for r in rows if r.estado_civil and r.estado_civil.value == str(filtro)]
-    
-    if status is not None:
-        filtro = decrypt(status) if is_encrypted(status) else status
-        rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        # str() de um (str, Enum) devolve "StatusCliente.ATIVO" no Python >= 3.11: comparar pelo .value.
-        return [r for r in rows if r.status and getattr(r.status, "value", r.status) == str(filtro)]
-    
-    return list(session.exec(stmt.order_by(Cliente.created_at)))
+    if nome_completo:
+        stmt = stmt.where(_like(Cliente.nome_completo, nome_completo))
+    try:
+        if estado_civil:
+            stmt = stmt.where(Cliente.estado_civil == EstadoCivil(estado_civil))
+        if status:
+            stmt = stmt.where(Cliente.status == StatusCliente(status))
+    except ValueError:
+        return [], 0  # valor fora do enum: nenhum cliente casa com o filtro
+    stmt = stmt.order_by(Cliente.nome_completo, Cliente.cliente_id)
+
+    keep = None
+    if cpf:
+        keep = lambda r: _doc_matches(r.cpf, cpf)  # noqa: E731
+    return paginate(session, stmt, limit, offset, keep)
 
 
-def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, razao=None, nome=None, estado_civil=None, telefone=None, email=None):
-    """Lista reclamados do escritório com filtros opcionais (tenant via escritorio_id)."""
+def _doc_matches(cifrado, filtro: str) -> bool:
+    """O documento cifrado (ADR-0009) contém `filtro`; documento ausente não casa."""
+    return bool(cifrado) and _contains_document(_dec_sensivel(cifrado), filtro)
+
+
+def _contains_document(value: str, filtro: str) -> bool:
+    """Busca parcial de documento: casa com ou sem pontuação ("529.982" ou "529982")."""
+    if filtro in value:
+        return True
+    digitos = "".join(ch for ch in filtro if ch.isdigit())
+    return bool(digitos) and digitos in "".join(ch for ch in value if ch.isdigit())
+
+
+def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, razao=None, nome=None, limit=None, offset=None):
+    """Página de reclamados do escritório: `(linhas, total)`.
+
+    Ordem alfabética pelo nome exibido (razão social da PJ, nome da PF),
+    `reclamado_id` como desempate (ADR-0012). Os filtros se somam; CPF e CNPJ
+    são cifrados (ADR-0009), então são filtrados em Python.
+    """
+    from sqlalchemy import case, func
     from apps.api.src.models.reclamado import Reclamado
-    from apps.api.src.services.crypto import decrypt, is_encrypted
+
     stmt = select(Reclamado).where(Reclamado.escritorio_id == _as_uuid(escritorio_id))
-    
-    # Filtrar CPF em Python pois está cifrado no banco
-    if cpf is not None:
-        filtro = decrypt(cpf) if is_encrypted(cpf) else cpf
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.cpf and filtro in (decrypt(r.cpf) if is_encrypted(r.cpf) else r.cpf)]
-    
-    # Filtrar CNPJ em Python pois está cifrado no banco
-    if cnpj is not None:
-        filtro = decrypt(cnpj) if is_encrypted(cnpj) else cnpj
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.cnpj and filtro in (decrypt(r.cnpj) if is_encrypted(r.cnpj) else r.cnpj)]
-    
-    if razao is not None:
-        filtro = decrypt(razao) if is_encrypted(razao) else razao
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.razao and filtro in str(r.razao)]
-    
-    if nome is not None:
-        filtro = decrypt(nome) if is_encrypted(nome) else nome
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.nome and filtro in str(r.nome)]
-    
-    if estado_civil is not None:
-        filtro = decrypt(estado_civil) if is_encrypted(estado_civil) else estado_civil
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.estado_civil and str(r.estado_civil) == str(filtro)]
-    
-    if telefone is not None:
-        filtro = decrypt(telefone) if is_encrypted(telefone) else telefone
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.telefone and filtro in str(r.telefone)]
-    
-    if email is not None:
-        filtro = decrypt(email) if is_encrypted(email) else email
-        rows = list(session.exec(stmt.order_by(Reclamado.created_at)))
-        return [r for r in rows if r.email and filtro in str(r.email)]
-    
-    return list(session.exec(stmt.order_by(Reclamado.created_at)))
+    if tipo:
+        stmt = stmt.where(Reclamado.tipo == tipo)
+    if nome:
+        stmt = stmt.where(_like(Reclamado.nome, nome))
+    if razao:
+        stmt = stmt.where(_like(Reclamado.razao, razao))
+    nome_exibido = case(
+        (Reclamado.tipo == "pj", func.coalesce(Reclamado.razao, Reclamado.nome, "")),
+        else_=func.coalesce(Reclamado.nome, ""),
+    )
+    stmt = stmt.order_by(nome_exibido, Reclamado.reclamado_id)
+
+    def keep(r):
+        return (not cpf or _doc_matches(r.cpf, cpf)) and (not cnpj or _doc_matches(r.cnpj, cnpj))
+
+    return paginate(session, stmt, limit, offset, keep if (cpf or cnpj) else None)
