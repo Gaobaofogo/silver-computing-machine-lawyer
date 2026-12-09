@@ -187,7 +187,8 @@ export const ClienteList: React.FC = () => {
 
       <div className="flex justify-end">
         <ExportButtons
-          entityType="clientes"
+          title="Clientes"
+          fileSlug="clientes"
           loadRows={async () => (await list.fetchAll()).map(toExportRow)}
           columns={EXPORT_COLUMNS}
           disabled={list.isLoading || list.total === 0}

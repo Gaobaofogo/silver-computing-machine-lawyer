@@ -40,8 +40,8 @@ export function printReport(): void {
   window.print();
 }
 
-/** Build a filename-safe slug from entity + date. */
-export function reportFilename(entity: EntityType, ext: 'csv' | 'pdf'): string {
+/** Build a filename-safe slug from a name (e.g. an entity) + date. */
+export function reportFilename(entity: string, ext: 'csv' | 'pdf'): string {
   const date = new Date().toISOString().slice(0, 10);
   return `relatorio-${entity}-${date}.${ext}`;
 }

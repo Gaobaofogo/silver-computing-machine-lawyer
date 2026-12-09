@@ -130,7 +130,8 @@ export const ProcessoList: React.FC = () => {
       <div className="flex justify-end gap-2">
         <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
         <ExportButtons
-          entityType="processos"
+          title="Processos"
+          fileSlug="processos"
           loadRows={async () => (await list.fetchAll()).map(toExportRow)}
           columns={EXPORT_COLUMNS}
           disabled={list.isLoading || list.total === 0}

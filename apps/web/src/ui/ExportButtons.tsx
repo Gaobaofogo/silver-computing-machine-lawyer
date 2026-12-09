@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { downloadCSV, printRows, reportFilename, toCSV, EntityType } from '../lib/export';
+import { downloadCSV, printRows, reportFilename, toCSV } from '../lib/export';
 
 type ExportRow = Record<string, unknown>;
 
 interface ExportButtonsProps {
-  entityType: EntityType;
+  /** Título impresso no topo do PDF (ex.: "Clientes"). */
+  title: string;
+  /** Trecho do nome do arquivo CSV: `relatorio-<fileSlug>-<data>.csv`. */
+  fileSlug: string;
   /** Linhas já em memória a exportar. Use `loadRows` em listas paginadas. */
   rows?: ExportRow[];
   /**
@@ -18,19 +21,13 @@ interface ExportButtonsProps {
   disabled?: boolean;
 }
 
-const TITLES: Record<EntityType, string> = {
-  clientes: 'Clientes',
-  reclamados: 'Reclamados',
-  processos: 'Processos',
-  movimentacoes: 'Movimentações',
-};
-
 /**
  * ExportButtons — par "Exportar CSV" + "Exportar PDF" das listas. O PDF é uma
  * tabela com as mesmas linhas do CSV, impressa pelo diálogo do navegador.
  */
 export const ExportButtons: React.FC<ExportButtonsProps> = ({
-  entityType,
+  title,
+  fileSlug,
   rows,
   loadRows,
   columns,
@@ -53,8 +50,8 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({
     }
   };
 
-  const handleCSV = withRows((data) => downloadCSV(reportFilename(entityType, 'csv'), toCSV(data, columns)));
-  const handlePDF = withRows((data) => printRows(data, columns, TITLES[entityType]));
+  const handleCSV = withRows((data) => downloadCSV(reportFilename(fileSlug, 'csv'), toCSV(data, columns)));
+  const handlePDF = withRows((data) => printRows(data, columns, title));
 
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Exportar resultados" aria-busy={busy}>
