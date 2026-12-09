@@ -82,6 +82,21 @@ except Exception:
     pass
 
 
+@dataclasses.dataclass(frozen=True)
+class Pagination:
+    limit: int | None
+    offset: int | None
+
+
+def pagination(
+    limit: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0),
+) -> Pagination:
+    """Paginação das listas (ADR-0012): `limit`/`offset` opcionais e `total`
+    (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
+    return Pagination(limit=limit, offset=offset)
+
+
 def _tenant_matches(row_escritorio_id, user) -> bool:
     """True se o registro pertence ao escritório do usuário logado (comparação por str)."""
     return user.get("escritorio_id") is not None and str(row_escritorio_id) == str(user["escritorio_id"])
@@ -169,15 +184,12 @@ def listar_clientes(
     cpf: str | None = None,
     estado_civil: str | None = None,
     status: str | None = None,
-    limit: int | None = Query(default=None, ge=0),
-    offset: int | None = Query(default=None, ge=0),
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista clientes do escritório do usuário logado com filtros opcionais.
-
-    ADR-0012: ordem alfabética, `limit`/`offset` opcionais e `total` (após os
-    filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
+    """Lista clientes do escritório do usuário logado com filtros opcionais,
+    em ordem alfabética e paginados (`pagination`)."""
     rows, total = list_clientes(
         db,
         user["escritorio_id"],
@@ -185,8 +197,8 @@ def listar_clientes(
         cpf=cpf,
         estado_civil=estado_civil,
         status=status,
-        limit=limit,
-        offset=offset,
+        limit=page.limit,
+        offset=page.offset,
     )
     clientes = [cliente_to_dict(r) for r in rows]
     if user["role"] == "assistente":
@@ -240,16 +252,12 @@ def listar_reclamados(
     cnpj: str | None = None,
     razao: str | None = None,
     nome: str | None = None,
-    limit: int | None = Query(default=None, ge=0),
-    offset: int | None = Query(default=None, ge=0),
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista reclamados do escritório do usuário logado com filtros opcionais.
-
-    ADR-0012: ordem alfabética pelo nome exibido, `limit`/`offset` opcionais e
-    `total` (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0`
-    só o total."""
+    """Lista reclamados do escritório do usuário logado com filtros opcionais,
+    em ordem alfabética pelo nome exibido e paginados (`pagination`)."""
     rows, total = list_reclamados(
         db,
         user["escritorio_id"],
@@ -258,8 +266,8 @@ def listar_reclamados(
         cnpj=cnpj,
         razao=razao,
         nome=nome,
-        limit=limit,
-        offset=offset,
+        limit=page.limit,
+        offset=page.offset,
     )
     reclamados = [reclamado_to_dict(r) for r in rows]
     if user["role"] == "assistente":
@@ -288,15 +296,12 @@ def listar_processos(
     data_autuacao_de: str | None = None,
     data_autuacao_ate: str | None = None,
     id_reclamado: str | None = None,
-    limit: int | None = Query(default=None, ge=0),
-    offset: int | None = Query(default=None, ge=0),
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista processos do tenant com filtros (spec.md:24,46).
-
-    ADR-0012: mais recentes primeiro, `limit`/`offset` opcionais e `total`
-    (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
+    """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
+    primeiro e paginados (`pagination`)."""
     from datetime import date as _date
     from apps.api.src.models.processo import Area, Rito
     de = ate = None
@@ -327,7 +332,7 @@ def listar_processos(
     rows, total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
-        limit=limit, offset=offset,
+        limit=page.limit, offset=page.offset,
     )
     processos = []
     for row in rows:
@@ -425,15 +430,12 @@ def listar_movimentos(
     tipo: str | None = None,
     data_de: date | None = None,
     data_ate: date | None = None,
-    limit: int | None = Query(default=None, ge=0),
-    offset: int | None = Query(default=None, ge=0),
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista movimentos do escritório do usuário logado com filtros opcionais.
-
-    ADR-0012: mais recentes primeiro, `limit`/`offset` opcionais e `total`
-    (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
+    """Lista movimentos do escritório do usuário logado com filtros opcionais,
+    mais recentes primeiro e paginados (`pagination`)."""
     rows, total = list_movimentos(
         db,
         user["escritorio_id"],
@@ -442,8 +444,8 @@ def listar_movimentos(
         tipo=tipo,
         data_de=data_de,
         data_ate=data_ate,
-        limit=limit,
-        offset=offset,
+        limit=page.limit,
+        offset=page.offset,
     )
     movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
     return {"status": "listado", "movimentos": movimentos, "total": total}
@@ -945,16 +947,15 @@ def relatorio_contrato(
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(
     busca: str | None = None,
-    limit: int | None = Query(default=None, ge=0),
-    offset: int | None = Query(default=None, ge=0),
+    page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """LogsAcesso — somente Administrador (ADR-0007), paginado (ADR-0012).
+    """LogsAcesso — somente Administrador (ADR-0007), paginado (`pagination`).
 
     Só os logs dos Escritórios dos quais o admin logado é responsável
     (ADR-0008 §5). Mais novo primeiro; `busca` filtra por operação ou path;
     `total` conta as linhas visíveis após o filtro, antes de limit/offset.
     """
-    rows, total = list_logs_acesso(db, user["user_id"], busca=busca, limit=limit, offset=offset)
+    rows, total = list_logs_acesso(db, user["user_id"], busca=busca, limit=page.limit, offset=page.offset)
     return {"status": "ok", "logs": [log_acesso_to_dict(r) for r in rows], "total": total}
