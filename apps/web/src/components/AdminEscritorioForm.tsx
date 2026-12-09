@@ -6,6 +6,7 @@ import { apiFetch, ApiError } from '../lib/api';
 import { CnpjField } from './CnpjField';
 import { TelefoneField } from './TelefoneField';
 import { EmailField } from './EmailField';
+import { useToast } from './ui/Toast';
 
 interface FormData {
   razao_social: string;
@@ -65,7 +66,7 @@ export const AdminEscritorioForm: React.FC = () => {
     enabled: isEdit,
   });
 
-  const [erro, setErro] = useState<string | null>(null);
+  const toast = useToast();
   const [carregando, setCarregando] = useState(false);
 
   useEffect(() => {
@@ -83,7 +84,6 @@ export const AdminEscritorioForm: React.FC = () => {
   }, [existing, reset]);
 
   const onSubmit = async (data: FormData) => {
-    setErro(null);
     setCarregando(true);
     try {
       const init = {
@@ -96,9 +96,10 @@ export const AdminEscritorioForm: React.FC = () => {
         qc.invalidateQueries({ queryKey: ['escritorios'] }),
         qc.invalidateQueries({ queryKey: ['escritorio', id] }),
       ]);
+      toast.success(isEdit ? 'Escritório atualizado.' : 'Escritório cadastrado.');
       navigate('/admin/escritorios');
     } catch (e) {
-      setErro(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao salvar escritório.');
+      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao salvar escritório.');
     } finally {
       setCarregando(false);
     }
@@ -147,7 +148,6 @@ export const AdminEscritorioForm: React.FC = () => {
         error={errors.email?.message ?? undefined}
       />
 
-      {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
       <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
         {carregando ? 'Salvando...' : 'Salvar'}

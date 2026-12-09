@@ -39,7 +39,7 @@ describe('AdminEscritorios — avisos de exclusão', () => {
       return Promise.resolve(okJson({ detail: 'nf' }, 404));
     }) as any;
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); });
 
   test('exclusão bem-sucedida mostra aviso de sucesso', async () => {
     renderIt();
