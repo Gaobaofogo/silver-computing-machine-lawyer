@@ -77,6 +77,19 @@ describe('TextareaField', () => {
     expect(textarea).toHaveAttribute('maxlength', '2000');
   });
 
+  test('hint aparece sob o controle e entra na descrição acessível, junto com o erro', async () => {
+    render(
+      <TestForm onSubmit={vi.fn()}>
+        <TextareaField name="observacao" label="Observações" required hint="0/2000" />
+      </TestForm>,
+    );
+    const textarea = screen.getByRole('textbox', { name: 'Observações' });
+    expect(textarea).toHaveAccessibleDescription('0/2000');
+    submit();
+    await screen.findByRole('alert');
+    expect(textarea).toHaveAccessibleDescription('0/2000 Observações: campo obrigatório.');
+  });
+
   test('obrigatório vazio bloqueia o envio; preenchido envia o texto', async () => {
     const onSubmit = vi.fn();
     render(

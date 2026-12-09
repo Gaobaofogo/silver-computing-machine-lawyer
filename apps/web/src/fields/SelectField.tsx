@@ -14,10 +14,10 @@ export type SelectFieldProps = BaseFieldProps & {
 } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'name' | 'value' | 'defaultValue' | 'onChange' | 'onBlur' | 'required' | 'multiple'>;
 
 /** Select ligado ao formulário do contexto. */
-export function SelectField({ name, label, options, placeholder, required, rules, id, className, ...selectProps }: SelectFieldProps) {
+export function SelectField({ name, label, options, placeholder, required, rules, id, hint, className, ...selectProps }: SelectFieldProps) {
   const { register } = useFormContext();
   return (
-    <FieldShell name={name} label={label} required={required} id={id}>
+    <FieldShell name={name} label={label} required={required} id={id} hint={hint}>
       {(control) => (
         <select
           {...selectProps}

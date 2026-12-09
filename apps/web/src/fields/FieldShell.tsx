@@ -16,6 +16,8 @@ export interface BaseFieldProps {
   label: string;
   required?: boolean;
   rules?: FieldRules;
+  /** Texto de apoio sob o controle (ex.: contador), incluído na descrição acessível. */
+  hint?: React.ReactNode;
 }
 
 /** Atributos ARIA/identificação que o invólucro entrega ao controle. */
@@ -59,12 +61,14 @@ export function FieldShell({
   label,
   required,
   id,
+  hint,
   children,
 }: {
   name: string;
   label: string;
   required?: boolean;
   id?: string;
+  hint?: React.ReactNode;
   children: (control: ControlProps) => React.ReactNode;
 }) {
   const { control } = useFormContext();
@@ -74,6 +78,8 @@ export function FieldShell({
   const hasError = get(errors, name) !== undefined;
   const controlId = id ?? name;
   const errorId = `${controlId}-erro`;
+  const hintId = `${controlId}-dica`;
+  const describedBy = [hint ? hintId : null, errorText ? errorId : null].filter(Boolean).join(' ') || undefined;
 
   return (
     <div className="space-y-1">
@@ -89,8 +95,13 @@ export function FieldShell({
         id: controlId,
         'aria-invalid': hasError,
         'aria-required': required || undefined,
-        'aria-describedby': errorText ? errorId : undefined,
+        'aria-describedby': describedBy,
       })}
+      {hint && (
+        <p id={hintId} className="text-xs text-muted">
+          {hint}
+        </p>
+      )}
       {errorText && (
         <p id={errorId} role="alert" className="text-sm text-error">
           {errorText}
