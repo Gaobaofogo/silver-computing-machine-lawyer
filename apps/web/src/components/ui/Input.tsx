@@ -1,4 +1,7 @@
 import React from 'react';
+import { controlClass } from '../../fields';
+
+/** Input avulso para buscas e filtros, fora de formulários; em formulários use `Field` (src/fields). */
 
 export interface InputProps {
   id?: string;
@@ -29,7 +32,7 @@ export const Input: React.FC<InputProps> = ({
       <input
         id={id || "input-basic"}
         type={type}
-        className={`w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary ${className}`}
+        className={className ? `${controlClass} ${className}` : controlClass}
         placeholder={placeholder}
         onChange={onChange}
         value={value}

@@ -134,7 +134,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
 
     render(<CadastroReclamado />, { wrapper: ToastProvider });
 
-    // PisPasepField deve estar ausente do formulário de Reclamado
+    // PIS/PASEP deve estar ausente do formulário de Reclamado
     expect(screen.queryByLabelText(/PIS/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pf' } });
