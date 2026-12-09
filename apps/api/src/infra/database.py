@@ -823,8 +823,13 @@ def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_c
 
     keep = None
     if cpf:
-        keep = lambda r: bool(r.cpf) and _contains_document(_dec_sensivel(r.cpf), cpf)  # noqa: E731
+        keep = lambda r: _doc_matches(r.cpf, cpf)  # noqa: E731
     return paginate(session, stmt, limit, offset, keep)
+
+
+def _doc_matches(cifrado, filtro: str) -> bool:
+    """O documento cifrado (ADR-0009) contém `filtro`; documento ausente não casa."""
+    return bool(cifrado) and _contains_document(_dec_sensivel(cifrado), filtro)
 
 
 def _contains_document(value: str, filtro: str) -> bool:
@@ -859,10 +864,6 @@ def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, raza
     stmt = stmt.order_by(nome_exibido, Reclamado.reclamado_id)
 
     def keep(r):
-        if cpf and not (r.cpf and _contains_document(_dec_sensivel(r.cpf), cpf)):
-            return False
-        if cnpj and not (r.cnpj and _contains_document(_dec_sensivel(r.cnpj), cnpj)):
-            return False
-        return True
+        return (not cpf or _doc_matches(r.cpf, cpf)) and (not cnpj or _doc_matches(r.cnpj, cnpj))
 
     return paginate(session, stmt, limit, offset, keep if (cpf or cnpj) else None)
