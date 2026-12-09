@@ -1,4 +1,5 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
+import * as Popover from '@radix-ui/react-popover';
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from './formClasses';
 
 export interface ComboboxOption {
@@ -24,7 +25,11 @@ export interface ComboboxProps {
 
 const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Combobox acessível (input + listbox) com filtro de texto no cliente. */
+/**
+ * Combobox acessível (input + listbox) com filtro de texto no cliente.
+ * A lista é um Radix Popover ancorado no input (posicionamento e dismissal);
+ * o foco fica sempre no input.
+ */
 export const Combobox: React.FC<ComboboxProps> = ({
   label, options, value, onChange, onBlur, loading = false, loadError = null, error, required = false, placeholder,
 }) => {
@@ -70,60 +75,77 @@ export const Combobox: React.FC<ComboboxProps> = ({
   };
 
   const activeId = open && filtered[active] ? `${id}-opt-${active}` : undefined;
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Clique ou foco no próprio input não fecha a lista.
+  const keepOpenOnInput = (e: { target: EventTarget | null; preventDefault: () => void }) => {
+    if (e.target === inputRef.current) e.preventDefault();
+  };
 
   return (
-    <div className="relative">
-      <label htmlFor={id} className={FORM_LABEL_CLASS}>
-        {label}{required && <span className="text-error"> *</span>}
-      </label>
-      <input
-        id={id}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={activeId}
-        aria-required={required}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        autoComplete="off"
-        className={FORM_INPUT_CLASS}
-        placeholder={placeholder}
-        value={query}
-        onFocus={() => setOpen(true)}
-        onBlur={() => { setOpen(false); onBlur?.(); }}
-        onKeyDown={onKeyDown}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
-          setActive(0);
-          if (value) onChange('');
-        }}
-      />
-      {open && (
-        <ul id={listId} role="listbox" aria-label={label}
-            className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md border border-border bg-card shadow">
-          {loading && <li className="px-3 py-2 text-sm text-muted">Carregando…</li>}
-          {!loading && loadError && <li className="px-3 py-2 text-sm text-error">{loadError}</li>}
-          {!loading && !loadError && filtered.length === 0 && (
-            <li className="px-3 py-2 text-sm text-muted">Nenhum resultado</li>
-          )}
-          {!loading && !loadError && filtered.map((o, i) => (
-            <li
-              key={o.value}
-              id={`${id}-opt-${i}`}
-              role="option"
-              aria-selected={o.value === value}
-              className={`px-3 py-2 text-sm cursor-pointer ${i === active ? 'bg-primary/10' : ''}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(o)}
-            >
-              {o.label}
-            </li>
-          ))}
-        </ul>
-      )}
-      {error && <p id={errorId} role="alert" className="text-error text-xs mt-1">{error}</p>}
-    </div>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <div className="relative">
+        <label htmlFor={id} className={FORM_LABEL_CLASS}>
+          {label}{required && <span className="text-error"> *</span>}
+        </label>
+        <Popover.Anchor asChild>
+          <input
+            ref={inputRef}
+            id={id}
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeId}
+            aria-required={required}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            autoComplete="off"
+            className={FORM_INPUT_CLASS}
+            placeholder={placeholder}
+            value={query}
+            onFocus={() => setOpen(true)}
+            onBlur={() => { setOpen(false); onBlur?.(); }}
+            onKeyDown={onKeyDown}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+              setActive(0);
+              if (value) onChange('');
+            }}
+          />
+        </Popover.Anchor>
+        <Popover.Content
+          asChild
+          align="start"
+          sideOffset={4}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={keepOpenOnInput}
+        >
+          <ul id={listId} role="listbox" aria-label={label}
+              className="z-50 max-h-60 w-[var(--radix-popover-trigger-width)] overflow-auto rounded-md border border-border bg-card shadow">
+            {loading && <li className="px-3 py-2 text-sm text-muted">Carregando…</li>}
+            {!loading && loadError && <li className="px-3 py-2 text-sm text-error">{loadError}</li>}
+            {!loading && !loadError && filtered.length === 0 && (
+              <li className="px-3 py-2 text-sm text-muted">Nenhum resultado</li>
+            )}
+            {!loading && !loadError && filtered.map((o, i) => (
+              <li
+                key={o.value}
+                id={`${id}-opt-${i}`}
+                role="option"
+                aria-selected={o.value === value}
+                className={`px-3 py-2 text-sm cursor-pointer ${i === active ? 'bg-primary/10' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(o)}
+              >
+                {o.label}
+              </li>
+            ))}
+          </ul>
+        </Popover.Content>
+        {error && <p id={errorId} role="alert" className="text-error text-xs mt-1">{error}</p>}
+      </div>
+    </Popover.Root>
   );
 };

@@ -344,6 +344,14 @@ describe('ProcessoList — Novo Processo', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  test('o modal tem uma única linha de ações: Cancelar e Salvar', async () => {
+    renderList();
+    const dialog = await openModal();
+    const cancelar = within(dialog).getAllByRole('button', { name: 'Cancelar' });
+    expect(cancelar).toHaveLength(1);
+    expect(cancelar[0].parentElement).toBe(within(dialog).getByRole('button', { name: 'Salvar' }).parentElement);
+  });
+
   test('Cancelar e Escape fecham sem enviar nada', async () => {
     renderList();
     let dialog = await openModal();

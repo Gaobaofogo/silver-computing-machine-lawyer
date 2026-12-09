@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-do
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './components/RequireRole';
+import { ConfirmProvider } from './components/ui/useConfirm';
 import { Sidebar } from './components/Sidebar';
 import { LoginForm } from './components/LoginForm';
 import { ProcessoDetalhe, AreaProcesso, RitoProcesso, StatusProcesso } from './components/ProcessoDetalhe';
@@ -103,6 +104,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
+      <ConfirmProvider>
       <AuthProvider>
         <OfficeProvider>
           <AppLayout>
@@ -133,6 +135,7 @@ function App() {
           </AppLayout>
         </OfficeProvider>
       </AuthProvider>
+      </ConfirmProvider>
       </ToastProvider>
       {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>
