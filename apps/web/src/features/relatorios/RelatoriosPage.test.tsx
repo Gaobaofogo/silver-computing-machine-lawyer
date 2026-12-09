@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../App';
 import { RelatoriosPage } from './RelatoriosPage';
 import { ToastProvider } from '../../ui/Toast';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../auth/useAuth';
 import { queryClient as appQueryClient } from '../../lib/queryClient';
 
-vi.mock('../../hooks/useAuth', () => ({
+vi.mock('../auth/useAuth', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useAuth: vi.fn(),
 }));

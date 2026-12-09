@@ -10,7 +10,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { AuthProvider, useAuth } from './useAuth';
-import { LoginForm } from '../components/LoginForm';
+import { LoginForm } from './LoginForm';
 
 const unauthorized = () =>
   new Response(JSON.stringify({ detail: 'nao autenticado' }), {
@@ -48,7 +48,7 @@ describe('Reload infinito de login (401 no /me frio)', () => {
       const { user } = useAuth();
       return <div data-testid="probe">{user ? 'auth' : 'anon'}</div>;
     };
-    const { apiFetch } = await import('../lib/api');
+    const { apiFetch } = await import('../../lib/api');
     render(
       <MemoryRouter initialEntries={['/processos']}>
         <AuthProvider>

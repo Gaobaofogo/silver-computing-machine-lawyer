@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import App from '../../App';
 import { MovimentacaoList } from './MovimentacaoList';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../auth/useAuth';
 import { queryClient as appQueryClient } from '../../lib/queryClient';
 
-vi.mock('../../hooks/useAuth', () => ({
+vi.mock('../auth/useAuth', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useAuth: vi.fn(),
 }));

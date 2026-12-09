@@ -5,9 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ProcessoList } from './ProcessoList';
 import { ToastProvider } from '../../ui/Toast';
-import { useAuth as _useAuth } from '../../hooks/useAuth';
+import { useAuth as _useAuth } from '../auth/useAuth';
 
-vi.mock('../../hooks/useAuth', () => ({ useAuth: vi.fn() }));
+vi.mock('../auth/useAuth', () => ({ useAuth: vi.fn() }));
 const mockUseAuth = vi.mocked(_useAuth);
 
 const okJson = (o: unknown, status = 200) =>

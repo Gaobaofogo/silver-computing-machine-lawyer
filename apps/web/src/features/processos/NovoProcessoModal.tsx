@@ -6,7 +6,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
 import { formatMoeda, maskCnpjLgpd, maskCpfLgpd, parseMoeda } from '../../lib/masks';
 import { Area, AREA_LABELS, type CriarProcessoPayload, Rito, RITO_LABELS } from '../../types/api';

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, beforeEach } from 'vitest';
 import { LoginForm } from './LoginForm';
-import { AuthProvider } from '../hooks/useAuth';
+import { AuthProvider } from './useAuth';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });

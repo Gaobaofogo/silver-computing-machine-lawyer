@@ -10,8 +10,8 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiFetch } from '../lib/api';
-import type { MeResponse } from '../types/api';
+import { apiFetch } from '../../lib/api';
+import type { MeResponse } from '../../types/api';
 
 export interface AuthUser { user_id: string; nome: string; role: string; escritorio?: string }
 

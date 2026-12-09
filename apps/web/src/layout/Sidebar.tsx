@@ -3,7 +3,7 @@
 // Recebe children (conteúdo das rotas) e os renderiza dentro da área principal.
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../hooks/useAuth';
+import { useAuth } from '../features/auth/useAuth';
 import { useCurrentOffice } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
 

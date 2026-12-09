@@ -2,10 +2,10 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { NoVinculoRedirect } from './NoVinculoRedirect';
-import { useAuth } from '../hooks/useAuth';
+import { useAuth } from '../features/auth/useAuth';
 import { useCurrentOffice } from '../contexts/OfficeContext';
 
-vi.mock('../hooks/useAuth', () => ({
+vi.mock('../features/auth/useAuth', () => ({
   useAuth: vi.fn(),
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

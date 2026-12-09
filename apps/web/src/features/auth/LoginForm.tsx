@@ -9,8 +9,8 @@
  */
 import React, { useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useAuth } from '../hooks/useAuth';
-import { Field } from '../fields';
+import { useAuth } from './useAuth';
+import { Field } from '../../fields';
 
 interface LoginValues {
   login: string;

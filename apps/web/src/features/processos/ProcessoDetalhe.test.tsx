@@ -9,11 +9,11 @@ import { ConfirmProvider } from '../../ui/useConfirm';
 import App from '../../App';
 import { queryClient as appQueryClient } from '../../lib/queryClient';
 
-vi.mock('../../hooks/useAuth', () => ({
+vi.mock('../auth/useAuth', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useAuth: vi.fn(),
 }));
-import { useAuth as _useAuth } from '../../hooks/useAuth';
+import { useAuth as _useAuth } from '../auth/useAuth';
 const mockUseAuth = vi.mocked(_useAuth);
 
 const okJson = (o: unknown, status = 200) =>

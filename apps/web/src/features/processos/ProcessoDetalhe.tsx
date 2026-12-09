@@ -14,7 +14,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch, ApiError } from '../../lib/api';
 import { AREA_LABELS, RITO_LABELS } from '../../types/api';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';

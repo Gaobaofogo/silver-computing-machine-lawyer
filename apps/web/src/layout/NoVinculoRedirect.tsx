@@ -8,7 +8,7 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useCurrentOffice } from '../contexts/OfficeContext';
-import { useAuth } from '../hooks/useAuth';
+import { useAuth } from '../features/auth/useAuth';
 
 interface NoVinculoRedirectProps {
   children?: React.ReactNode;

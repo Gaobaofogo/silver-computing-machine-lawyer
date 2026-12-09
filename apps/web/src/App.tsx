@@ -1,11 +1,11 @@
 import React from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { AuthProvider, useAuth } from './hooks/useAuth';
+import { AuthProvider, useAuth } from './features/auth/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './layout/RequireRole';
 import { ConfirmProvider } from './ui/useConfirm';
 import { Sidebar } from './layout/Sidebar';
-import { LoginForm } from './components/LoginForm';
+import { LoginForm } from './features/auth/LoginForm';
 import { ProcessoDetalhe } from './features/processos/ProcessoDetalhe';
 import { CadastroCliente } from './features/clientes/CadastroCliente';
 import { CadastroReclamado } from './features/reclamados/CadastroReclamado';

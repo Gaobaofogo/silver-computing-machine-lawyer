@@ -1,11 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
-import { useAuth } from '../hooks/useAuth';
+import { useAuth } from '../features/auth/useAuth';
 import { OfficeProvider } from '../contexts/OfficeContext';
 import { apiFetch } from '../lib/api';
 
-vi.mock('../hooks/useAuth');
+vi.mock('../features/auth/useAuth');
 vi.mock('../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/api')>()),
   apiFetch: vi.fn(),
