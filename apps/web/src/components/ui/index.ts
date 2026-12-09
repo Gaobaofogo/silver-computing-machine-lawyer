@@ -12,4 +12,6 @@ export * from './ListToolbar';
 export * from './SearchInput';
 export * from './FilterChip';
 export * from './Combobox';
+export * from './Badge';
+export * from './DataTable';
 export * from './DescriptionList';

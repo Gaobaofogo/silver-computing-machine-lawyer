@@ -1,0 +1,170 @@
+import { useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { apiFetch } from '../lib/api';
+
+/** Itens por página das listas (ADR-0012). */
+export const PAGE_SIZE = 20;
+
+export type EntityListFilters<K extends string> = Record<K, string>;
+
+export interface UseEntityListOptions<TRow, TBody, K extends string = string> {
+  /** Caminho da API, ex.: `/clientes`. */
+  endpoint: string;
+  /**
+   * Filtros (inclui a busca) lidos/escritos na URL. Cada nome é ao mesmo tempo a
+   * chave na query string da página e o parâmetro enviado à API.
+   */
+  filters: readonly K[];
+  /** Extrai as linhas do envelope da API, ex.: `(b) => b.clientes`. */
+  selectRows: (body: TBody) => TRow[];
+  /**
+   * `server` (padrão): a API filtra e pagina (`limit`/`offset`, lê `total`).
+   * `client`: busca tudo uma vez e filtra/pagina em memória (listas de admin pequenas).
+   */
+  mode?: 'server' | 'client';
+  /** Modo cliente: predicado de filtro em memória. Sem ele, nada é filtrado. */
+  matches?: (row: TRow, filters: EntityListFilters<K>) => boolean;
+}
+
+export interface EntityList<TRow, K extends string = string> {
+  rows: TRow[];
+  /** Total de linhas após os filtros (todas as páginas). */
+  total: number;
+  /** Página atual, começando em 1. */
+  page: number;
+  pageCount: number;
+  isLoading: boolean;
+  error: unknown;
+  filters: EntityListFilters<K>;
+  /** Altera filtros (valor vazio remove da URL) e volta para a página 1. */
+  setFilters: (changes: Partial<EntityListFilters<K>>) => void;
+  /** Remove todos os filtros e volta para a página 1. */
+  clearFilters: () => void;
+  setPage: (page: number) => void;
+  /** Todas as linhas filtradas, independente da página (exportação). */
+  fetchAll: () => Promise<TRow[]>;
+}
+
+type Envelope = { total?: number };
+
+const queryString = (params: URLSearchParams) => {
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+};
+
+/**
+ * useEntityList — estado de uma tela de lista guardado na URL (filtros, busca e
+ * `page`), com a busca via TanStack Query. Ver ADR-0012.
+ */
+export function useEntityList<TRow, TBody, K extends string = string>(
+  options: UseEntityListOptions<TRow, TBody, K>,
+): EntityList<TRow, K> {
+  const { endpoint, filters: filterNames, selectRows, mode = 'server', matches } = options;
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const filterKey = filterNames.map((name) => `${name}=${searchParams.get(name) ?? ''}`).join('&');
+  const filters = useMemo(
+    () => Object.fromEntries(filterNames.map((name) => [name, searchParams.get(name) ?? ''])) as EntityListFilters<K>,
+    // filterKey resume os valores lidos da URL: o objeto só muda quando eles mudam.
+    [filterKey],
+  );
+  const parsedPage = Number(searchParams.get('page'));
+  const page = Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+
+  const apiFilters = useMemo(() => {
+    const params = new URLSearchParams();
+    for (const name of filterNames) if (filters[name]) params.set(name, filters[name]);
+    return params;
+  }, [filterNames, filters]);
+
+  const isServer = mode === 'server';
+  const serverQuery = useQuery({
+    queryKey: ['entity-list', endpoint, filters, page],
+    queryFn: () => {
+      const params = new URLSearchParams(apiFilters);
+      params.set('limit', String(PAGE_SIZE));
+      params.set('offset', String((page - 1) * PAGE_SIZE));
+      return apiFetch<TBody & Envelope>(`${endpoint}${queryString(params)}`);
+    },
+    placeholderData: keepPreviousData,
+    enabled: isServer,
+  });
+  const clientQuery = useQuery({
+    queryKey: ['entity-list', endpoint, 'all'],
+    queryFn: () => apiFetch<TBody>(endpoint),
+    enabled: !isServer,
+  });
+
+  const clientFiltered = useMemo(() => {
+    if (isServer || !clientQuery.data) return [];
+    const all = selectRows(clientQuery.data);
+    return matches ? all.filter((row) => matches(row, filters)) : all;
+  }, [isServer, clientQuery.data, selectRows, matches, filters]);
+
+  let rows: TRow[];
+  let total: number;
+  if (isServer) {
+    rows = serverQuery.data ? selectRows(serverQuery.data) : [];
+    total = serverQuery.data?.total ?? rows.length;
+  } else {
+    rows = clientFiltered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    total = clientFiltered.length;
+  }
+  const active = isServer ? serverQuery : clientQuery;
+
+  const setFilters = useCallback(
+    (changes: Partial<EntityListFilters<K>>) =>
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [name, value] of Object.entries(changes) as [string, string | undefined][]) {
+          if (value) next.set(name, value);
+          else next.delete(name);
+        }
+        next.delete('page');
+        return next;
+      }),
+    [setSearchParams],
+  );
+
+  const clearFilters = useCallback(
+    () =>
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        for (const name of filterNames) next.delete(name);
+        next.delete('page');
+        return next;
+      }),
+    [filterNames, setSearchParams],
+  );
+
+  const setPage = useCallback(
+    (nextPage: number) =>
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextPage > 1) next.set('page', String(nextPage));
+        else next.delete('page');
+        return next;
+      }),
+    [setSearchParams],
+  );
+
+  const fetchAll = useCallback(async () => {
+    if (!isServer) return clientFiltered;
+    return selectRows(await apiFetch<TBody>(`${endpoint}${queryString(apiFilters)}`));
+  }, [isServer, clientFiltered, selectRows, endpoint, apiFilters]);
+
+  return {
+    rows,
+    total,
+    page,
+    pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    isLoading: active.isLoading,
+    error: active.error,
+    filters,
+    setFilters,
+    clearFilters,
+    setPage,
+    fetchAll,
+  };
+}
