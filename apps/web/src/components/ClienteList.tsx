@@ -11,6 +11,7 @@ import { Button } from './ui/Button';
 import { DataTable, type DataTableColumn } from './ui/DataTable';
 import { EmptyState } from './ui/EmptyState';
 import { Input } from './ui/Input';
+import { controlClass } from '../fields';
 
 interface ClienteListItem {
   cliente_id: string;
@@ -156,7 +157,7 @@ export const ClienteList: React.FC = () => {
         <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} />
         <label className="text-sm font-medium text-secondary flex flex-col">Estado Civil
           <select aria-label="Estado Civil" value={form.estado_civil} onChange={(e) => setForm({ ...form, estado_civil: e.target.value })}
-                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
+                  className={controlClass}>
             <option value="">Todos</option>
             <option value="Solteiro">Solteiro</option>
             <option value="Casado">Casado</option>
@@ -167,7 +168,7 @@ export const ClienteList: React.FC = () => {
         </label>
         <label className="text-sm font-medium text-secondary flex flex-col">Status
           <select aria-label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
+                  className={controlClass}>
             <option value="">Todos</option>
             <option value="Ativo">Ativo</option>
             <option value="Inativo">Inativo</option>
@@ -176,7 +177,7 @@ export const ClienteList: React.FC = () => {
         </label>
         <label className="text-sm font-medium text-secondary flex flex-col">Área
           <select aria-label="Área" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })}
-                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
+                  className={controlClass}>
             <option value="">Todas</option>
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>

@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useForm, FormProvider } from 'react-hook-form';
 import { vi } from 'vitest';
-import { Field, masks, type Mask } from '.';
+import { Field, masks, minLength, type Mask } from '.';
 
 type Values = Record<string, string>;
 
@@ -165,7 +165,7 @@ describe.each(CASES)('Field com máscara $key', ({ key, label, typing, invalid }
       </TestForm>,
     );
     submit();
-    expect(await screen.findByRole('alert')).toHaveTextContent(`${label} é obrigatório.`);
+    expect(await screen.findByRole('alert')).toHaveTextContent(`${label}: campo obrigatório.`);
     expect(onSubmit).not.toHaveBeenCalled();
     unmount();
 
@@ -230,5 +230,21 @@ describe('Field sem máscara', () => {
     expect(input).toHaveAttribute('type', 'date');
     expect(input).toHaveAttribute('autocomplete', 'bday');
     expect(input).toHaveAttribute('id', 'nascimento');
+  });
+
+  test('minLength(label, n) bloqueia texto curto com mensagem que cita o rótulo', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <TestForm onSubmit={onSubmit}>
+        <Field name="bairro" label="Bairro" rules={{ minLength: minLength('Bairro', 2) }} />
+      </TestForm>,
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Bairro' }), { target: { value: 'a' } });
+    submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bairro deve ter ao menos 2 caracteres.');
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Bairro' }), { target: { value: 'ab' } });
+    submit();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
   });
 });

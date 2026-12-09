@@ -4,15 +4,15 @@
  */
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../hooks/useAuth';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { formatMoeda, maskCnpjLgpd, maskCpfLgpd, parseMoeda } from '../lib/masks';
 import { Area, AREA_LABELS, type CriarProcessoPayload, Rito, RITO_LABELS } from '../types/api';
+import { Field, SelectField, TextareaField, type Mask } from '../fields';
 import { Button } from './ui/Button';
 import { Combobox, type ComboboxOption } from './ui/Combobox';
-import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from './ui/formClasses';
 import { Modal } from './ui/Modal';
 
 interface ClienteOption { cliente_id: string; nome_completo: string; cpf?: string | null }
@@ -49,8 +49,22 @@ const reclamadoLabel = (r: ReclamadoOption) =>
     ? `${r.razao || '(sem nome)'} — ${maskCnpjLgpd(r.cnpj)}`
     : `${r.nome || '(sem nome)'} — ${maskCpfLgpd(r.cpf)}`;
 
-const FieldError: React.FC<{ id: string; message?: string }> = ({ id, message }) =>
-  message ? <p id={id} role="alert" className="text-error text-xs mt-1">{message}</p> : null;
+const AREA_OPTIONS = Object.values(Area).map((a) => ({ value: a, label: AREA_LABELS[a] }));
+const RITO_OPTIONS = Object.values(Rito).map((r) => ({ value: r, label: RITO_LABELS[r] }));
+
+/** Valor monetário: formata ao digitar; o envio converte com parseMoeda. */
+const moeda: Mask = { format: formatMoeda, validate: () => true, placeholder: 'R$ 0,00', inputMode: 'numeric' };
+
+const validarCnj = (v: string) => !v.trim() || CNJ_REGEX.test(v.trim())
+  || 'Número do processo deve seguir o padrão CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO) ou ficar vazio.';
+
+const validarObservacao = (v: string) => {
+  const t = v.trim();
+  if (!t) return true;
+  if (t.length < 2) return 'Observação deve ter ao menos 2 caracteres.';
+  if (t.length > OBS_MAX) return `Observação deve ter no máximo ${OBS_MAX} caracteres.`;
+  return true;
+};
 
 const FORM_ID = 'novo-processo-form';
 
@@ -80,9 +94,8 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
   const reclamadoOptions: ComboboxOption[] = (reclamados.data?.reclamados ?? [])
     .map((r) => ({ value: r.reclamado_id, label: reclamadoLabel(r) }));
 
-  const { control, register, handleSubmit, formState: { errors } } = useForm<NovoProcessoForm>({
-    defaultValues: VAZIO,
-  });
+  const form = useForm<NovoProcessoForm>({ defaultValues: VAZIO });
+  const { control, handleSubmit } = form;
   const observacao = useWatch({ control, name: 'observacao' });
 
   const mutation = useMutation({
@@ -117,11 +130,6 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
     mutation.mutate(body);
   };
 
-  const a11y = (name: keyof NovoProcessoForm) => ({
-    'aria-invalid': errors[name] ? true : undefined,
-    'aria-describedby': errors[name] ? `novo-processo-${name}-erro` : undefined,
-  });
-
   return (
     <Modal
       open
@@ -137,12 +145,13 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
         </>
       }
     >
+      <FormProvider {...form}>
       <form id={FORM_ID} aria-label="Novo Processo" noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-3">
         <div>
           <Controller
             control={control}
             name="id_cliente"
-            rules={{ required: 'Selecione o cliente.' }}
+            rules={{ required: 'Cliente: campo obrigatório.' }}
             render={({ field, fieldState }) => (
               <Combobox label="Cliente" required options={clienteOptions} value={field.value}
                         onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message}
@@ -157,7 +166,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
           <Controller
             control={control}
             name="id_reclamado"
-            rules={{ required: 'Selecione o reclamado.' }}
+            rules={{ required: 'Reclamado: campo obrigatório.' }}
             render={({ field, fieldState }) => (
               <Combobox label="Reclamado" required options={reclamadoOptions} value={field.value}
                         onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message}
@@ -170,76 +179,25 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="novo-processo-area" className={FORM_LABEL_CLASS}>Área<span className="text-error"> *</span></label>
-            <select id="novo-processo-area" className={FORM_INPUT_CLASS} aria-required {...a11y('id_area')}
-                    {...register('id_area', { required: 'Selecione a área.' })}>
-              <option value="">Selecione…</option>
-              {Object.values(Area).map((a) => <option key={a} value={a}>{AREA_LABELS[a]}</option>)}
-            </select>
-            <FieldError id="novo-processo-id_area-erro" message={errors.id_area?.message} />
-          </div>
-          <div>
-            <label htmlFor="novo-processo-rito" className={FORM_LABEL_CLASS}>Rito<span className="text-error"> *</span></label>
-            <select id="novo-processo-rito" className={FORM_INPUT_CLASS} aria-required {...a11y('id_rito')}
-                    {...register('id_rito', { required: 'Selecione o rito.' })}>
-              <option value="">Selecione…</option>
-              {Object.values(Rito).map((r) => <option key={r} value={r}>{RITO_LABELS[r]}</option>)}
-            </select>
-            <FieldError id="novo-processo-id_rito-erro" message={errors.id_rito?.message} />
-          </div>
-          <div>
-            <label htmlFor="novo-processo-numero" className={FORM_LABEL_CLASS}>Número do processo (CNJ)</label>
-            <input id="novo-processo-numero" className={FORM_INPUT_CLASS} maxLength={25}
-                   placeholder="1234567-89.2026.1.23.4567" {...a11y('numero_processo')}
-                   {...register('numero_processo', {
-                     validate: (v) => !v.trim() || CNJ_REGEX.test(v.trim())
-                       || 'Número do processo deve seguir o padrão CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO) ou ficar vazio.',
-                   })} />
-            <FieldError id="novo-processo-numero_processo-erro" message={errors.numero_processo?.message} />
-          </div>
-          <div>
-            <label htmlFor="novo-processo-data" className={FORM_LABEL_CLASS}>Data de autuação</label>
-            <input id="novo-processo-data" type="date" className={FORM_INPUT_CLASS} {...register('data_autua')} />
-          </div>
+          <SelectField name="id_area" id="novo-processo-area" label="Área" required
+                       options={AREA_OPTIONS} placeholder="Selecione…" />
+          <SelectField name="id_rito" id="novo-processo-rito" label="Rito" required
+                       options={RITO_OPTIONS} placeholder="Selecione…" />
+          <Field name="numero_processo" id="novo-processo-numero" label="Número do processo (CNJ)"
+                 maxLength={25} placeholder="1234567-89.2026.1.23.4567" rules={{ validate: validarCnj }} />
+          <Field name="data_autua" id="novo-processo-data" label="Data de autuação" type="date" />
           {canValorCausa && (
-            <div>
-              <label htmlFor="novo-processo-valor" className={FORM_LABEL_CLASS}>Valor da causa (R$)</label>
-              <Controller
-                control={control}
-                name="valor_causa"
-                render={({ field }) => (
-                  <input id="novo-processo-valor" type="text" inputMode="numeric" placeholder="R$ 0,00"
-                         className={FORM_INPUT_CLASS} name={field.name} ref={field.ref} value={field.value}
-                         onBlur={field.onBlur} onChange={(e) => field.onChange(formatMoeda(e.target.value))} />
-                )}
-              />
-            </div>
+            <Field name="valor_causa" id="novo-processo-valor" label="Valor da causa (R$)" mask={moeda} />
           )}
         </div>
 
-        <div>
-          <label htmlFor="novo-processo-observacao" className={FORM_LABEL_CLASS}>Observação</label>
-          <textarea id="novo-processo-observacao" className={FORM_INPUT_CLASS} rows={3} maxLength={OBS_MAX}
-                    {...a11y('observacao')}
-                    aria-describedby={`novo-processo-observacao-contador${errors.observacao ? ' novo-processo-observacao-erro' : ''}`}
-                    {...register('observacao', {
-                      validate: (v) => {
-                        const t = v.trim();
-                        if (!t) return true;
-                        if (t.length < 2) return 'Observação deve ter ao menos 2 caracteres.';
-                        if (t.length > OBS_MAX) return `Observação deve ter no máximo ${OBS_MAX} caracteres.`;
-                        return true;
-                      },
-                    })} />
-          <p id="novo-processo-observacao-contador" className="text-xs text-muted text-right">
-            {(observacao ?? '').trim().length}/{OBS_MAX}
-          </p>
-          <FieldError id="novo-processo-observacao-erro" message={errors.observacao?.message} />
-        </div>
+        <TextareaField name="observacao" id="novo-processo-observacao" label="Observação" rows={3}
+                       maxLength={OBS_MAX} rules={{ validate: validarObservacao }}
+                       hint={<span className="block text-right">{(observacao ?? '').trim().length}/{OBS_MAX}</span>} />
 
         {apiError && <p role="alert" className="text-error text-sm">{apiError}</p>}
       </form>
+      </FormProvider>
     </Modal>
   );
 };

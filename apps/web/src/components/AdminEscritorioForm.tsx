@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers } from '../hooks/useUsers';
-import { Field, SelectField, masks, type SelectOption } from '../fields';
+import { Field, SelectField, masks, minLength, type SelectOption } from '../fields';
 import { useToast } from './ui/Toast';
 
 interface FormData {
@@ -42,11 +42,6 @@ const EMPTY_FORM: FormData = {
   responsavel_id: '',
 };
 
-const minLength = (label: string, value: number) => ({
-  value,
-  message: `${label} deve ter ao menos ${value} caracteres.`,
-});
-
 /** Campos opcionais em branco vão como null: o backend rejeita '' (tamanho mínimo). */
 const toPayload = (data: FormData) => ({
   ...data,
@@ -77,7 +72,8 @@ export const AdminEscritorioForm: React.FC = () => {
   const responsaveis = useMemo<SelectOption[]>(() => {
     const users = usersData?.users ?? [];
     const options = users
-      .filter((u) => u.ativo || u.user_id === responsavelAtual)
+      // Responsável é sempre um admin ativo; na edição, o atual continua na lista.
+      .filter((u) => (u.ativo && u.role === 'admin') || u.user_id === responsavelAtual)
       .map((u) => ({ value: u.user_id, label: `${u.nome} (${u.login})` }));
     if (responsavelAtual && !options.some((o) => o.value === responsavelAtual)) {
       options.push({ value: responsavelAtual, label: responsavelAtual });

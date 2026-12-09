@@ -6,10 +6,10 @@ export type TextareaFieldProps = BaseFieldProps &
   Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'name' | 'value' | 'defaultValue' | 'onChange' | 'onBlur' | 'required'>;
 
 /** Área de texto ligada ao formulário do contexto. */
-export function TextareaField({ name, label, required, rules, id, className, ...textareaProps }: TextareaFieldProps) {
+export function TextareaField({ name, label, required, rules, id, hint, className, ...textareaProps }: TextareaFieldProps) {
   const { register } = useFormContext();
   return (
-    <FieldShell name={name} label={label} required={required} id={id}>
+    <FieldShell name={name} label={label} required={required} id={id} hint={hint}>
       {(control) => (
         <textarea
           {...textareaProps}

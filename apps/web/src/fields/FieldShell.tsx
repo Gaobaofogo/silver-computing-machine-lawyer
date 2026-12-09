@@ -16,6 +16,8 @@ export interface BaseFieldProps {
   label: string;
   required?: boolean;
   rules?: FieldRules;
+  /** Texto de apoio sob o controle (ex.: contador), incluído na descrição acessível. */
+  hint?: React.ReactNode;
 }
 
 /** Atributos ARIA/identificação que o invólucro entrega ao controle. */
@@ -25,6 +27,12 @@ export interface ControlProps {
   'aria-required': boolean | undefined;
   'aria-describedby': string | undefined;
 }
+
+/** Regra `minLength` com mensagem padrão: "<Label> deve ter ao menos <n> caracteres." */
+export const minLength = (label: string, value: number) => ({
+  value,
+  message: `${label} deve ter ao menos ${value} caracteres.`,
+});
 
 /** Monta as regras do react-hook-form: required + validate da máscara + regras extras. */
 export function buildRules(
@@ -42,9 +50,21 @@ export function buildRules(
   else if (extra) Object.assign(validate, extra);
   return {
     ...rest,
-    required: required ? `${label} é obrigatório.` : false,
+    required: required ? `${label}: campo obrigatório.` : false,
     validate,
   } as RegisterOptions;
+}
+
+/** Estado de erro do campo `name` no formulário do contexto. */
+export function useFieldError(name: string): { hasError: boolean; errorText: string | undefined } {
+  const { control } = useFormContext();
+  const { errors } = useFormState({ control, name });
+  const error = get(errors, name) as { message?: unknown } | undefined;
+  const message = error?.message;
+  return {
+    hasError: error !== undefined,
+    errorText: typeof message === 'string' && message ? message : undefined,
+  };
 }
 
 /** Invólucro compartilhado: label (com asterisco), controle com ARIA e erro com role=alert. */
@@ -53,21 +73,21 @@ export function FieldShell({
   label,
   required,
   id,
+  hint,
   children,
 }: {
   name: string;
   label: string;
   required?: boolean;
   id?: string;
+  hint?: React.ReactNode;
   children: (control: ControlProps) => React.ReactNode;
 }) {
-  const { control } = useFormContext();
-  const { errors } = useFormState({ control, name });
-  const message = (get(errors, name) as { message?: unknown } | undefined)?.message;
-  const errorText = typeof message === 'string' && message ? message : undefined;
-  const hasError = get(errors, name) !== undefined;
+  const { hasError, errorText } = useFieldError(name);
   const controlId = id ?? name;
   const errorId = `${controlId}-erro`;
+  const hintId = `${controlId}-dica`;
+  const describedBy = [hint ? hintId : null, errorText ? errorId : null].filter(Boolean).join(' ') || undefined;
 
   return (
     <div className="space-y-1">
@@ -83,8 +103,13 @@ export function FieldShell({
         id: controlId,
         'aria-invalid': hasError,
         'aria-required': required || undefined,
-        'aria-describedby': errorText ? errorId : undefined,
+        'aria-describedby': describedBy,
       })}
+      {hint && (
+        <p id={hintId} className="text-xs text-muted">
+          {hint}
+        </p>
+      )}
       {errorText && (
         <p id={errorId} role="alert" className="text-sm text-error">
           {errorText}
