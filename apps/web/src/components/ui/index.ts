@@ -13,4 +13,6 @@ export * from './SearchInput';
 export * from './FilterChip';
 export * from './Combobox';
 export * from './formClasses';
+export * from './Badge';
+export * from './DataTable';
 export * from './DescriptionList';

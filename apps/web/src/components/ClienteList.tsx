@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { apiDownload, apiErrorMessage, apiFetch } from '../lib/api';
+import { useEntityList } from '../hooks/useEntityList';
+import { apiDownload, apiErrorMessage } from '../lib/api';
 import { Area } from '../types/api';
+import { clienteStatusTone } from './clienteStatus';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
 import { ExportButtons } from './ExportButtons';
+import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { DataTable, type DataTableColumn } from './ui/DataTable';
+import { EmptyState } from './ui/EmptyState';
 import { Input } from './ui/Input';
 
 interface ClienteListItem {
@@ -20,18 +24,22 @@ interface ClienteListItem {
 interface ClientesListResponse {
   status: string;
   clientes: ClienteListItem[];
+  total: number;
 }
 
-interface Filtros {
-  nome_completo: string;
-  cpf: string;
-  estado_civil: string;
-  status: string;
-  area: string;
-}
+const FILTERS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'] as const;
+type Filtros = Record<(typeof FILTERS)[number], string>;
 
-const VAZIO: Filtros = { nome_completo: '', cpf: '', estado_civil: '', status: '', area: '' };
+const selectClientes = (body: ClientesListResponse) => body.clientes;
+
 const EXPORT_COLUMNS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'];
+const toExportRow = (c: ClienteListItem) => ({
+  nome_completo: c.nome_completo,
+  cpf: c.cpf,
+  estado_civil: c.estado_civil,
+  status: c.status,
+  area: c.area ?? '',
+});
 
 type ReportKind = 'hipossuficiencia' | 'procuracao';
 
@@ -57,27 +65,12 @@ const REPORTS: Record<ReportKind, {
   },
 };
 
-const buildQuery = (f: Filtros) => {
-  const p = new URLSearchParams();
-  if (f.nome_completo) p.set('nome_completo', f.nome_completo);
-  if (f.cpf) p.set('cpf', f.cpf);
-  if (f.estado_civil) p.set('estado_civil', f.estado_civil);
-  if (f.status) p.set('status', f.status);
-  if (f.area) p.set('area', f.area);
-  const qs = p.toString();
-  return qs ? `/clientes?${qs}` : '/clientes';
-};
-
 export const ClienteList: React.FC = () => {
   const navigate = useNavigate();
-  const [form, setForm] = useState<Filtros>(VAZIO);
-  const [filtros, setFiltros] = useState<Filtros>(VAZIO);
-
-  const { data, error, isLoading } = useQuery({
-    queryKey: ['clientes', filtros],
-    queryFn: () => apiFetch<ClientesListResponse>(buildQuery(filtros)),
-    retry: false,
-  });
+  const list = useEntityList({ endpoint: '/clientes', filters: FILTERS, selectRows: selectClientes });
+  // O formulário edita uma cópia dos filtros da URL; "Filtrar" os aplica (e volta à página 1).
+  const [form, setForm] = useState<Filtros>(list.filters);
+  useEffect(() => setForm(list.filters), [list.filters]);
 
   // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
   const [downloading, setDownloading] = useState<{ clienteId: string; report: ReportKind } | null>(null);
@@ -104,18 +97,52 @@ export const ClienteList: React.FC = () => {
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setFiltros(form);
+    list.setFilters(form);
   };
 
-  const clientes = data?.clientes ?? [];
-  const exportRows = clientes.map((c) => ({
-    nome_completo: c.nome_completo,
-    cpf: c.cpf,
-    estado_civil: c.estado_civil,
-    status: c.status,
-    area: c.area ?? '',
-  }));
-  const apiError = error as (Error & { status?: number }) | null;
+  const renderActions = (c: ClienteListItem) => {
+    const contratoBusy = contratoGerando && contratoCliente?.id === c.cliente_id;
+    return (
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}>Ver</Button>
+        {(Object.keys(REPORTS) as ReportKind[]).map((report) => {
+          const busy = downloading?.clienteId === c.cliente_id && downloading?.report === report;
+          return (
+            <Button
+              key={report}
+              variant="secondary"
+              aria-label={`Gerar ${REPORTS[report].label} para ${c.nome_completo}`}
+              aria-busy={busy}
+              onClick={(e) => handleReport(e, c.cliente_id, report)}
+              disabled={reportBusy}
+            >
+              {busy ? 'Gerando...' : REPORTS[report].label}
+            </Button>
+          );
+        })}
+        <Button
+          variant="secondary"
+          aria-label={`Gerar Contrato por Cliente para ${c.nome_completo}`}
+          aria-busy={contratoBusy}
+          onClick={(e) => { e.stopPropagation(); setContratoCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
+          disabled={reportBusy}
+        >
+          {contratoBusy ? 'Gerando...' : 'Contrato por Cliente'}
+        </Button>
+      </div>
+    );
+  };
+
+  const columns: DataTableColumn<ClienteListItem>[] = [
+    { header: 'Nome Completo', cell: (c) => c.nome_completo },
+    { header: 'CPF', cell: (c) => c.cpf },
+    { header: 'Estado Civil', cell: (c) => c.estado_civil },
+    {
+      header: 'Status',
+      cell: (c) => <Badge tone={clienteStatusTone(c.status)} data-testid="status-badge">{c.status}</Badge>,
+    },
+    { header: 'Ações', cell: (c) => renderActions(c) },
+  ];
 
   return (
     <section className="space-y-6">
@@ -158,86 +185,27 @@ export const ClienteList: React.FC = () => {
       </form>
 
       <div className="flex justify-end">
-        <ExportButtons entityType="clientes" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
+        <ExportButtons
+          entityType="clientes"
+          loadRows={async () => (await list.fetchAll()).map(toExportRow)}
+          columns={EXPORT_COLUMNS}
+          disabled={list.isLoading || list.total === 0}
+        />
       </div>
 
       {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
-      {apiError && <p className="text-error text-sm">Erro: {apiError.status ? `HTTP ${apiError.status}` : 'Erro ao carregar clientes'}</p>}
 
-      {isLoading ? (
-        <p>Carregando clientes...</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse bg-card">
-            <thead>
-              <tr className="bg-surface border-b">
-                <th className="text-left py-2 px-3 text-sm font-semibold text-secondary">Nome Completo</th>
-                <th className="text-left py-2 px-3 text-sm font-semibold text-secondary">CPF</th>
-                <th className="text-left py-2 px-3 text-sm font-semibold text-secondary">Estado Civil</th>
-                <th className="text-left py-2 px-3 text-sm font-semibold text-secondary">Status</th>
-                <th className="text-left py-2 px-3 text-sm font-semibold text-secondary">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clientes.map((c) => (
-                <tr key={c.cliente_id} onClick={() => navigate(`/clientes/${c.cliente_id}`)}
-                    className="border-b border-border hover:bg-surface cursor-pointer transition-colors">
-                  <td className="py-2 px-3">{c.nome_completo}</td>
-                  <td className="py-2 px-3">{c.cpf}</td>
-                  <td className="py-2 px-3">{c.estado_civil}</td>
-                  <td className="py-2 px-3">
-                    <span data-testid="status-badge" className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-semibold ${
-                      c.status === 'Ativo' ? 'bg-success/10 text-success border-success/30' :
-                      c.status === 'Inativo' ? 'bg-surface text-muted border-border' :
-                      'bg-error/10 text-error border-error/30'
-                    }`}>
-                      {c.status}
-                    </span>
-                  </td>
-                  <td className="py-2 px-3">
-                    <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}
->Ver</Button>
-                    {(Object.keys(REPORTS) as ReportKind[]).map((report) => {
-                      const busy = downloading?.clienteId === c.cliente_id && downloading?.report === report;
-                      return (
-                        <Button
-                          key={report}
-                          variant="secondary"
-                          aria-label={`Gerar ${REPORTS[report].label} para ${c.nome_completo}`}
-                          aria-busy={busy}
-                          onClick={(e) => handleReport(e, c.cliente_id, report)}
-                          disabled={reportBusy}
-                        >
-                          {busy ? 'Gerando...' : REPORTS[report].label}
-                        </Button>
-                      );
-                    })}
-                    {(() => {
-                      const busy = contratoGerando && contratoCliente?.id === c.cliente_id;
-                      return (
-                        <Button
-                          variant="secondary"
-                          aria-label={`Gerar Contrato por Cliente para ${c.nome_completo}`}
-                          aria-busy={busy}
-                          onClick={(e) => { e.stopPropagation(); setContratoCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
-                          disabled={reportBusy}
-                        >
-                          {busy ? 'Gerando...' : 'Contrato por Cliente'}
-                        </Button>
-                      );
-                    })()}
-                  </td>
-                </tr>
-              ))}
-              {!isLoading && clientes.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-4 text-muted text-center">Nenhum cliente encontrado.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        ariaLabel="Clientes"
+        columns={columns}
+        rows={list.rows}
+        rowKey={(c) => c.cliente_id}
+        onRowClick={(c) => navigate(`/clientes/${c.cliente_id}`)}
+        isLoading={list.isLoading}
+        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar clientes') : null}
+        emptyState={<EmptyState title="Nenhum cliente encontrado." />}
+        pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+      />
 
       {contratoCliente && (
         <ContratoPorClienteDialog
