@@ -72,7 +72,8 @@ export const AdminEscritorioForm: React.FC = () => {
   const responsaveis = useMemo<SelectOption[]>(() => {
     const users = usersData?.users ?? [];
     const options = users
-      .filter((u) => u.ativo || u.user_id === responsavelAtual)
+      // Responsável é sempre um admin ativo; na edição, o atual continua na lista.
+      .filter((u) => (u.ativo && u.role === 'admin') || u.user_id === responsavelAtual)
       .map((u) => ({ value: u.user_id, label: `${u.nome} (${u.login})` }));
     if (responsavelAtual && !options.some((o) => o.value === responsavelAtual)) {
       options.push({ value: responsavelAtual, label: responsavelAtual });
