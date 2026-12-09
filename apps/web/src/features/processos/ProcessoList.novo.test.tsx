@@ -49,7 +49,10 @@ const LocationProbe = () => {
   return <div data-testid="location">{loc.pathname + loc.search}</div>;
 };
 
-const renderList = (role = 'advogado', entry = '/processos') => {
+// Toasts ficam na tela durante o teste; só o teste de auto-dismiss usa duração curta.
+// (Uma duração curta aqui fazia 'sucesso fecha o modal…' falhar de vez em quando:
+// o toast sumia antes da asserção, enquanto a lista ainda recarregava.)
+const renderList = (role = 'advogado', entry = '/processos', toastDuration = 60_000) => {
   mockUseAuth.mockReturnValue({
     user: { user_id: 'u1', nome: 'Test', role },
     loading: false,
@@ -57,7 +60,7 @@ const renderList = (role = 'advogado', entry = '/processos') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <ToastProvider duration={50}>
+      <ToastProvider duration={toastDuration}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/processos" element={<><ProcessoList /><LocationProbe /></>} />
@@ -294,7 +297,7 @@ describe('ProcessoList — Novo Processo', () => {
   });
 
   test('o toast de sucesso some sozinho', async () => {
-    renderList();
+    renderList('advogado', '/processos', 50);
     await openModal();
     await fillRequired();
     submit();
