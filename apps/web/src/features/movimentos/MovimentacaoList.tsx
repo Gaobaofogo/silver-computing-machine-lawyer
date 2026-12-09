@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useEntityList } from '../../hooks/useEntityList';
 import { apiErrorMessage } from '../../lib/api';
+import { formatDate } from '../../lib/format';
 import type { Movimento } from '../../types/api';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { Button } from '../../ui/Button';
@@ -31,12 +32,6 @@ const FILTER_LABELS: Record<FilterName, string> = {
 };
 
 const selectMovimentos = (body: MovimentosListResponse) => body.movimentos;
-
-/** `2026-11-20` → `20/11/2026` (sem passar por Date, evita deslocar o dia pelo fuso). */
-const formatDate = (iso: string) => {
-  const [y, m, d] = iso.slice(0, 10).split('-');
-  return d && m && y ? `${d}/${m}/${y}` : iso;
-};
 
 const EXPORT_COLUMNS = ['data_movimento', 'numero_processo', 'tipo', 'descricao'];
 const toExportRow = (m: Movimento) => ({

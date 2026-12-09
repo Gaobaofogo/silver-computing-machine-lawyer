@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { formatDate } from '../../lib/format';
 import { useUsers } from './useUsers';
 import { controlClass, Field, SelectField } from '../../fields';
 import { Button } from '../../ui/Button';
@@ -65,8 +66,6 @@ const selectVinculos = (body: VinculosEscritorioResponse) => body.vinculos;
 
 const matchesVinculo = (v: VinculoRow, f: Filtros) =>
   (!f.role || v.role === f.role) && (!f.escritorio_id || v.escritorio_id === f.escritorio_id);
-
-const formatData = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
 
 export const AdminVinculos: React.FC = () => {
   const qc = useQueryClient();
@@ -176,7 +175,7 @@ export const AdminVinculos: React.FC = () => {
     { header: 'Usuário', cell: (v) => loginDe.get(v.user_id) ?? v.user_id },
     { header: 'Papel', cell: (v) => v.role },
     { header: 'Escritório', cell: (v) => nomeEscritorio.get(v.escritorio_id) ?? v.escritorio_id },
-    { header: 'Criado em', cell: (v) => formatData(v.created_at), className: 'whitespace-nowrap' },
+    { header: 'Criado em', cell: (v) => formatDate(v.created_at), className: 'whitespace-nowrap' },
     {
       header: 'Ações',
       cell: (v) => (

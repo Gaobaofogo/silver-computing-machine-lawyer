@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { RadioGroupField } from '../../fields';
 import { apiDownload, apiErrorMessage, apiFetch } from '../../lib/api';
+import { formatDate } from '../../lib/format';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import type { ProcessoContrato, ProcessosContratoResponse } from '../../types/api';
@@ -13,12 +14,6 @@ interface ContratoPorClienteDialogProps {
   /** Avisado quando a geração do PDF começa (true) e termina sem fechar o diálogo (false). */
   onGeneratingChange?: (generating: boolean) => void;
 }
-
-// "2026-03-15" (ou ISO com hora) → "15/03/2026", sem passar por Date (evita fuso).
-const formatDate = (iso: string): string => {
-  const [y, m, d] = iso.slice(0, 10).split('-');
-  return `${d}/${m}/${y}`;
-};
 
 const processoLabel = (p: ProcessoContrato): string => {
   const parts = [`${p.reclamado_nome} · ${p.area} · ${p.rito}`];
