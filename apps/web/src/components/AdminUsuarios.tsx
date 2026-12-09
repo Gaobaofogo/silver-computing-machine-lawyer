@@ -44,10 +44,10 @@ export const AdminUsuarios: React.FC = () => {
   const users = data?.users ?? [];
   return (
     <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-bold text-blue-900">Usuários</h1>
-      {alerta && <p role="alert" className="text-red-700">{alerta}</p>}
+      <h1 className="text-2xl font-bold text-primary">Usuários</h1>
+      {alerta && <p role="alert" className="text-error">{alerta}</p>}
       {senhaTemp && (
-        <div role="status" className="border-2 border-amber-500 bg-amber-50 p-3 rounded">
+        <div role="status" className="border-2 border-warning bg-warning/10 p-3 rounded">
           <p className="font-bold">Senha temporária para {senhaTemp.login} (exibida uma única vez):</p>
           <p className="text-xl font-mono">{senhaTemp.senha}</p>
           <button onClick={() => setSenhaTemp(null)} className="underline">Ocultar</button>
@@ -62,7 +62,7 @@ export const AdminUsuarios: React.FC = () => {
           </select>
         </label>
         <label className="text-sm">Senha<input aria-label="senha" type="password" {...register('password', { required: true })} className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" /></label>
-        <button type="submit" className="bg-primary text-white px-3 py-1 rounded">Criar</button>
+        <button type="submit" className="bg-primary text-on-primary px-3 py-1 rounded">Criar</button>
       </form>
       {isLoading ? <p>Carregando…</p> : (
         <table className="min-w-full text-sm border">

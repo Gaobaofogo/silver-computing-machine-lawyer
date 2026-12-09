@@ -50,10 +50,10 @@ const money = (v?: number) =>
   v === undefined ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const STATUS_BADGE: Record<string, string> = {
-  'Cadastrado': 'bg-zinc-100 text-zinc-800 border-zinc-300',
-  'Em Andamento': 'bg-amber-100 text-amber-900 border-amber-400',
-  'Concluido': 'bg-emerald-100 text-emerald-900 border-emerald-400',
-  'Arquivado': 'bg-rose-100 text-rose-900 border-rose-400',
+  'Cadastrado': 'bg-surface text-muted border-border',
+  'Em Andamento': 'bg-warning/10 text-warning border-warning/30',
+  'Concluido': 'bg-success/10 text-success border-success/30',
+  'Arquivado': 'bg-error/10 text-error border-error/30',
 };
 
 const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) => {
@@ -235,7 +235,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
         <StatusBadge value={dados.status} />
       </header>
 
-      {erroAcao && <div role="alert" className="border border-rose-400 bg-rose-50 text-rose-800 rounded px-4 py-2 text-sm">{erroAcao}</div>}
+      {erroAcao && <div role="alert" className="border border-error/30 bg-error/10 text-error rounded px-4 py-2 text-sm">{erroAcao}</div>}
 
       <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
         <div><dt className="text-muted">IdProcesso</dt><dd aria-label="IdProcesso">{id ?? '—'}</dd></div>
@@ -251,13 +251,13 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
       <section aria-label="Ações" className="flex flex-wrap gap-2">
         {isEditPriv && (
           <button type="button" onClick={() => (editarAberto ? setEditarAberto(false) : openEdit())}
-                  className="rounded border border-blue-700 text-primary px-3 py-2">
+                  className="rounded border border-primary text-primary px-3 py-2">
             Editar
           </button>
         )}
         {podeRegistrar && (
           <button type="button" onClick={() => setRegistrarAberto((s) => !s)}
-                  className="rounded bg-primary text-white px-3 py-2">
+                  className="rounded bg-primary text-on-primary px-3 py-2">
             Registrar movimento
           </button>
         )}
@@ -268,13 +268,13 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
         )}
         {podeExcluir && (
           <button type="button" onClick={handleExcluir}
-                  className="rounded bg-rose-700 text-white px-3 py-2">
+                  className="rounded bg-error text-on-primary px-3 py-2">
             Excluir processo
           </button>
         )}
         {podeGerenciarUsuarios && (
           <a href="/admin/usuarios" aria-label="Gerenciar usuários"
-             className="rounded border border-emerald-600 text-emerald-700 px-3 py-2">
+             className="rounded border border-success text-success px-3 py-2">
             Gerenciar usuários
           </a>
         )}
@@ -336,7 +336,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
                       className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
           </div>
           <div className="flex gap-2">
-            <button type="submit" className="rounded bg-primary text-white px-3 py-2">Salvar</button>
+            <button type="submit" className="rounded bg-primary text-on-primary px-3 py-2">Salvar</button>
             <button type="button" onClick={() => setEditarAberto(false)} className="rounded border px-3 py-2">Cancelar</button>
           </div>
         </form>
@@ -362,7 +362,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
                       onChange={(e) => setDescricaoMovimento(e.target.value)}
                       className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
           </div>
-          <button type="submit" className="rounded bg-primary text-white px-3 py-2">Salvar movimento</button>
+          <button type="submit" className="rounded bg-primary text-on-primary px-3 py-2">Salvar movimento</button>
         </form>
       )}
 
@@ -373,7 +373,7 @@ export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
           {movimentosOrdenados.map((m) => (
             <li key={m.movimento_id} data-testid="mov-item"
                 className="relative pl-2">
-              <span aria-hidden className="absolute -left-[1.1rem] top-1 h-3 w-3 rounded-full bg-slate-500" />
+              <span aria-hidden className="absolute -left-[1.1rem] top-1 h-3 w-3 rounded-full bg-muted" />
               <div className="text-xs text-muted">{m.data_movimento}</div>
               <div className="font-semibold">{m.tipo}</div>
               {m.descricao && <p className="text-sm text-secondary">{m.descricao}</p>}
