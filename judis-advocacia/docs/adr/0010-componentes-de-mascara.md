@@ -44,3 +44,15 @@ Accepted
 - GLOSSARY.md: CPF, Cnpj, Telefone, etc.
 - react-hook-form: uso de Controller para inputs controlados
 - react-patterns: padrões de UI acessível
+## Emenda (2026-12-08): um único módulo de campo
+
+**Status:** Accepted. Substitui a decisão de "um componente por tipo de campo".
+
+Os 9 componentes (`CpfField`, `CnpjField`, …) eram cópias quase idênticas (label + `Controller` + classe + erro). Nenhum passava `rules` ao `Controller`, então a validação de check digit nunca rodava. A cópia espalhou o mesmo defeito pelos nove.
+
+Decisão:
+- Um módulo em `src/fields/` com três pontos de entrada (`Field`, `SelectField`, `TextareaField`) que compartilham o mesmo invólucro interno: label, erro, ARIA e regras.
+- **Máscara é dado**: `{ format, validate, placeholder, inputMode }`, montada a partir de `lib/masks.ts` e `lib/validators.ts`. Uso: `<Field name="cpf" label="CPF" mask={masks.cpf} required />`.
+- Os campos leem o formulário via `useFormContext()` (os formulários usam `<FormProvider>`). Cada campo encontra o próprio erro pelo `name` e aplica `required` + `mask.validate` + `rules` extras.
+- Sem biblioteca de schema (zod/yup). Validações que cruzam campos ficam no submit do formulário.
+- Stories removidas: o Storybook não está instalado.
