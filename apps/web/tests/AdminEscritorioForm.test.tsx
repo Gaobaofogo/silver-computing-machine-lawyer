@@ -64,7 +64,7 @@ describe('AdminEscritorioForm — máscaras e integração', () => {
     renderForm();
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: 'INVALIDCNPJ' } });
     fireEvent.submit(screen.getByRole('button', { name: /Salvar/i }));
-    expect(await screen.findByText('CNPJ é obrigatório.')).toBeInTheDocument();
+    expect(await screen.findByText('CNPJ: campo obrigatório.')).toBeInTheDocument();
     expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 });
@@ -240,7 +240,7 @@ describe('AdminEscritorioForm — criação', () => {
     preencherObrigatorios();
     fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
 
-    expect(await screen.findByText('Responsável é obrigatório.')).toBeInTheDocument();
+    expect(await screen.findByText('Responsável: campo obrigatório.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 

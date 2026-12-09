@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers } from '../hooks/useUsers';
-import { Field, SelectField, masks, type SelectOption } from '../fields';
+import { Field, SelectField, masks, minLength, type SelectOption } from '../fields';
 import { useToast } from './ui/Toast';
 
 interface FormData {
@@ -41,11 +41,6 @@ const EMPTY_FORM: FormData = {
   email: '',
   responsavel_id: '',
 };
-
-const minLength = (label: string, value: number) => ({
-  value,
-  message: `${label} deve ter ao menos ${value} caracteres.`,
-});
 
 /** Campos opcionais em branco vão como null: o backend rejeita '' (tamanho mínimo). */
 const toPayload = (data: FormData) => ({

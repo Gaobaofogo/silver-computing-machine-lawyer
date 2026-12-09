@@ -26,6 +26,12 @@ export interface ControlProps {
   'aria-describedby': string | undefined;
 }
 
+/** Regra `minLength` com mensagem padrão: "<Label> deve ter ao menos <n> caracteres." */
+export const minLength = (label: string, value: number) => ({
+  value,
+  message: `${label} deve ter ao menos ${value} caracteres.`,
+});
+
 /** Monta as regras do react-hook-form: required + validate da máscara + regras extras. */
 export function buildRules(
   label: string,
@@ -42,7 +48,7 @@ export function buildRules(
   else if (extra) Object.assign(validate, extra);
   return {
     ...rest,
-    required: required ? `${label} é obrigatório.` : false,
+    required: required ? `${label}: campo obrigatório.` : false,
     validate,
   } as RegisterOptions;
 }

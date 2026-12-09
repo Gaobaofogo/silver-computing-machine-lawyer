@@ -44,10 +44,10 @@ describe('SelectField', () => {
       </TestForm>,
     );
     submit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Estado Civil é obrigatório.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Estado Civil: campo obrigatório.');
     const select = screen.getByRole('combobox', { name: 'Estado Civil' });
     expect(select).toHaveAttribute('aria-invalid', 'true');
-    expect(select).toHaveAccessibleDescription('Estado Civil é obrigatório.');
+    expect(select).toHaveAccessibleDescription('Estado Civil: campo obrigatório.');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -85,7 +85,7 @@ describe('TextareaField', () => {
       </TestForm>,
     );
     submit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Observações é obrigatório.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Observações: campo obrigatório.');
     expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Observações' }), { target: { value: 'Cliente novo' } });

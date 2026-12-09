@@ -2,7 +2,7 @@ import React from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Reclamado } from '../types/api';
-import { Field, SelectField, TextareaField, masks } from '../fields';
+import { Field, SelectField, TextareaField, masks, minLength } from '../fields';
 import { useToast } from './ui/Toast';
 
 const TIPOS = [
@@ -14,11 +14,6 @@ const UFS = [
   'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
   'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
 ].map((uf) => ({ value: uf, label: uf }));
-
-const minLength = (label: string, value: number) => ({
-  value,
-  message: `${label} deve ter ao menos ${value} caracteres.`,
-});
 
 interface CadastroReclamadoForm {
   tipo: '' | 'pf' | 'pj';
