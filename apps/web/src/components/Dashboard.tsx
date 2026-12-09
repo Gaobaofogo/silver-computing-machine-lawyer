@@ -1,169 +1,95 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
-import { Processo, Movimento } from '../types/api';
 import { Card, Skeleton, EmptyState } from './ui';
 import { useCurrentOffice } from '../contexts/OfficeContext';
-import { Link } from 'react-router-dom';
-import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, Tooltip, CartesianGrid } from 'recharts';
+
+/** Cards de resumo: cada um lê só o `total` da listagem (limit=0). */
+const SUMMARY_CARDS = [
+  { endpoint: '/processos', label: 'Total de Processos' },
+  { endpoint: '/clientes', label: 'Clientes' },
+  { endpoint: '/reclamados', label: 'Reclamados' },
+  { endpoint: '/movimentos', label: 'Movimentações' },
+] as const;
+
+const RECENT_LIMIT = 5;
+
+interface ProcessoRecente {
+  processo_id: string;
+  numero_processo?: string | null;
+  data_autua?: string | null;
+}
+
+const fetchTotal = async (endpoint: string): Promise<number> =>
+  (await apiFetch<{ total: number }>(`${endpoint}?limit=0`)).total ?? 0;
 
 export const Dashboard: React.FC = () => {
   const { currentOffice } = useCurrentOffice();
 
-  // Fetch all data for the dashboard
-  const { data: countsData, isLoading: loadingCounts } = useQuery({
-    queryKey: ['dashboard-counts', currentOffice?.id],
+  const { data, isLoading } = useQuery({
+    queryKey: ['dashboard', currentOffice?.id],
     queryFn: async () => {
-      // Fetch all lists; backend tenant-isolates automatically via office cookie
-      const [processosRes, clientesRes, reclamadosRes, movimentosRes] = await Promise.all([
-        apiFetch<{ processos: Processo[] }>('/processos'),
-        apiFetch<{ clientes: any[] }>('/clientes'),
-        apiFetch<{ reclamados: any[] }>('/reclamados'),
-        apiFetch<{ movimentos: Movimento[] }>('/movimentos')
+      const [totals, recentRes] = await Promise.all([
+        Promise.all(SUMMARY_CARDS.map((c) => fetchTotal(c.endpoint))),
+        // /processos já vem do mais recente para o mais antigo.
+        apiFetch<{ processos: ProcessoRecente[] }>(`/processos?limit=${RECENT_LIMIT}`),
       ]);
-
-      const processos = processosRes.processos ?? [];
-      const totalProcessos = processos.length;
-      const totalClientes = (clientesRes.clientes ?? []).length;
-      const totalReclamados = (reclamadosRes.reclamados ?? []).length;
-      const totalMovimentos = (movimentosRes.movimentos ?? []).length;
-
-      // Count processes by area
-      const areas: Record<string, number> = {};
-      processos.forEach((p: Processo) => {
-        const area = p.id_area || 'Não informada';
-        areas[area] = (areas[area] || 0) + 1;
-      });
-      const byArea = Object.entries(areas).map(([area, count]) => ({ area, count }));
-
-      // Recent processes (most recent first, limited to 10)
-      const recent = processos
-        .sort((a: Processo, b: Processo) => (b.data_autua ?? '').localeCompare(a.data_autua ?? ''))
-        .slice(0, 10);
-
-      return {
-        totalProcessos,
-        totalClientes,
-        totalReclamados,
-        totalMovimentos,
-        byArea,
-        recent
-      };
+      return { totals, recent: recentRes.processos ?? [] };
     },
     staleTime: 300000, // 5 min
   });
 
-  if (loadingCounts) {
+  if (isLoading) {
     return (
-      <div className="p-6">
-        <div className="space-y-6">
-          <div className="flex justify-center">
-            <Skeleton />
-          </div>
-          <div className="flex justify-center">
-            <Skeleton className="w-2/3 h-12" />
-          </div>
-          <div className="flex justify-center">
-            <Skeleton className="w-1/2 h-12" />
-          </div>
-        </div>
+      <div className="p-6 space-y-6">
+        <Skeleton />
+        <Skeleton className="w-2/3 h-12" />
+        <Skeleton className="w-1/2 h-12" />
       </div>
     );
-  };
+  }
 
-  const countsDataResolved = countsData ?? {
-    totalProcessos: 0,
-    totalClientes: 0,
-    totalReclamados: 0,
-    totalMovimentos: 0,
-    byArea: [],
-    recent: [],
-  };
+  const totals = data?.totals ?? SUMMARY_CARDS.map(() => 0);
+  const recent = data?.recent ?? [];
 
-  const {
-    totalProcessos,
-    totalClientes,
-    totalReclamados,
-    totalMovimentos,
-    byArea,
-    recent,
-  } = countsDataResolved;
-
-  const hasData =
-    totalProcessos > 0 ||
-    totalClientes > 0 ||
-    totalReclamados > 0 ||
-    totalMovimentos > 0 ||
-    byArea.some((a) => a.count > 0) ||
-    recent.length > 0;
-
-  if (!hasData) {
-    return (
-      <EmptyState
-        title="Nenhum dado"
-        description="Não há processos para exibir gráfico."
-        actionLabel="Carregar"
-        onAction={() => {}}
-      />
-    );
+  if (totals.every((t) => t === 0) && recent.length === 0) {
+    return <EmptyState title="Nenhum dado" description="Ainda não há registros neste escritório." />;
   }
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {/* Summary cards */}
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <div className="text-xl font-semibold text-primary">Total de Processos</div>
-            <div className="text-3xl font-bold text-primary">{totalProcessos}</div>
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <div className="text-xl font-semibold text-primary">Clientes</div>
-            <div className="text-3xl font-bold text-primary">{totalClientes}</div>
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <div className="text-xl font-semibold text-primary">Reclamados</div>
-            <div className="text-3xl font-bold text-primary">{totalReclamados}</div>
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <div className="text-xl font-semibold text-primary">Movimentações</div>
-            <div className="text-3xl font-bold text-primary">{totalMovimentos}</div>
-          </div>
-        </Card>
+        {SUMMARY_CARDS.map((c, i) => (
+          <Card key={c.endpoint} className="p-4">
+            <div data-testid="summary-card" className="flex items-center justify-between">
+              <div className="text-xl font-semibold text-primary">{c.label}</div>
+              <div className="text-3xl font-bold text-primary">{totals[i]}</div>
+            </div>
+          </Card>
+        ))}
       </div>
 
-      <section className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {/* Recent processes list */}
-        <div>
+      {recent.length > 0 && (
+        <section className="mt-8">
           <h2 className="text-2xl font-bold text-primary mb-4">Processos Recentes</h2>
-          {recent.length > 0 ? (
-            <ul className="space-y-3">
-              {recent.map((p: Processo) => (
-                <li key={p.id} className="border-b border-border hover:bg-surface/5 py-3 transition-colors">
-                  <div className="flex items-center justify-between">
-                    <div className="flex-1">
-                      <p className="text-sm text-muted">{p.numero_processo}</p>
-                      <p className="text-sm text-muted">{p.data_autua || '—'}</p>
-                    </div>
-                    <Link to={`/processos/${p.id}`} className="text-primary hover:underline">
-                      Ver detalhes
-                    </Link>
+          <ul className="space-y-3">
+            {recent.map((p) => (
+              <li key={p.processo_id} className="border-b border-border hover:bg-surface/5 py-3 transition-colors">
+                <div className="flex items-center justify-between">
+                  <div className="flex-1">
+                    <p className="text-sm text-muted">{p.numero_processo}</p>
+                    <p className="text-sm text-muted">{p.data_autua || '—'}</p>
                   </div>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      </section>
+                  <Link to={`/processos/${p.processo_id}`} className="text-primary hover:underline">
+                    Ver detalhes
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 };
