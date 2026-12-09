@@ -14,12 +14,12 @@ const ESCRITORIOS = [
   { escritorio_id: 'e1', razao_social: 'Silva Advogados Ltda', nome_fantasia: 'Silva Adv', cnpj: '12.345.678/0001-90' },
 ];
 
-const renderIt = () =>
+const renderIt = (url = '/admin/escritorios') =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
       <ToastProvider>
         <ConfirmProvider>
-          <MemoryRouter>
+          <MemoryRouter initialEntries={[url]}>
             <AdminEscritorios />
           </MemoryRouter>
         </ConfirmProvider>
@@ -87,5 +87,53 @@ describe('AdminEscritorios — exclusão', () => {
     expect(await within(notifications()).findByText('escritório possui vínculos')).toBeInTheDocument();
     expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
+  });
+});
+
+const VARIOS = [
+  { escritorio_id: 'e1', razao_social: 'Silva Advogados Ltda', nome_fantasia: 'Silva Adv', cnpj: '12.345.678/0001-90' },
+  { escritorio_id: 'e2', razao_social: 'Souza & Lima Sociedade', nome_fantasia: 'Souza Lima', cnpj: '11.222.333/0001-81' },
+  { escritorio_id: 'e3', razao_social: 'Pereira Consultoria', nome_fantasia: 'Pereira', cnpj: '44.555.666/0001-00' },
+];
+
+describe('AdminEscritorios — lista e filtro', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn((input: RequestInfo | URL) =>
+      Promise.resolve(String(input) === '/escritorios'
+        ? okJson({ status: 'listado', escritorios: VARIOS })
+        : okJson({ detail: 'nf' }, 404)),
+    ) as any;
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  const linhas = () => within(screen.getByRole('table', { name: 'Escritórios' })).getAllByRole('row').slice(1);
+
+  test('lista todos os escritórios na tabela com o total', async () => {
+    renderIt();
+    expect(await screen.findByText('Souza Lima')).toBeInTheDocument();
+    expect(linhas()).toHaveLength(3);
+    expect(screen.getByText('3 registros')).toBeInTheDocument();
+  });
+
+  test('filtra por razão social, nome fantasia ou CNPJ', async () => {
+    renderIt();
+    await screen.findByText('Souza Lima');
+    const campo = screen.getByLabelText('Filtrar escritórios');
+    fireEvent.change(campo, { target: { value: 'sociedade' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    await waitFor(() => expect(linhas()).toHaveLength(1));
+    expect(screen.getByText('Souza Lima')).toBeInTheDocument();
+
+    fireEvent.change(campo, { target: { value: '44.555' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    await waitFor(() => expect(screen.queryByText('Souza Lima')).not.toBeInTheDocument());
+    expect(screen.getByText('Pereira')).toBeInTheDocument();
+    expect(screen.getByText('1 registro')).toBeInTheDocument();
+  });
+
+  test('o filtro vem da URL e sem resultado mostra o estado vazio', async () => {
+    renderIt('/admin/escritorios?busca=inexistente');
+    expect(await screen.findByText('Nenhum escritório encontrado.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Filtrar escritórios')).toHaveValue('inexistente');
   });
 });

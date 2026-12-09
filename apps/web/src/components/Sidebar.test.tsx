@@ -60,4 +60,16 @@ describe('Sidebar', () => {
       consoleError.mockRestore();
     }
   });
+
+  test('link Escritórios aparece só para admin', async () => {
+    vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
+    const { unmount } = render(tree());
+    expect(await screen.findByRole('link', { name: 'Escritórios' })).toHaveAttribute('href', '/admin/escritorios');
+    unmount();
+
+    vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u2', nome: 'Bia', role: 'advogado' }));
+    render(tree());
+    expect(await screen.findByRole('link', { name: 'Clientes' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Escritórios' })).not.toBeInTheDocument();
+  });
 });

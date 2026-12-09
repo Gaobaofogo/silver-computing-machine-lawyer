@@ -1,36 +1,65 @@
-import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../lib/api';
-import type { LogsResponse } from '../types/api';
+import React, { useEffect, useState } from 'react';
+import { useEntityList } from '../hooks/useEntityList';
+import { apiErrorMessage } from '../lib/api';
+import type { LogAcesso, LogsResponse } from '../types/api';
+import { Button } from './ui/Button';
+import { DataTable, type DataTableColumn } from './ui/DataTable';
+import { EmptyState } from './ui/EmptyState';
+import { Input } from './ui/Input';
 
+// `busca` casa com a operação ou o path (backend: GET /admin/logs_acesso?busca=).
+const FILTERS = ['busca'] as const;
+type Filtros = Record<(typeof FILTERS)[number], string>;
+
+const selectLogs = (body: LogsResponse) => body.logs;
+
+const formatTs = (ts: string | null) => (ts ? new Date(ts).toLocaleString('pt-BR') : '—');
+
+const COLUMNS: DataTableColumn<LogAcesso>[] = [
+  { header: 'Data/hora', cell: (l) => formatTs(l.ts), className: 'whitespace-nowrap' },
+  { header: 'Operação', cell: (l) => l.op },
+  { header: 'Path', cell: (l) => l.path, className: 'font-mono text-xs' },
+  { header: 'Status', cell: (l) => l.status_code ?? '—' },
+  { header: 'Papel', cell: (l) => l.role ?? '—' },
+  { header: 'Usuário', cell: (l) => l.user_id ?? '—', className: 'font-mono text-xs' },
+  { header: 'Escritório', cell: (l) => l.escritorio_id ?? '—', className: 'font-mono text-xs' },
+  { header: 'IP', cell: (l) => l.ip ?? '—' },
+];
+
+/** AdminAuditoria — log de acesso LGPD (ADR-0007), paginado no servidor, mais novo primeiro. */
 export const AdminAuditoria: React.FC = () => {
-  const [filtro, setFiltro] = useState('');
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['auditoria'],
-    queryFn: () => apiFetch<LogsResponse>('/admin/logs_acesso'),
-  });
-  const logs = (data?.logs ?? []).filter((l) => {
-    const q = filtro.trim().toLowerCase();
-    if (!q) return true;
-    return l.op.toLowerCase().includes(q) || l.path.toLowerCase().includes(q);
-  });
+  const list = useEntityList({ endpoint: '/admin/logs_acesso', filters: FILTERS, selectRows: selectLogs });
+  const [form, setForm] = useState<Filtros>(list.filters);
+  useEffect(() => setForm(list.filters), [list.filters]);
+
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    list.setFilters(form);
+  };
+
   return (
-    <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-bold text-primary">Auditoria LGPD</h1>
-      <label className="block text-sm">Buscar (op ou path)
-        <input aria-label="Buscar" value={filtro} onChange={(e) => setFiltro(e.target.value)}
-               className="ml-2 rounded-md border border-border px-2 py-1 text-sm focus:ring-2 focus:ring-primary" placeholder="GET, /clientes…" />
-      </label>
-      {isLoading && <p>Carregando…</p>}
-      {error && <p role="alert">Erro ao carregar logs.</p>}
-      <table className="min-w-full text-sm border">
-        <thead><tr>{['ts','ip','user_id','role','escritorio_id','op','path','status_code'].map(h => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>
-        <tbody>
-          {logs.map((l, i) => (
-            <tr key={i}>{[l.ts, l.ip, l.user_id, l.role, l.escritorio_id, l.op, l.path, String(l.status_code)].map((v, j) => <td key={j} className="border px-2 py-1">{v}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
+    <section className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-primary">Auditoria LGPD</h1>
+        <p className="text-sm text-muted">Acessos a dados pessoais, do mais recente ao mais antigo.</p>
+      </div>
+
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
+        <Input id="auditoria-busca" label="Buscar (operação ou path)" placeholder="GET, /clientes…"
+               value={form.busca} onChange={(e) => setForm({ ...form, busca: e.target.value })} />
+        <Button type="submit" variant="primary">Filtrar</Button>
+      </form>
+
+      <DataTable
+        ariaLabel="Auditoria"
+        columns={COLUMNS}
+        rows={list.rows}
+        rowKey={(l) => l.log_id}
+        isLoading={list.isLoading}
+        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar logs.') : null}
+        emptyState={<EmptyState title="Nenhum acesso registrado." />}
+        pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+      />
     </section>
   );
 };

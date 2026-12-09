@@ -1,14 +1,18 @@
 /**
- * AdminEscritorios — Lista paginada e filtrável de escritórios (ADR-0008).
+ * AdminEscritorios — lista filtrável de escritórios (ADR-0008, ADR-0012).
  *
- * Apenas admin global acessa. Cada linha exibe razão social, nome fantasia,
- * CNPJ, telefone, e-mail e ações editar / excluir.
+ * Apenas admin global acessa. Lista pequena: `useEntityList` em modo cliente
+ * (busca tudo e filtra/pagina em memória).
  */
-import React, { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { apiFetch, ApiError } from '../lib/api';
-import type { Office } from '../contexts/OfficeContext';
+import { useEntityList, type EntityListFilters } from '../hooks/useEntityList';
+import { apiErrorMessage, apiFetch } from '../lib/api';
+import { Button } from './ui/Button';
+import { DataTable, type DataTableColumn } from './ui/DataTable';
+import { EmptyState } from './ui/EmptyState';
+import { Input } from './ui/Input';
 import { useToast } from './ui/Toast';
 import { useConfirm } from './ui/useConfirm';
 
@@ -30,115 +34,105 @@ interface EscritoriosResponse {
   escritorios: EscritorioRow[];
 }
 
+const ENDPOINT = '/escritorios';
+const FILTERS = ['busca'] as const;
+type Filtros = EntityListFilters<(typeof FILTERS)[number]>;
+
+const selectEscritorios = (body: EscritoriosResponse) => body.escritorios;
+
+/** Busca sem diferenciar maiúsculas em razão social, nome fantasia ou CNPJ. */
+const matchesEscritorio = (e: EscritorioRow, { busca }: Filtros) => {
+  const q = busca.trim().toLowerCase();
+  if (!q) return true;
+  return [e.razao_social, e.nome_fantasia, e.cnpj].some((v) => v?.toLowerCase().includes(q));
+};
+
 export const AdminEscritorios: React.FC = () => {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const [filtro, setFiltro] = useState('');
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 10;
-
-  const { data, isLoading, error } = useQuery<EscritoriosResponse>({
-    queryKey: ['escritorios'],
-    queryFn: () => apiFetch<EscritoriosResponse>('/escritorios'),
+  const list = useEntityList({
+    endpoint: ENDPOINT,
+    filters: FILTERS,
+    selectRows: selectEscritorios,
+    mode: 'client',
+    matches: matchesEscritorio,
   });
+  const [form, setForm] = useState<Filtros>(list.filters);
+  useEffect(() => setForm(list.filters), [list.filters]);
 
   const deletar = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`/escritorios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Escritório excluído.');
+      void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
       void qc.invalidateQueries({ queryKey: ['escritorios'] });
     },
-    onError: (e) => {
-      const detail = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : undefined;
-      toast.error(typeof detail === 'string' ? detail : 'Erro ao excluir escritório.');
-    },
+    onError: (e) => toast.error(apiErrorMessage(e, 'Erro ao excluir escritório.')),
   });
 
-  if (isLoading) return <p className="p-6">Carregando escritórios…</p>;
-  if (error) return <p role="alert" className="p-6 text-error">Erro ao carregar escritórios.</p>;
+  const excluir = async (e: EscritorioRow) => {
+    const ok = await confirm({
+      title: 'Excluir escritório?',
+      description: `O escritório "${e.nome_fantasia}" será excluído.`,
+      confirmLabel: 'Excluir',
+      destructive: true,
+    });
+    if (ok) deletar.mutate(e.escritorio_id);
+  };
 
-  const all = data?.escritorios ?? [];
-  const q = filtro.trim().toLowerCase();
-  const filtered = all.filter((e) =>
-    e.razao_social.toLowerCase().includes(q) ||
-    e.nome_fantasia.toLowerCase().includes(q) ||
-    e.cnpj.toLowerCase().includes(q),
-  );
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const columns: DataTableColumn<EscritorioRow>[] = [
+    { header: 'Razão social', cell: (e) => e.razao_social },
+    { header: 'Nome fantasia', cell: (e) => e.nome_fantasia },
+    { header: 'CNPJ', cell: (e) => e.cnpj, className: 'font-mono text-xs whitespace-nowrap' },
+    { header: 'Endereço', cell: (e) => e.endereco || '—' },
+    { header: 'Telefone', cell: (e) => e.telefone || '—' },
+    { header: 'E-mail', cell: (e) => e.email || '—' },
+    {
+      header: 'Ações',
+      cell: (e) => (
+        <div className="flex gap-2">
+          <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className="underline text-primary">Editar</Link>
+          <Button type="button" variant="ghost" className="text-error" onClick={() => excluir(e)}>Excluir</Button>
+        </div>
+      ),
+    },
+  ];
+
+  const submit = (ev: React.FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    list.setFilters(form);
+  };
 
   return (
-    <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-bold text-primary">Escritórios</h1>
-      <div className="flex gap-2">
-        <input
-          aria-label="Filtrar escritórios"
-          placeholder="Filtrar por razão social, nome fantasia ou CNPJ"
-          value={filtro}
-          onChange={(e) => {
-            setFiltro(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary flex-1"
-        />
-        <Link
-          to="/admin/escritorios/new"
-          className="rounded bg-primary text-on-primary px-4 py-2 hover:bg-primary"
-        >
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-primary">Escritórios</h1>
+          <p className="text-sm text-muted">Escritórios cadastrados no sistema.</p>
+        </div>
+        <Link to="/admin/escritorios/new" className="rounded-md bg-primary text-on-primary px-4 py-2 text-sm font-medium">
           Novo escritório
         </Link>
       </div>
-      <table className="min-w-full text-sm border">
-        <thead>
-          <tr>
-            {['Razão social', 'Nome fantasia', 'CNPJ', 'Endereço', 'Telefone', 'E‑mail', 'Ações'].map(
-              (h) => <th key={h} className="border px-2 py-1 text-left">{h}</th>,
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {paged.length === 0 ? (
-            <tr><td colSpan={7} className="border px-2 py-1 text-center text-muted">Nenhum escritório encontrado.</td></tr>
-          ) : (
-            paged.map((e) => (
-              <tr key={e.escritorio_id}>
-                <td className="border px-2 py-1">{e.razao_social}</td>
-                <td className="border px-2 py-1">{e.nome_fantasia}</td>
-                <td className="border px-2 py-1 font-mono text-xs">{e.cnpj}</td>
-                <td className="border px-2 py-1">{e.endereco ?? '—'}</td>
-                <td className="border px-2 py-1">{e.telefone ?? '—'}</td>
-                <td className="border px-2 py-1">{e.email ?? '—'}</td>
-                <td className="border px-2 py-1 space-x-2">
-                  <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className="underline text-primary">Editar</Link>
-                  <button
-                    onClick={async () => {
-                      const ok = await confirm({
-                        title: 'Excluir escritório?',
-                        description: `O escritório "${e.nome_fantasia}" será excluído.`,
-                        confirmLabel: 'Excluir',
-                        destructive: true,
-                      });
-                      if (ok) deletar.mutate(e.escritorio_id);
-                    }}
-                    className="underline text-error"
-                  >
-                    Excluir
-                  </button>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-      {totalPages > 1 && (
-        <div className="flex items-center gap-2 text-sm">
-          <span>Página {page} de {totalPages}</span>
-          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="underline">Anterior</button>
-          <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="underline">Próxima</button>
-        </div>
-      )}
+
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
+        <Input id="escritorios-busca" label="Filtrar escritórios" placeholder="Razão social, nome fantasia ou CNPJ"
+               value={form.busca} onChange={(ev) => setForm({ ...form, busca: ev.target.value })} />
+        <Button type="submit" variant="primary">Filtrar</Button>
+      </form>
+
+      <DataTable
+        ariaLabel="Escritórios"
+        columns={columns}
+        rows={list.rows}
+        rowKey={(e) => e.escritorio_id}
+        isLoading={list.isLoading}
+        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar escritórios.') : null}
+        emptyState={<EmptyState title="Nenhum escritório encontrado." />}
+        pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+      />
     </section>
   );
 };
