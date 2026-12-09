@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
+import { Field, SelectField } from '../fields';
 import { apiFetch } from '../lib/api';
 import { Skeleton } from './ui/Skeleton';
 import { EmptyState } from './ui/EmptyState';
@@ -22,10 +24,17 @@ const ENTITY_OPTIONS: EntityOption[] = [
   { value: 'movimentacoes', label: 'Movimentações', endpoint: '/movimentos', pathKey: 'movimentos' },
 ];
 
+interface FiltroRelatorio {
+  entidade: EntityOption['value'];
+  data_de: string;
+  data_ate: string;
+}
+
+const ENTIDADE_OPTIONS = ENTITY_OPTIONS.map(({ value, label }) => ({ value, label }));
+
 export const RelatoriosPage: React.FC = () => {
-  const [entityType, setEntityType] = useState<EntityOption['value']>('processos');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const form = useForm<FiltroRelatorio>({ defaultValues: { entidade: 'processos', data_de: '', data_ate: '' } });
+  const [entityType, dateFrom, dateTo] = useWatch({ control: form.control, name: ['entidade', 'data_de', 'data_ate'] });
   const [format, setFormat] = useState<'csv' | 'pdf'>('csv');
   const [isGenerating, setIsGenerating] = useState(false);
   const toast = useToast();
@@ -89,41 +98,16 @@ export const RelatoriosPage: React.FC = () => {
       </p>
 
       <Card className="p-6">
-        <form onSubmit={(e) => { e.preventDefault(); handleGenerate(); }} className="space-y-4">
-          <div>
-            <label htmlFor="relatorio-entidade" className="block text-sm font-medium mb-2">Entidade</label>
-            <select
-              id="relatorio-entidade"
-              value={entityType}
-              onChange={(e) => setEntityType(e.target.value as EntityOption['value'])}
-              className="w-full rounded border border-border px-3 py-2 text-sm"
-            >
-              {ENTITY_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-          </div>
+        <FormProvider {...form}>
+        <form noValidate onSubmit={form.handleSubmit(handleGenerate)} className="space-y-4">
+          <SelectField name="entidade" id="relatorio-entidade" label="Entidade" options={ENTIDADE_OPTIONS} />
 
           <div className="flex gap-4">
             <div className="flex-1">
-              <label htmlFor="relatorio-data-inicial" className="block text-sm font-medium mb-2">Data inicial</label>
-              <input
-                id="relatorio-data-inicial"
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                className="w-full rounded border border-border px-3 py-2 text-sm"
-              />
+              <Field name="data_de" id="relatorio-data-inicial" label="Data inicial" type="date" />
             </div>
             <div className="flex-1">
-              <label htmlFor="relatorio-data-final" className="block text-sm font-medium mb-2">Data final</label>
-              <input
-                id="relatorio-data-final"
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                className="w-full rounded border border-border px-3 py-2 text-sm"
-              />
+              <Field name="data_ate" id="relatorio-data-final" label="Data final" type="date" />
             </div>
           </div>
 
@@ -159,6 +143,7 @@ export const RelatoriosPage: React.FC = () => {
             {isGenerating ? 'Gerando...' : 'Gerar Relatório'}
           </Button>
         </form>
+        </FormProvider>
       </Card>
 
       {isLoading && (

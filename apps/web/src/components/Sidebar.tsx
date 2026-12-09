@@ -5,6 +5,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useCurrentOffice } from '../contexts/OfficeContext';
+import { controlClass } from '../fields';
 
 interface SidebarProps {
   children: React.ReactNode;
@@ -56,7 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
           <select
             value={currentOffice?.id ?? (offices.length > 0 ? offices[0].id : '')}
             onChange={(e) => setCurrentOffice(e.target.value)}
-            className="w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            className={controlClass}
           >
             {offices.length === 0 ? (
               <option value="">Escolho o escritorio</option>

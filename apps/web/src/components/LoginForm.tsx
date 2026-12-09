@@ -8,59 +8,49 @@
  *   - Interface atualizada com design tokens (ADR-0011).
  */
 import React, { useState } from 'react';
+import { FormProvider, useForm } from 'react-hook-form';
 import { useAuth } from '../hooks/useAuth';
+import { Field } from '../fields';
+
+interface LoginValues {
+  login: string;
+  password: string;
+}
 
 export const LoginForm: React.FC = () => {
-  const [login, setLogin] = useState('');
-  const [password, setPassword] = useState('');
+  const form = useForm<LoginValues>({ defaultValues: { login: '', password: '' } });
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const { login: doLogin } = useAuth();
+  const loading = form.formState.isSubmitting;
 
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const submit = async ({ login, password }: LoginValues) => {
     setError(null);
-    setLoading(true);
     try {
       const ok = await doLogin(login.trim(), password);
       if (!ok) setError('Credenciais inválidas');
     } catch {
       setError('Erro ao entrar — tente novamente');
-    } finally {
-      setLoading(false);
     }
   };
 
   return (
     <div className="p-6 max-w-md mx-auto bg-card rounded-2xl shadow" aria-label="LoginForm">
       <h2 className="text-2xl font-bold text-primary mb-4">Entrar no Judis</h2>
-      {error && <div role="alert" className="text-error text-sm p-2 bg-error/50 border border-error/25 rounded">{error}</div>}
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        <label className="text-sm font-semibold" htmlFor="login-input">Identificador</label>
-        <input
-          id="login-input"
-          type="text"
-          aria-label="Identificador"
-          value={login}
-          onChange={(e) => setLogin(e.target.value)}
-          required
-          className="rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-        />
-        <label className="text-sm font-semibold" htmlFor="senha-input">Senha</label>
-        <input
-          id="senha-input"
-          type="password"
-          aria-label="Senha"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          className="rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
-        />
-        <button type="submit" disabled={loading}
-                className="rounded-md bg-primary text-on-primary py-2 disabled:opacity-60">
-          {loading ? 'Entrando…' : 'Entrar'}
-        </button>
-      </form>
+      {error && (
+        <div role="alert" className="mb-3 rounded border border-error/30 bg-error/10 p-2 text-sm text-error">
+          {error}
+        </div>
+      )}
+      <FormProvider {...form}>
+        <form noValidate onSubmit={form.handleSubmit(submit)} className="flex flex-col gap-3">
+          <Field name="login" id="login-input" label="Identificador" required autoComplete="username" />
+          <Field name="password" id="senha-input" label="Senha" type="password" required autoComplete="current-password" />
+          <button type="submit" disabled={loading}
+                  className="rounded-md bg-primary text-on-primary py-2 disabled:opacity-60">
+            {loading ? 'Entrando…' : 'Entrar'}
+          </button>
+        </form>
+      </FormProvider>
     </div>
   );
 };

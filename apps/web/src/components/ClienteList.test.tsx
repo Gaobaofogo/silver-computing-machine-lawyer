@@ -303,6 +303,7 @@ describe('ClienteList — Contrato por Cliente', () => {
     const dialog = await abrirDialogo();
     const opcoes = await within(dialog).findAllByRole('radio');
     expect(opcoes).toHaveLength(2);
+    expect(within(dialog).getByRole('radiogroup', { name: 'Escolha o processo' })).toContainElement(opcoes[0]);
     expect(opcoes[0]).toHaveAccessibleName(
       'ZORTEA CONSTRUÇÕES LTDA · Direito do Trabalho · Ordinário nº 0000123-45.2026.5.21.0011 autuado em 15/03/2026',
     );
