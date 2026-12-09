@@ -88,7 +88,14 @@ def list_processos(
     data_autuacao_de=None,
     data_autuacao_ate=None,
     id_reclamado=None,
+    limit=None,
+    offset=None,
 ):
+    """Página de processos do escritório: `(linhas, total)`.
+
+    Ordem: mais recentes primeiro (`created_at` desc), `processo_id` como
+    desempate (ADR-0012). Sem `limit` devolve tudo; `limit=0` só o total.
+    """
     from apps.api.src.models.processo import Processo
     from uuid import UUID
     stmt = select(Processo).where(Processo.id_escritorio == _as_uuid(escritorio_id))
@@ -111,7 +118,8 @@ def list_processos(
             stmt = stmt.where(Processo.id_reclamado == rid)
         else:
             stmt = stmt.where(False)
-    return list(session.exec(stmt.order_by(Processo.created_at)))
+    stmt = stmt.order_by(Processo.created_at.desc(), Processo.processo_id.desc())
+    return paginate(session, stmt, limit, offset)
 
 
 def list_processos_do_cliente(session, escritorio_id, cliente_id):

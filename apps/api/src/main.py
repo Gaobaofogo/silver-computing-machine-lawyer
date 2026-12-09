@@ -289,10 +289,15 @@ def listar_processos(
     data_autuacao_de: str | None = None,
     data_autuacao_ate: str | None = None,
     id_reclamado: str | None = None,
+    limit: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista processos do tenant com filtros (spec.md:24,46)."""
+    """Lista processos do tenant com filtros (spec.md:24,46).
+
+    ADR-0012: mais recentes primeiro, `limit`/`offset` opcionais e `total`
+    (após os filtros) no envelope; sem `limit` devolve tudo, `limit=0` só o total."""
     from datetime import date as _date
     from apps.api.src.models.processo import Area, Rito
     de = ate = None
@@ -320,9 +325,10 @@ def listar_processos(
             rito_enum = Rito(rito)
         except ValueError:
             raise HTTPException(status_code=400, detail="rito invalida")
-    rows = list_processos(
+    rows, total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
+        limit=limit, offset=offset,
     )
     processos = []
     for row in rows:
@@ -330,7 +336,7 @@ def listar_processos(
         if user["role"] == "assistente":
             item.pop("valor_causa", None)
         processos.append(item)
-    return {"status": "listado", "processos": processos}
+    return {"status": "listado", "processos": processos, "total": total}
 
 @app.get("/processos/{id}", dependencies=[Depends(require_vinculo())])
 def consultar_processo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
@@ -692,7 +698,7 @@ def generate_process_report(
             raise HTTPException(status_code=400, detail=f"status invalido: {status}")
     
     # Busca processos do tenant com filtros
-    rows = list_processos(
+    rows, _total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         status=status_enum, id_reclamado=id_reclamado,
     )

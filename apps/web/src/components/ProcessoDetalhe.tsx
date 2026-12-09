@@ -17,6 +17,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiFetch } from '../lib/api';
 import type { MovimentosResponse } from '../types/api';
+import { processoStatusLabel, processoStatusTone } from './processoStatus';
+import { Badge } from './ui/Badge';
 import { useToast } from './ui/Toast';
 import { useConfirm } from './ui/useConfirm';
 
@@ -51,23 +53,8 @@ interface Movimento {
 const money = (v?: number) =>
   v === undefined ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-const STATUS_BADGE: Record<string, string> = {
-  'Cadastrado': 'bg-surface text-muted border-border',
-  'Em Andamento': 'bg-warning/10 text-warning border-warning/30',
-  'Concluido': 'bg-success/10 text-success border-success/30',
-  'Arquivado': 'bg-error/10 text-error border-error/30',
-};
-
-const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) => {
-  if (!value) return null;
-  const cls = STATUS_BADGE[value] ?? 'bg-surface/10 text-muted border-border';
-  return (
-    <span data-testid="status-badge"
-          className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-semibold ${cls}`}>
-      {value}
-    </span>
-  );
-};
+const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) =>
+  value ? <Badge tone={processoStatusTone(value)} data-testid="status-badge">{processoStatusLabel(value)}</Badge> : null;
 
 export const ProcessoDetalhe: React.FC<ProcessoDetalheProps> = ({
   id,

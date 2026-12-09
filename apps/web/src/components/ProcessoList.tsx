@@ -1,56 +1,72 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEntityList } from '../hooks/useEntityList';
+import { apiErrorMessage } from '../lib/api';
 import { Area, Rito } from '../types/api';
 import { ExportButtons } from './ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
+import { processoStatusLabel, processoStatusTone } from './processoStatus';
+import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { DataTable, type DataTableColumn } from './ui/DataTable';
+import { EmptyState } from './ui/EmptyState';
 import { useToast } from './ui/Toast';
 
 export interface ProcessoListItem {
-  processo_id?: string;
-  id?: string;
+  processo_id: string;
   id_cliente?: string | null;
   id_reclamado?: string | null;
   numero_processo: string;
   data_autua?: string | null;
-  data_autuacao?: string | null;
   valor_causa?: string | null;
   id_area: string;
   id_rito: string;
   status: string;
 }
 
-export interface ProcessosListResponse { status: string; processos: ProcessoListItem[] }
+export interface ProcessosListResponse { status: string; processos: ProcessoListItem[]; total: number }
 
-interface Filtros { area: string; rito: string; data_autuacao_de: string; data_autuacao_ate: string; id_reclamado: string }
-const VAZIO: Filtros = { area: '', rito: '', data_autuacao_de: '', data_autuacao_ate: '', id_reclamado: '' };
+const ENDPOINT = '/processos';
+const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'id_reclamado'] as const;
+type Filtros = Record<(typeof FILTERS)[number], string>;
 
-const STATUS_BADGE: Record<string, string> = {
-  'Cadastrado': 'bg-surface/10 text-muted border-border',
-  'Em Andamento': 'bg-warning/10 text-warning border-warning/30',
-  'Concluido': 'bg-success/10 text-success border-success/30',
-  'Arquivado': 'bg-error/10 text-error border-error/30',
-};
+const selectProcessos = (body: ProcessosListResponse) => body.processos;
 
 const EXPORT_COLUMNS = ['numero_processo', 'id_area', 'id_rito', 'data_autuacao', 'valor_causa', 'status'];
+const toExportRow = (p: ProcessoListItem) => ({
+  numero_processo: p.numero_processo,
+  id_area: p.id_area,
+  id_rito: p.id_rito,
+  data_autuacao: p.data_autua ?? '',
+  valor_causa: p.valor_causa ?? '',
+  status: p.status,
+});
 
-const buildQuery = (f: Filtros) => {
-  const p = new URLSearchParams();
-  if (f.area) p.set('area', f.area);
-  if (f.rito) p.set('rito', f.rito);
-  if (f.data_autuacao_de) p.set('data_autuacao_de', f.data_autuacao_de);
-  if (f.data_autuacao_ate) p.set('data_autuacao_ate', f.data_autuacao_ate);
-  if (f.id_reclamado) p.set('id_reclamado', f.id_reclamado);
-  const qs = p.toString();
-  return qs ? `/processos?${qs}` : '/processos';
-};
+const columns: DataTableColumn<ProcessoListItem>[] = [
+  { header: 'Número CNJ', cell: (p) => p.numero_processo },
+  { header: 'Área', cell: (p) => p.id_area },
+  { header: 'Rito', cell: (p) => p.id_rito },
+  { header: 'Data autuação', cell: (p) => p.data_autua ?? '—' },
+  { header: 'Valor', cell: (p) => p.valor_causa ?? '—' },
+  {
+    header: 'Status',
+    cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
+  },
+];
+
+const inputClass = 'w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary';
+const labelClass = 'text-xs font-semibold text-secondary flex flex-col';
 
 export const ProcessoList: React.FC = () => {
   const navigate = useNavigate();
-  const [form, setForm] = useState<Filtros>(VAZIO);
-  const [filtros, setFiltros] = useState<Filtros>(VAZIO);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectProcessos });
+  // O formulário edita uma cópia dos filtros da URL; "Filtrar" os aplica (e volta à página 1).
+  const [form, setForm] = useState<Filtros>(list.filters);
+  useEffect(() => setForm(list.filters), [list.filters]);
+
   // O modal "Novo Processo" vive na URL (?novo=1) para que /processos/novo continue funcionando.
   const [searchParams, setSearchParams] = useSearchParams();
   const isCreateOpen = searchParams.get('novo') === '1';
@@ -61,120 +77,80 @@ export const ProcessoList: React.FC = () => {
       else next.delete('novo');
       return next;
     }, { replace: true });
-  const toast = useToast();
 
-  const { data, error, isLoading } = useQuery({
-    queryKey: ['processos', filtros],
-    queryFn: () => apiFetch<ProcessosListResponse>(buildQuery(filtros)),
-    retry: false,
-  });
+  const handleCreated = () => {
+    setCreateOpen(false);
+    // A lista paginada vive sob ['entity-list', '/processos'] (useEntityList).
+    queryClient.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
+    toast.success('Processo cadastrado com sucesso.');
+  };
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setFiltros(form);
+    list.setFilters(form);
   };
-
-  const processos = data?.processos ?? [];
-  const exportRows = processos.map((p) => ({
-    numero_processo: p.numero_processo,
-    id_area: p.id_area,
-    id_rito: p.id_rito,
-    data_autuacao: p.data_autua ?? p.data_autuacao,
-    valor_causa: p.valor_causa == null ? '' : p.valor_causa,
-    status: p.status,
-  }));
-  const apiError = error as (Error & { status?: number }) | null;
 
   return (
     <section className="p-6 space-y-4">
       <h1 className="text-2xl font-semibold text-primary">Processos</h1>
 
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="Filtros">
-        <label className="text-xs font-semibold text-secondary flex flex-col">Área
-          <select aria-label="Área" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })}
-                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
+        <label className={labelClass}>Área
+          <select aria-label="Área" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} className={inputClass}>
             <option value="">Todas</option>
-            {Object.values(Area).map((a) => (
-              <option key={a} value={a}>{a}</option>
-            ))}
+            {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>
 
-        <label className="text-xs font-semibold text-secondary flex flex-col">Rito
-          <select aria-label="Rito" value={form.rito} onChange={(e) => setForm({ ...form, rito: e.target.value })}
-                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary">
+        <label className={labelClass}>Rito
+          <select aria-label="Rito" value={form.rito} onChange={(e) => setForm({ ...form, rito: e.target.value })} className={inputClass}>
             <option value="">Todas</option>
-            {Object.values(Rito).map((r) => (
-              <option key={r} value={r}>{r}</option>
-            ))}
+            {Object.values(Rito).map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
 
-        <label className="text-xs font-semibold text-secondary flex flex-col">De
+        <label className={labelClass}>De
           <input aria-label="Data autuação de" type="date" value={form.data_autuacao_de}
-                 onChange={(e) => setForm({ ...form, data_autuacao_de: e.target.value })}
-                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
+                 onChange={(e) => setForm({ ...form, data_autuacao_de: e.target.value })} className={inputClass} />
         </label>
 
-        <label className="text-xs font-semibold text-secondary flex flex-col">Até
+        <label className={labelClass}>Até
           <input aria-label="Data autuação até" type="date" value={form.data_autuacao_ate}
-                 onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })}
-                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
+                 onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })} className={inputClass} />
         </label>
 
-        <label className="text-xs font-semibold text-secondary flex flex-col">id_reclamado (opcional)
+        <label className={labelClass}>id_reclamado (opcional)
           <input aria-label="id_reclamado (opcional)" type="text" value={form.id_reclamado}
-                 onChange={(e) => setForm({ ...form, id_reclamado: e.target.value })}
-                 className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" />
+                 onChange={(e) => setForm({ ...form, id_reclamado: e.target.value })} className={inputClass} />
         </label>
 
-        <button type="submit" className="px-3 py-1.5 rounded bg-primary text-on-primary text-sm hover:bg-primary/90 transition-colors">
-          Filtrar
-        </button>
+        <Button type="submit" variant="primary">Filtrar</Button>
       </form>
 
       <div className="flex justify-end gap-2">
-        <Button variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
-        <ExportButtons entityType="processos" rows={exportRows} columns={EXPORT_COLUMNS} disabled={isLoading} />
+        <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
+        <ExportButtons
+          entityType="processos"
+          loadRows={async () => (await list.fetchAll()).map(toExportRow)}
+          columns={EXPORT_COLUMNS}
+          disabled={list.isLoading || list.total === 0}
+        />
       </div>
 
-      {apiError && <p role="alert" className="text-error text-sm">Erro ao carregar processos (verifique os filtros).</p>}
-      {isLoading && <p className="text-muted text-sm">Carregando…</p>}
-
-      <table className="w-full text-sm border-collapse bg-card">
-        <thead>
-          <tr className="text-left border-b border-border">
-            <th className="py-2 px-3 text-sm font-semibold text-secondary">Número CNJ</th><th className="py-2 px-3 text-sm font-semibold text-secondary">Área</th><th className="py-2 px-3 text-sm font-semibold text-secondary">Rito</th><th className="py-2 px-3 text-sm font-semibold text-secondary">Data autuação</th><th className="py-2 px-3 text-sm font-semibold text-secondary">Valor</th><th className="py-2 px-3 text-sm font-semibold text-secondary">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {processos.map((p) => {
-            const pid = p.processo_id ?? p.id ?? '';
-            const dataAut = p.data_autua ?? p.data_autuacao ?? '—';
-            const cls = STATUS_BADGE[p.status] ?? 'bg-surface/10 text-muted border-border';
-            return (
-              <tr key={pid} onClick={() => navigate(`/processos/${pid}`)}
-                  className="border-b border-border hover:bg-surface/5 cursor-pointer transition-colors">
-                <td className="py-2 px-3">{p.numero_processo}</td>
-                <td className="py-2 px-3">{p.id_area}</td>
-                <td className="py-2 px-3">{p.id_rito}</td>
-                <td className="py-2 px-3">{dataAut}</td>
-                <td className="py-2 px-3">{p.valor_causa == null ? '—' : p.valor_causa}</td>
-                <td className="py-2 px-3"><span data-testid="status-badge" className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-semibold ${cls}`}>{p.status}</span></td>
-              </tr>
-            );
-          })}
-          {!isLoading && processos.length === 0 && (
-            <tr><td colSpan={6} className="py-4 text-muted text-center">Nenhum processo encontrado.</td></tr>
-          )}
-        </tbody>
-      </table>
+      <DataTable
+        ariaLabel="Processos"
+        columns={columns}
+        rows={list.rows}
+        rowKey={(p) => p.processo_id}
+        onRowClick={(p) => navigate(`/processos/${p.processo_id}`)}
+        isLoading={list.isLoading}
+        error={list.error ? apiErrorMessage(list.error, 'Erro ao carregar processos (verifique os filtros).') : null}
+        emptyState={<EmptyState title="Nenhum processo encontrado." />}
+        pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+      />
 
       {isCreateOpen && (
-        <NovoProcessoModal
-          onCancel={() => setCreateOpen(false)}
-          onSuccess={() => { setCreateOpen(false); toast.success('Processo cadastrado com sucesso.'); }}
-        />
+        <NovoProcessoModal onCancel={() => setCreateOpen(false)} onSuccess={handleCreated} />
       )}
     </section>
   );
