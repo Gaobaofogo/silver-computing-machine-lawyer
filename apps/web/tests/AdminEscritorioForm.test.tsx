@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
-import { AdminEscritorioForm } from '../src/components/AdminEscritorioForm';
+import { AdminEscritorioForm } from '../src/features/admin/AdminEscritorioForm';
 import { ToastProvider } from '../src/ui/Toast';
 
 const okJson = (o: unknown, status = 201) =>

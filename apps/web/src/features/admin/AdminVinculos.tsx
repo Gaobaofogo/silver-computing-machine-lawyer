@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useEntityList, type EntityListFilters } from '../hooks/useEntityList';
-import { apiErrorMessage, apiFetch } from '../lib/api';
-import { useUsers } from '../hooks/useUsers';
-import { controlClass, Field, SelectField } from '../fields';
-import { Button } from '../ui/Button';
-import { DataTable, type DataTableColumn } from '../ui/DataTable';
-import { EmptyState } from '../ui/EmptyState';
-import { useToast } from '../ui/Toast';
-import { useConfirm } from '../ui/useConfirm';
+import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
+import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { useUsers } from './useUsers';
+import { controlClass, Field, SelectField } from '../../fields';
+import { Button } from '../../ui/Button';
+import { DataTable, type DataTableColumn } from '../../ui/DataTable';
+import { EmptyState } from '../../ui/EmptyState';
+import { useToast } from '../../ui/Toast';
+import { useConfirm } from '../../ui/useConfirm';
 
 interface VinculoRow {
   vinculo_id: string;

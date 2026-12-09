@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEntityList, type EntityListFilters } from '../hooks/useEntityList';
-import type { UserOut } from '../hooks/useUsers';
-import { apiErrorMessage, apiFetch } from '../lib/api';
-import type { ResetSenhaResponse } from '../types/api';
-import { Field, SelectField } from '../fields';
-import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
-import { DataTable, type DataTableColumn } from '../ui/DataTable';
-import { EmptyState } from '../ui/EmptyState';
-import { Input } from '../ui/Input';
-import { useToast } from '../ui/Toast';
+import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
+import type { UserOut } from './useUsers';
+import { apiErrorMessage, apiFetch } from '../../lib/api';
+import type { ResetSenhaResponse } from '../../types/api';
+import { Field, SelectField } from '../../fields';
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { DataTable, type DataTableColumn } from '../../ui/DataTable';
+import { EmptyState } from '../../ui/EmptyState';
+import { Input } from '../../ui/Input';
+import { useToast } from '../../ui/Toast';
 
 interface FormValues { login: string; nome: string; role: string; password: string }
 const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '' };

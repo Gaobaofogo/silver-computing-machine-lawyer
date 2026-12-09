@@ -5,7 +5,7 @@
  * resolução login → UUID no formulário de vínculos (Issue 01).
  */
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../lib/api';
+import { apiFetch } from '../../lib/api';
 
 export interface UserOut {
   user_id: string;

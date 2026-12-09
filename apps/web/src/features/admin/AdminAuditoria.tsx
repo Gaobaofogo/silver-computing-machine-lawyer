@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { useEntityList } from '../hooks/useEntityList';
-import { apiErrorMessage } from '../lib/api';
-import type { LogAcesso, LogsResponse } from '../types/api';
-import { Button } from '../ui/Button';
-import { DataTable, type DataTableColumn } from '../ui/DataTable';
-import { EmptyState } from '../ui/EmptyState';
-import { Input } from '../ui/Input';
+import { useEntityList } from '../../hooks/useEntityList';
+import { apiErrorMessage } from '../../lib/api';
+import type { LogAcesso, LogsResponse } from '../../types/api';
+import { Button } from '../../ui/Button';
+import { DataTable, type DataTableColumn } from '../../ui/DataTable';
+import { EmptyState } from '../../ui/EmptyState';
+import { Input } from '../../ui/Input';
 
 // `busca` casa com a operação ou o path (backend: GET /admin/logs_acesso?busca=).
 const FILTERS = ['busca'] as const;

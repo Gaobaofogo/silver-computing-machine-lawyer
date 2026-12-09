@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
-import { apiFetch, ApiError } from '../lib/api';
-import { useUsers } from '../hooks/useUsers';
-import { Field, SelectField, masks, minLength, type SelectOption } from '../fields';
-import { useToast } from '../ui/Toast';
+import { apiFetch, ApiError } from '../../lib/api';
+import { useUsers } from './useUsers';
+import { Field, SelectField, masks, minLength, type SelectOption } from '../../fields';
+import { useToast } from '../../ui/Toast';
 
 interface FormData {
   razao_social: string;
