@@ -1,4 +1,4 @@
-import type { BadgeTone } from '../ui/Badge';
+import type { BadgeTone } from '../../ui/Badge';
 
 /** StatusCliente (GLOSSARY) → tom do Badge. Mapeamento do domínio Cliente. */
 const TONES: Record<string, BadgeTone> = {

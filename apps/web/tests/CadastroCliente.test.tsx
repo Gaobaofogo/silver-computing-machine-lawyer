@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { CadastroCliente } from '../src/components/CadastroCliente';
+import { CadastroCliente } from '../src/features/clientes/CadastroCliente';
 import { ToastProvider } from '../src/ui/Toast';
 
 const UF_VALIDAS = [

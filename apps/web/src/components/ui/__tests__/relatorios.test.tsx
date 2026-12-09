@@ -4,7 +4,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoList } from '../../ProcessoList';
-import { ClienteList } from '../../ClienteList';
+import { ClienteList } from '../../../features/clientes/ClienteList';
 import { ReclamadoList } from '../../ReclamadoList';
 import { MovimentacaoList } from '../../MovimentacaoList';
 import { RelatoriosPage } from '../../RelatoriosPage';

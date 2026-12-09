@@ -1,9 +1,9 @@
 import React from 'react';
 import { useForm, FormProvider } from 'react-hook-form';
-import { apiFetch, ApiError } from '../lib/api';
-import type { Cliente } from '../types/api';
-import { Field, SelectField, TextareaField, masks } from '../fields';
-import { useToast } from '../ui/Toast';
+import { apiFetch, ApiError } from '../../lib/api';
+import type { Cliente } from '../../types/api';
+import { Field, SelectField, TextareaField, masks } from '../../fields';
+import { useToast } from '../../ui/Toast';
 
 const ESTADO_CIVIS = ['Solteiro', 'Casado', 'Divorciado', 'Viúvo', 'Separado Judicialmente'].map((v) => ({ value: v, label: v }));
 

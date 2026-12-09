@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useEntityList } from '../hooks/useEntityList';
-import { apiDownload, apiErrorMessage } from '../lib/api';
-import { Area } from '../types/api';
+import { useEntityList } from '../../hooks/useEntityList';
+import { apiDownload, apiErrorMessage } from '../../lib/api';
+import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
-import { ExportButtons } from '../ui/ExportButtons';
-import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
-import { DataTable, type DataTableColumn } from '../ui/DataTable';
-import { EmptyState } from '../ui/EmptyState';
-import { Input } from '../ui/Input';
-import { controlClass } from '../fields';
+import { ExportButtons } from '../../ui/ExportButtons';
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { DataTable, type DataTableColumn } from '../../ui/DataTable';
+import { EmptyState } from '../../ui/EmptyState';
+import { Input } from '../../ui/Input';
+import { controlClass } from '../../fields';
 
 interface ClienteListItem {
   cliente_id: string;

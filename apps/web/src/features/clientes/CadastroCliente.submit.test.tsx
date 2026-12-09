@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, beforeEach } from 'vitest';
 import { CadastroCliente } from './CadastroCliente';
-import { ToastProvider } from '../ui/Toast';
+import { ToastProvider } from '../../ui/Toast';
 
 const okJson = (o: unknown, status = 201) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });

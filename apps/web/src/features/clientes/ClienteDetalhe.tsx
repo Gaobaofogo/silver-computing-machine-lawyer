@@ -1,8 +1,8 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch, ApiError } from '../lib/api';
-import type { ClienteResponse } from '../types/api';
-import { DescriptionList, DetailView } from '../ui';
+import { apiFetch, ApiError } from '../../lib/api';
+import type { ClienteResponse } from '../../types/api';
+import { DescriptionList, DetailView } from '../../ui';
 
 export const ClienteDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const { data: cliente, error } = useQuery({

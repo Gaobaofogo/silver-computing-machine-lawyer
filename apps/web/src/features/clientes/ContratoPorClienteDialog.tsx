@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import { RadioGroupField } from '../fields';
-import { apiDownload, apiErrorMessage, apiFetch } from '../lib/api';
-import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
-import type { ProcessoContrato, ProcessosContratoResponse } from '../types/api';
+import { RadioGroupField } from '../../fields';
+import { apiDownload, apiErrorMessage, apiFetch } from '../../lib/api';
+import { Button } from '../../ui/Button';
+import { Modal } from '../../ui/Modal';
+import type { ProcessoContrato, ProcessosContratoResponse } from '../../types/api';
 
 interface ContratoPorClienteDialogProps {
   cliente: { id: string; nome: string };
