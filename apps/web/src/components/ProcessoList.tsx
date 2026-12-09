@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { controlClass } from '../fields';
 import { useEntityList } from '../hooks/useEntityList';
 import { apiErrorMessage } from '../lib/api';
 import { Area, Rito } from '../types/api';
@@ -55,7 +56,6 @@ const columns: DataTableColumn<ProcessoListItem>[] = [
   },
 ];
 
-const inputClass = 'w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary';
 const labelClass = 'text-xs font-semibold text-secondary flex flex-col';
 
 export const ProcessoList: React.FC = () => {
@@ -96,14 +96,14 @@ export const ProcessoList: React.FC = () => {
 
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="Filtros">
         <label className={labelClass}>Área
-          <select aria-label="Área" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} className={inputClass}>
+          <select aria-label="Área" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} className={controlClass}>
             <option value="">Todas</option>
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>
 
         <label className={labelClass}>Rito
-          <select aria-label="Rito" value={form.rito} onChange={(e) => setForm({ ...form, rito: e.target.value })} className={inputClass}>
+          <select aria-label="Rito" value={form.rito} onChange={(e) => setForm({ ...form, rito: e.target.value })} className={controlClass}>
             <option value="">Todas</option>
             {Object.values(Rito).map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
@@ -111,17 +111,17 @@ export const ProcessoList: React.FC = () => {
 
         <label className={labelClass}>De
           <input aria-label="Data autuação de" type="date" value={form.data_autuacao_de}
-                 onChange={(e) => setForm({ ...form, data_autuacao_de: e.target.value })} className={inputClass} />
+                 onChange={(e) => setForm({ ...form, data_autuacao_de: e.target.value })} className={controlClass} />
         </label>
 
         <label className={labelClass}>Até
           <input aria-label="Data autuação até" type="date" value={form.data_autuacao_ate}
-                 onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })} className={inputClass} />
+                 onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })} className={controlClass} />
         </label>
 
         <label className={labelClass}>id_reclamado (opcional)
           <input aria-label="id_reclamado (opcional)" type="text" value={form.id_reclamado}
-                 onChange={(e) => setForm({ ...form, id_reclamado: e.target.value })} className={inputClass} />
+                 onChange={(e) => setForm({ ...form, id_reclamado: e.target.value })} className={controlClass} />
         </label>
 
         <Button type="submit" variant="primary">Filtrar</Button>
