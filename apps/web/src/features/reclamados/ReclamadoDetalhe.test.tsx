@@ -13,7 +13,7 @@ const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
 const RECLAMADO = {
-  id: 'r1', tipo: 'pf', cpf: '***.***.***-00', estado_civil: 'Solteiro',
+  reclamado_id: 'r1', tipo: 'pf', cpf: '***.***.***-00',
   endereco: { logradouro: 'Rua B', numero: '20', bairro: 'Aldeota', cidade: 'Fortaleza', uf: 'CE', cep: '60100-000' },
 };
 

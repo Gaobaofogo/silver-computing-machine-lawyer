@@ -27,9 +27,6 @@ export const ReclamadoDetalhe: React.FC<{ id: string }> = ({ id }) => {
             { term: 'Tipo', value: reclamado.tipo?.toUpperCase() },
             { term: pf ? 'CPF' : 'CNPJ', value: pf ? reclamado.cpf : reclamado.cnpj, testId: 'doc' },
             { term: 'Razão Social', value: pf ? null : reclamado.razao },
-            { term: 'Estado Civil', value: reclamado.estado_civil },
-            { term: 'Telefone', value: reclamado.telefone },
-            { term: 'Email', value: reclamado.email },
             {
               term: 'Endereço',
               fullWidth: true,

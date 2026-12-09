@@ -31,12 +31,12 @@ import { ToastProvider } from './ui/Toast';
 
 const CadastroClientePage: React.FC = () => {
   const navigate = useNavigate();
-  return <section className="p-6"><CadastroCliente onCreated={(c) => navigate(`/clientes/${c.id}`)} /></section>;
+  return <section className="p-6"><CadastroCliente onCreated={(c) => navigate(`/clientes/${c.cliente_id}`)} /></section>;
 };
 
 const CadastroReclamadoPage: React.FC = () => {
   const navigate = useNavigate();
-  return <section className="p-6"><CadastroReclamado onCreated={(r) => navigate(`/reclamados/${r.id}`)} /></section>;
+  return <section className="p-6"><CadastroReclamado onCreated={(r) => navigate(`/reclamados/${r.reclamado_id}`)} /></section>;
 };
 
 const ClienteDetalhePage: React.FC = () => {
