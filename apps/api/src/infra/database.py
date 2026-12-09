@@ -739,7 +739,8 @@ def list_clientes(session, escritorio_id, nome_completo=None, cpf=None, estado_c
     if status is not None:
         filtro = decrypt(status) if is_encrypted(status) else status
         rows = list(session.exec(stmt.order_by(Cliente.created_at)))
-        return [r for r in rows if r.status and str(r.status) == str(filtro)]
+        # str() de um (str, Enum) devolve "StatusCliente.ATIVO" no Python >= 3.11: comparar pelo .value.
+        return [r for r in rows if r.status and getattr(r.status, "value", r.status) == str(filtro)]
     
     return list(session.exec(stmt.order_by(Cliente.created_at)))
 
