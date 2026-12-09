@@ -13,6 +13,7 @@ interface SidebarProps {
 const NAV_LINKS: ReadonlyArray<{ path: string; label: string; admin?: boolean }> = [
   { path: '/dashboard', label: 'Dashboard' },
   { path: '/processos', label: 'Processos' },
+  { path: '/movimentacoes', label: 'Movimentações' },
   { path: '/clientes', label: 'Clientes' },
   { path: '/reclamados', label: 'Reclamados' },
   { path: '/relatorios', label: 'Relatórios' },

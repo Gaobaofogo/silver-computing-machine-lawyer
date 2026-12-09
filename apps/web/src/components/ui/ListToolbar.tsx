@@ -25,6 +25,7 @@ export const ListToolbar: React.FC<ListToolbarProps> = ({
         <>
           {activeFilters.map((chip) => (
             <button
+              type="button"
               key={chip.label}
               className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-medium hover:bg-primary/15 transition-colors"
               onClick={chip.onRemove}
@@ -34,6 +35,7 @@ export const ListToolbar: React.FC<ListToolbarProps> = ({
             </button>
           ))}
           <button
+            type="button"
             onClick={onClearFilters}
             className="rounded-md px-3 py-1.5 text-sm font-medium border border-border text-muted hover:bg-muted/5 transition-colors"
           >
@@ -42,6 +44,7 @@ export const ListToolbar: React.FC<ListToolbarProps> = ({
         </>
       ) : (
         <button
+          type="button"
           onClick={onClearFilters}
           className="rounded-md px-3 py-1.5 text-sm font-medium border border-border text-muted hover:bg-muted/5 transition-colors"
         >

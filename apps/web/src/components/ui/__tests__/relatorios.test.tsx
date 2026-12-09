@@ -19,7 +19,7 @@ const PROCESSOS = [
 ];
 const CLIENTES = [{ id: 'c1', nome_completo: 'Cliente Um', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo', area: 'Trabalhista' }];
 const RECLAMADOS = [{ id: 'r1', tipo: 'pf', nome: 'Réu Um', cpf: '987.654.321-00', razao: null, cnpj: null }];
-const MOVIMENTOS = [{ id: 'm1', processo_id: 'p1', descricao: 'Andamento inicial', data_movimento: '2026-01-15', tipo: 'andamento', status_novo: null }];
+const MOVIMENTOS = [{ movimento_id: 'm1', processo_id: 'p1', descricao: 'Andamento inicial', data_movimento: '2026-01-15', tipo: 'andamento', status_novo: null }];
 
 vi.mock('../../../contexts/OfficeContext', () => ({
   useCurrentOffice: vi.fn(),
