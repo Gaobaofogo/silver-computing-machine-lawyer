@@ -75,7 +75,7 @@ export const MovimentacaoList: React.FC = () => {
           <>
             <table className="w-full border-collapse border-border rounded-lg overflow-hidden">
               <thead>
-                <tr className="border-b border-border text-sm font-medium text-muted bg-zinc-50">
+                <tr className="border-b border-border text-sm font-medium text-muted bg-surface">
                   <th className="py-3 px-4 text-left">Descrição</th>
                   <th className="py-3 px-4 text-left">Data</th>
                   <th className="py-3 px-4 text-left">Tipo</th>
@@ -84,15 +84,15 @@ export const MovimentacaoList: React.FC = () => {
               </thead>
               <tbody>
                 {movimentacoes.map((m) => (
-                  <tr key={m.id} className="border-b border-border hover:bg-zinc-50 cursor-pointer">
+                  <tr key={m.id} className="border-b border-border hover:bg-surface cursor-pointer">
                     <td className="py-3 px-4">{m.descricao}</td>
                     <td className="py-3 px-4">{m.data_movimento}</td>
                     <td className="py-3 px-4">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                          m.tipo === 'entrada' ? 'bg-emerald-100 text-emerald-900 border-emerald-400' :
-                          m.tipo === 'saida' ? 'bg-rose-100 text-rose-900 border-rose-400' :
-                          'bg-zinc-100 text-zinc-800 border-zinc-300'
+                          m.tipo === 'entrada' ? 'bg-success/10 text-success border-success/30' :
+                          m.tipo === 'saida' ? 'bg-error/10 text-error border-error/30' :
+                          'bg-surface text-muted border-border'
                         }`}
                       >
                         {m.tipo === 'entrada' ? 'Entrada' : m.tipo === 'saida' ? 'Saída' : 'Regular'}

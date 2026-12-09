@@ -170,7 +170,7 @@ export const CadastroReclamado: React.FC<{ onCreated?: (reclamado: Reclamado) =>
 
         {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
 
-        <button type="submit" disabled={isSubmitting} className="bg-primary text-white px-4 py-2 rounded">Cadastrar Reclamado</button>
+        <button type="submit" disabled={isSubmitting} className="bg-primary text-on-primary px-4 py-2 rounded">Cadastrar Reclamado</button>
 
         <p className="text-xs text-muted mt-2">* Campos obrigatórios <span className="underline">azul</span>; PF exige CPF, PJ exige CNPJ e Razão Social. CPF/CNPJ registrados sob LGPD. CPF e CNPJ podem coexistir (issue 08/09).</p>
       </div>

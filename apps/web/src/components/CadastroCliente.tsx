@@ -211,7 +211,7 @@ export const CadastroCliente: React.FC<{ onCreated?: (cliente: Cliente) => void 
                   {...register('observacao')} />
 
         {erro && <p role="alert" className="text-error text-sm">{erro}</p>}
-        <button type="submit" disabled={isSubmitting} className="bg-primary text-white px-4 py-2 rounded">Cadastrar Cliente</button>
+        <button type="submit" disabled={isSubmitting} className="bg-primary text-on-primary px-4 py-2 rounded">Cadastrar Cliente</button>
         <p className="text-xs text-muted mt-2">* Campos obrigatórios <span className="underline">azul</span>; CPF registrado sob LGPD. Email/Telefone opcionais. Profissão, CTPS, Série, PIS/PASEP, RG e Órgão são opcionais.</p>
       </div>
     </form>

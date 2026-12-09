@@ -32,7 +32,7 @@ export const LoginForm: React.FC = () => {
   };
 
   return (
-    <div className="p-6 max-w-md mx-auto bg-white rounded-2xl shadow" aria-label="LoginForm">
+    <div className="p-6 max-w-md mx-auto bg-card rounded-2xl shadow" aria-label="LoginForm">
       <h2 className="text-2xl font-bold text-primary mb-4">Entrar no Judis</h2>
       {error && <div role="alert" className="text-error text-sm p-2 bg-error/50 border border-error/25 rounded">{error}</div>}
       <form onSubmit={submit} className="flex flex-col gap-3">
@@ -57,7 +57,7 @@ export const LoginForm: React.FC = () => {
           className="rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary"
         />
         <button type="submit" disabled={loading}
-                className="rounded-md bg-primary text-white py-2 disabled:opacity-60">
+                className="rounded-md bg-primary text-on-primary py-2 disabled:opacity-60">
           {loading ? 'Entrando…' : 'Entrar'}
         </button>
       </form>

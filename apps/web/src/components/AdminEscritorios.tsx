@@ -52,7 +52,7 @@ export const AdminEscritorios: React.FC = () => {
   });
 
   if (isLoading) return <p className="p-6">Carregando escritórios…</p>;
-  if (error) return <p role="alert" className="p-6 text-rose-700">Erro ao carregar escritórios.</p>;
+  if (error) return <p role="alert" className="p-6 text-error">Erro ao carregar escritórios.</p>;
 
   const all = data?.escritorios ?? [];
   const q = filtro.trim().toLowerCase();
@@ -80,7 +80,7 @@ export const AdminEscritorios: React.FC = () => {
         />
         <Link
           to="/admin/escritorios/new"
-          className="rounded bg-primary text-white px-4 py-2 hover:bg-primary"
+          className="rounded bg-primary text-on-primary px-4 py-2 hover:bg-primary"
         >
           Novo escritório
         </Link>
@@ -113,7 +113,7 @@ export const AdminEscritorios: React.FC = () => {
                         void deletar.mutate(e.escritorio_id);
                       }
                     }}
-                    className="underline text-rose-600"
+                    className="underline text-error"
                   >
                     Excluir
                   </button>

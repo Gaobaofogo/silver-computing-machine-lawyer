@@ -35,7 +35,7 @@ Full stack: `docker compose up` (Postgres exposed on host **5433**, API 8000, we
 **Frontend (`apps/web/src`)** — React 18 + TypeScript + React Router 6 + TanStack Query + React Hook Form + Tailwind.
 - `lib/api.ts::apiFetch` is the single fetch wrapper: `credentials: 'include'`, typed `ApiError`, and on 401 clears storage and redirects to `/login`. The Vite proxy rewrites `/api/*` to the backend without the prefix and forwards the other domain paths as-is.
 - `hooks/useAuth.tsx` (auth state) and `contexts/OfficeContext.tsx` (current Escritório) wrap the app in `App.tsx`; `RequireRole` and `NoVinculoRedirect` gate routes.
-- Shared UI primitives in `components/ui/`, design tokens in `lib/design-tokens.ts` / `theme/` (ADR-0011, `docs/ui/`). Masked document inputs (`CpfField`, `CnpjField`, `PisPasepField`…) follow ADR-0010 with validators/masks in `lib/`.
+- Shared UI primitives in `components/ui/`, theme tokens defined only as CSS variables in `index.css` `:root` and mapped to Tailwind names in `tailwind.config.js` (ADR-0011 amendment, `docs/ui/`); use the Tailwind names (`bg-primary`, `text-muted`…), never hex, raw palette classes or `[var(--…)]`. Masked document inputs (`CpfField`, `CnpjField`, `PisPasepField`…) follow ADR-0010 with validators/masks in `lib/`.
 
 ## Conventions
 

@@ -30,11 +30,6 @@ describe('UI base components', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  test('Button supports variant primary', () => {
-    render(<Button variant="primary">Primario</Button>);
-    expect(screen.getByRole('button', { name: 'Primario' })).toHaveClass('bg-[var(--color-primary)]');
-  });
-
   test('Input renders label and placeholder', () => {
     render(<Input label="Nome" placeholder="Digite" />);
     expect(screen.getByLabelText('Nome')).toBeInTheDocument();

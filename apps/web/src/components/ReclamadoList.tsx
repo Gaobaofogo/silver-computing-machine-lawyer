@@ -99,7 +99,7 @@ export const ReclamadoList: React.FC = () => {
                  className="w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary" placeholder="Buscar por CNPJ..." />
         </label>
 
-        <button type="submit" className="rounded px-3 py-1.5 text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors">
+        <button type="submit" className="rounded px-3 py-1.5 text-sm font-medium bg-primary text-on-primary hover:bg-primary/90 transition-colors">
           Filtrar
         </button>
       </form>

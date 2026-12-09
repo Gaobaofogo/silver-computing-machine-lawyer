@@ -35,7 +35,7 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({
       <button
         type="button"
         disabled={isDisabled}
-        className="rounded-md px-3 py-1.5 text-sm font-medium text-white bg-primary hover:bg-primary/90 disabled:opacity-60"
+        className="rounded-md px-3 py-1.5 text-sm font-medium text-on-primary bg-primary hover:bg-primary/90 disabled:opacity-60"
         onClick={handleCSV}
       >
         Exportar CSV
@@ -44,7 +44,7 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({
       <button
         type="button"
         disabled={isDisabled}
-        className="rounded-md px-3 py-1.5 text-sm font-medium text-white bg-secondary hover:bg-secondary/90 disabled:opacity-60"
+        className="rounded-md px-3 py-1.5 text-sm font-medium text-on-primary bg-secondary hover:bg-secondary/90 disabled:opacity-60"
         onClick={printReport}
       >
         Exportar PDF

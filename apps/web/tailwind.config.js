@@ -1,3 +1,9 @@
+/**
+ * Theme names only. The values live in src/index.css (:root), the single theme source
+ * (ADR-0011 amendment). Colour variables hold RGB channels so opacity modifiers work.
+ */
+const color = (name) => `rgb(var(--color-${name}) / <alpha-value>)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
@@ -5,49 +11,33 @@ export default {
     extend: {
       colors: {
         primary: {
-          DEFAULT: '#1e3a5f',
-          light: '#3a5a70',
-          dark: '#1e3a5f',
-          lighter: '#3a5a70',
+          DEFAULT: color('primary'),
+          light: color('primary-light'),
         },
-        secondary: '#3a5a70',
-        success: '#38a169',
-        error: '#e53e3e',
-        warning: '#d97706',
-        info: '#0ea5e9',
-        background: '#ffffff',
-        surface: '#f3f4f6',
-        text: '#111827',
-        muted: '#6b7280',
-        card: '#ffffff',
-        border: '#e5e7eb',
+        secondary: color('secondary'),
+        'on-primary': color('on-primary'),
+        success: color('success'),
+        error: color('error'),
+        warning: color('warning'),
+        info: color('info'),
+        background: color('background'),
+        surface: color('surface'),
+        card: color('card'),
+        text: color('text'),
+        muted: color('muted'),
+        border: color('border'),
+        overlay: color('overlay'),
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'monospace'],
       },
-      spacing: {
-        '1': '0.25rem',
-        '2': '0.5rem',
-        '3': '0.75rem',
-        '4': '1rem',
-        '5': '1.25rem',
-        '6': '1.5rem',
-        '8': '2rem',
-        '10': '2.5rem',
-        '12': '3rem',
-        '16': '4rem',
-        '24': '6rem',
-        '32': '8rem',
-        '48': '12rem',
-        '64': '16rem',
-      },
       borderRadius: {
-        sm: '0.125rem',
-        DEFAULT: '0.25rem',
-        md: '0.375rem',
-        lg: '0.5rem',
-        xl: '0.75rem',
+        sm: 'var(--radius-sm)',
+        DEFAULT: 'var(--radius)',
+        md: 'var(--radius-md)',
+        lg: 'var(--radius-lg)',
+        xl: 'var(--radius-xl)',
         full: '9999px',
       },
       fontSize: {

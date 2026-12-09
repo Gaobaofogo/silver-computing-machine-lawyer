@@ -42,7 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <aside className="w-64 flex flex-col bg-white/80 backdrop-blur-sm border-r border-gray shadow-sm p-4">
+      <aside className="w-64 flex flex-col bg-card/80 backdrop-blur-sm border-r border-border shadow-sm p-4">
         <div className="flex items-center gap-2 mb-6">
           <span className="text-xl font-bold text-primary">Judis</span>
         </div>
@@ -54,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
           <select
             value={currentOffice?.id ?? (offices.length > 0 ? offices[0].id : '')}
             onChange={(e) => setCurrentOffice(e.target.value)}
-            className="w-full rounded-lg border border-gray border-gray-light px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            className="w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
           >
             {offices.length === 0 ? (
               <option value="">Escolho o escritorio</option>

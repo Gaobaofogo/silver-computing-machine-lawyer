@@ -10,7 +10,7 @@ export const Card: React.FC<CardProps> = ({
   className = '',
 }) => {
   return (
-    <div className={`bg-[var(--color-systemFill)] rounded-[var(--radius-medium)] border border-[var(--color-quaternaryLabel)] shadow-[var(--shadow-elevation1)] ${className}`}>
+    <div className={`bg-card rounded-md border border-border shadow-sm ${className}`}>
       {children}
     </div>
   );
