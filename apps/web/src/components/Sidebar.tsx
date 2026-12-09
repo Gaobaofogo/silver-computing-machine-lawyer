@@ -21,11 +21,12 @@ const NAV_LINKS: ReadonlyArray<{ path: string; label: string; admin?: boolean }>
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
+  // Todos os hooks antes de qualquer return condicional (regras de hooks).
   const { user } = useAuth();
-  if (!user) return <>{children}</>;
-
   const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } =
     useCurrentOffice();
+  if (!user) return <>{children}</>;
+
   const role = currentVinculo?.role ?? 'sem vinculo';
   const isAdmin = user.role === 'admin';
 
@@ -48,7 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
         </div>
 
         <div className="mb-6 space-y-3">
-          <div className="text-xs font-semibold text-uppercase tracking-wider text-muted mb-2">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
             Escritorio
           </div>
           <select
@@ -68,7 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
         </div>
 
         <div className="mb-6">
-          <div className="text-xs font-semibold text-uppercase text-muted mb-2">
+          <div className="text-xs font-semibold uppercase text-muted mb-2">
             Role no escritorio
           </div>
           <div className="bg-primary/10 border border-primary/20 px-2 py-1 rounded text-primary text-xs text-center">
