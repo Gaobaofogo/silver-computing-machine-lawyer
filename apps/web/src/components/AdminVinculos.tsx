@@ -230,7 +230,7 @@ export const AdminVinculos: React.FC = () => {
                 onChange={(e) =>
                   setFormValues({ ...formValues, oab_uf: e.target.value })
                 }
-                className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-20 text-uppercase"
+                className="block w-full rounded-md border border-border px-3 py-2 text-sm focus:ring-2 focus:ring-primary mt-1 w-20 uppercase"
               />
             </label>
           </>

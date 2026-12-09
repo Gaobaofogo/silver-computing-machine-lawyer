@@ -21,11 +21,12 @@ const NAV_LINKS: ReadonlyArray<{ path: string; label: string; admin?: boolean }>
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
+  // Todos os hooks antes de qualquer return condicional (regras de hooks).
   const { user } = useAuth();
-  if (!user) return <>{children}</>;
-
   const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } =
     useCurrentOffice();
+  if (!user) return <>{children}</>;
+
   const role = currentVinculo?.role ?? 'sem vinculo';
   const isAdmin = user.role === 'admin';
 
@@ -42,19 +43,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <aside className="w-64 flex flex-col bg-white/80 backdrop-blur-sm border-r border-gray shadow-sm p-4">
+      <aside className="w-64 flex flex-col bg-white/80 backdrop-blur-sm border-r border-border shadow-sm p-4">
         <div className="flex items-center gap-2 mb-6">
           <span className="text-xl font-bold text-primary">Judis</span>
         </div>
 
         <div className="mb-6 space-y-3">
-          <div className="text-xs font-semibold text-uppercase tracking-wider text-muted mb-2">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
             Escritorio
           </div>
           <select
             value={currentOffice?.id ?? (offices.length > 0 ? offices[0].id : '')}
             onChange={(e) => setCurrentOffice(e.target.value)}
-            className="w-full rounded-lg border border-gray border-gray-light px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            className="w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
           >
             {offices.length === 0 ? (
               <option value="">Escolho o escritorio</option>
@@ -68,7 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
         </div>
 
         <div className="mb-6">
-          <div className="text-xs font-semibold text-uppercase text-muted mb-2">
+          <div className="text-xs font-semibold uppercase text-muted mb-2">
             Role no escritorio
           </div>
           <div className="bg-primary/10 border border-primary/20 px-2 py-1 rounded text-primary text-xs text-center">
