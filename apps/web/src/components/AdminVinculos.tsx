@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../lib/api';
 import { useUsers, type UserOut } from '../hooks/useUsers';
+import { useToast } from './ui/Toast';
 
 interface VinculoRow {
   vinculo_id: string;
@@ -47,7 +48,7 @@ const errMsg = (e: unknown) => {
 export const AdminVinculos: React.FC = () => {
   const qc = useQueryClient();
   const [erro, setErro] = useState<string | null>(null);
-  const [alerta, setAlerta] = useState<string | null>(null);
+  const toast = useToast();
   const [carregando, setCarregando] = useState(false);
   const [formValues, setFormValues] = useState({
     login: '',
@@ -92,12 +93,12 @@ export const AdminVinculos: React.FC = () => {
         body: JSON.stringify(v),
       }),
     onSuccess: () => {
-      setAlerta(null);
+      toast.success('Vínculo criado.');
       setErro(null);
       setFormValues({ login: '', role: 'advogado', oab_numero: '', oab_uf: '', escritorio_id: '' });
       void qc.invalidateQueries({ queryKey: ['vinculos'] });
     },
-    onError: (e) => setErro(errMsg(e)),
+    onError: (e) => toast.error(errMsg(e)),
   });
 
   const submit = async (e: React.FormEvent) => {
@@ -159,11 +160,6 @@ export const AdminVinculos: React.FC = () => {
       {erro && (
         <div role="alert" className="text-error text-sm p-2 bg-error/10 border border-error/30 rounded mb-4">
           {erro}
-        </div>
-      )}
-      {alerta && (
-        <div className="text-success text-sm p-2 bg-success/10 border border-success/30 rounded mb-4">
-          {alerta}
         </div>
       )}
 
