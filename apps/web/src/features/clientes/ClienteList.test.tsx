@@ -508,4 +508,42 @@ describe('ClienteList — Processos por Cliente', () => {
     expect(fetchedUrls()).not.toContain('/reports/processos-por-cliente/c1/reclamados');
     expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
   });
+
+  test('lista os reclamados como opções com nome e quantidade de processos', async () => {
+    renderList();
+    const dialog = await abrirDialogo();
+    const opcoes = await within(dialog).findAllByRole('radio');
+    expect(opcoes).toHaveLength(2);
+    expect(within(dialog).getByRole('radiogroup', { name: 'Escolha o reclamado' })).toContainElement(opcoes[0]);
+    expect(opcoes[0]).toHaveAccessibleName('ACME INDÚSTRIA S.A. · 1 processo');
+    expect(opcoes[1]).toHaveAccessibleName('ZORTEA CONSTRUÇÕES LTDA · 3 processos');
+    expect(opcoes.every((o) => !(o as HTMLInputElement).checked)).toBe(true);
+  });
+
+  test('mostra carregamento enquanto os reclamados não chegam', async () => {
+    let release!: () => void;
+    optionsResponse = () => new Promise((r) => { release = () => r(okJson({ reclamados: RECLAMADOS })); });
+    renderList();
+    const dialog = await abrirDialogo();
+    expect(await within(dialog).findByText('Carregando reclamados...')).toBeInTheDocument();
+    release();
+    expect(await within(dialog).findAllByRole('radio')).toHaveLength(2);
+    expect(within(dialog).queryByText('Carregando reclamados...')).not.toBeInTheDocument();
+  });
+
+  test('sem processos mostra a mensagem de vazio e Gerar fica desabilitado', async () => {
+    optionsResponse = () => Promise.resolve(okJson({ reclamados: [] }));
+    renderList();
+    const dialog = await abrirDialogo();
+    expect(await within(dialog).findByText('Este cliente não possui processos cadastrados.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Gerar' })).toBeDisabled();
+  });
+
+  test('erro ao carregar os reclamados mostra o detail do backend no diálogo', async () => {
+    optionsResponse = () => Promise.resolve(okJson({ detail: 'Cliente não encontrado ou não pertence ao seu escritório' }, 404));
+    renderList();
+    const dialog = await abrirDialogo();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Erro: Cliente não encontrado ou não pertence ao seu escritório');
+  });
 });
