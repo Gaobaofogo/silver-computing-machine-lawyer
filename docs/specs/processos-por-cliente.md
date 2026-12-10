@@ -51,7 +51,7 @@ Everything else is identical: letterhead, block grid, labels, value formats, Obs
 22. As an advogado, I want only Processos against the chosen Reclamado listed, so that the report answers "this Cliente versus this Reclamado".
 23. As an advogado, I want only Processos of my Escritório listed, so that tenant isolation is kept.
 24. As an advogado, I want the Processos ordered as in Processo por Reclamado (data de autuação newest first, undated last), so that both reports read the same way.
-25. As an advogado, I want each block to show the Reclamado and its masked CPF or CNPJ and the Cliente and their masked CPF, so that a single page still identifies both parties.
+25. As an advogado, I want each block to show the Reclamado and its CPF or CNPJ and the Cliente and their CPF, formatted as 000.000.000-00 / 00.000.000/0000-00 (not masked, as in Processos por Reclamado), so that a single page still identifies both parties.
 26. As an advogado, I want the letterhead to show my own Escritório's name, address and phone, so that offices never print another office's data.
 27. As an advogado, I want the footer with the long date in Fortaleza time and "Página X de Y" on every page, so that I know when it was printed and how long it is.
 28. As an advogado, I want continuation pages to start with the "Processo por Cliente" title and no letterhead, so that every page says what it is.
@@ -81,7 +81,7 @@ Two routes, mirroring the Contrato por Cliente pair (`/reports/contrato/{id_clie
 - **`GET /reports/processos-por-cliente/{id_cliente}/reclamados`** — options for the dialog.
   - 422 "id_cliente em formato inválido" (shared UUID-parsing helper).
   - 404 "Cliente não encontrado ou não pertence ao seu escritório" (reuse the existing tenant-checked Cliente lookup used by the Contrato routes, with its message).
-  - 200 `{"reclamados": [{"reclamado_id": str, "nome": str, "quantidade_processos": int}]}`, one entry per distinct Reclamado among the Cliente's Processos in the tenant, sorted by `nome` (case-insensitive). `nome` comes from `reclamado_display_name`. An empty list when the Cliente has no Processos (the dialog shows the empty message; not a 404).
+  - 200 `{"reclamados": [{"reclamado_id": str, "nome": str, "quantidade_processos": int}]}`, one entry per distinct Reclamado among the Cliente's Processos in the tenant, sorted by `nome` (case-insensitive), ties by `reclamado_id`. `nome` comes from `reclamado_display_name`. An empty list when the Cliente has no Processos (the dialog shows the empty message; not a 404).
   - Never returns documents, valores or observações. Processos whose Reclamado row is missing are skipped.
 - **`GET /reports/processos-por-cliente/{id_cliente}?id_reclamado={uuid}`** — the PDF.
   - 422 "id_cliente em formato inválido" / "id_reclamado em formato inválido"; a missing `id_reclamado` is FastAPI's default 422, as for `id_processo` in the Contrato route.
@@ -147,7 +147,7 @@ Two routes, mirroring the Contrato por Cliente pair (`/reports/contrato/{id_clie
   - Title "Processo por Cliente" present; "Processo por Reclamado" absent.
   - Filter: a Reclamado with Processos of Cliente A (two) and Cliente B (one) → the report for A lists exactly A's two números, B's número absent; A's Processos against another Reclamado absent.
   - Order: data de autuação descending, undated last.
-  - Blocks show the Reclamado (masked CPF or CNPJ) and the Cliente (masked CPF); no ciphertext.
+  - Blocks show the Reclamado (CPF or CNPJ formatted as 000.000.000-00 / 00.000.000/0000-00) and the Cliente (CPF formatted as 000.000.000-00); no ciphertext.
   - Assistente: label "Valor da causa" present, amount absent; advogado and admin self-linked as advogado: amount present.
   - Pagination: enough Processos of the pair for several pages → correct "Página X de Y", each número once, continuation pages carry "Processo por Cliente" and not the letterhead name line.
   - Letterhead is the user's Escritório.
@@ -184,5 +184,6 @@ Two routes, mirroring the Contrato por Cliente pair (`/reports/contrato/{id_clie
 
 - The user described the Access behavior as "the same report of Processo por Reclamado, but only those where the Cliente is"; the user confirmed the filter is the Cliente + Reclamado pair and that the title is "Processo por Cliente".
 - Because the dialog only offers Reclamados with Processos for the Cliente, the "Nenhum processo deste cliente contra este reclamado" 404 is only reachable through a stale dialog (a Processo deleted meanwhile) or a hand-built URL.
+- The dialog options sort by display name (case-insensitive); Reclamados with the same name are ordered by `reclamado_id`, so the order is deterministic.
 - `current_user` resolves the Escritório from the user's **oldest** vínculo; the papel check and the tenant filters use that Escritório.
 - Domain vocabulary follows `judis-advocacia/GLOSSARY.md` (Cliente, Reclamado, Processo, Área, Rito, Escritório, Vínculo) and ADR-0001, ADR-0008, ADR-0009.
