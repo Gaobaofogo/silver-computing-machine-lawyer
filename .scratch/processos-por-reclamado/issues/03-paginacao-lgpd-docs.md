@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -14,8 +14,8 @@
 
 ## Acceptance criteria
 
-- [ ] 8 Processos → several pages, numbering correct, each número exactly once, continuation pages have the title but not the letterhead name line
-- [ ] Long Observações don't overlap the footer
-- [ ] One `logs_acesso` row per request (prior art `test_lgpd_audit_reports.py`)
-- [ ] Docs and glossary updated
-- [ ] Full backend suite passes
+- [x] 8 Processos → several pages, numbering correct, each número exactly once, continuation pages have the title but not the letterhead name line
+- [x] Long Observações don't overlap the footer
+- [x] One `logs_acesso` row per request (prior art `test_lgpd_audit_reports.py`)
+- [x] Docs and glossary updated
+- [x] Full backend suite passes
