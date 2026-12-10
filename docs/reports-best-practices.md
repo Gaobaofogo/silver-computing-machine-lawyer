@@ -123,6 +123,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - **Declaração de Hipossuficiência:** a fonte da verdade do layout (timbre, ficha do autor com Observações, texto da declaração, data, assinatura, rodapé e coordenadas) é a spec [`docs/specs/declaracao-hipossuficiencia.md`](specs/declaracao-hipossuficiencia.md), conferida contra `docs/specs/RptDeclaraçãoHipossuficiência.pdf`.
 - **Procuração por Cliente:** a fonte da verdade do layout (título espaçado, seções "1 - OUTORGANTE" e "2 - OUTORGADO", qualificação do advogado outorgado, poderes com marcador, data, assinatura, paginação e coordenadas) é a spec [`docs/specs/procuracao-por-cliente-access.md`](specs/procuracao-por-cliente-access.md), conferida contra `docs/specs/RptProcuraçãoPorCliente.pdf`. Ela substitui `docs/specs/procuracao-por-cliente.md`. Timbre, ficha, rodapé e fontes são compartilhados com a Declaração.
 - **Contrato por Cliente:** a fonte da verdade do layout (seções "1- DAS PARTES" a "8 - FORO", CONTRATANTE com as Observações do **Processo**, CONTRATADO com a qualificação do advogado logado, objeto do contrato, tabela de honorários com valores em branco, assinaturas, testemunhas, paginação sem timbre nem título nas páginas de continuação e coordenadas) é a spec [`docs/specs/contrato-por-cliente.md`](specs/contrato-por-cliente.md), conferida contra `docs/specs/RptContratoPorCliente.pdf`. Timbre, ficha, qualificação, rodapé e fontes são compartilhados com a Procuração.
+- **Processos por Reclamado:** a fonte da verdade do layout (título "Processo por Reclamado", uma ficha indivisível por Processo com Rito, Reclamado e CPF/CNPJ, autor e CPF, Área, data de autuação, valor da causa, Nome do rito e Observações do **Processo**, rodapé com a data por extenso e "Página X de Y", páginas de continuação com o título e sem timbre, e coordenadas) é a spec [`docs/specs/processos-por-reclamado.md`](specs/processos-por-reclamado.md), conferida contra `docs/specs/RptProcessosPorReclamadoIndividual.pdf`. Timbre, fontes, rodapé e paginação vêm do módulo compartilhado `access_report`.
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
@@ -262,6 +263,23 @@ Cada geração grava uma linha em `logs_acesso` pelo middleware de `/reports`, s
 
 ### Auditoria LGPD
 As duas rotas ficam sob `/reports`, então cada requisição grava uma linha em `logs_acesso` só com metadados. Nunca são registrados os bytes do PDF, CPF/CNPJ descriptografados, as Observações nem a OAB do advogado.
+
+
+## Endpoint do Processos por Reclamado
+
+### URL e Parâmetros
+- **GET** `/reports/processos-por-reclamado/{id_reclamado}`: PDF com todos os Processos do Escritório contra o Reclamado, cada um com seu Cliente (autor). Ordem: `data_autua` desc (nulas por último), depois `created_at` asc.
+- **Autorização:** qualquer vínculo (`advogado` ou `assistente`). Para `assistente` o **Valor da causa** sai em branco (o rótulo fica), a mesma regra de `GET /processos`. Admin global só gera depois de se autovincular.
+
+### Respostas
+- **200** `application/pdf`, `Content-Disposition: attachment; filename=processos_por_reclamado_{id_reclamado}.pdf`. O PDF traz o CPF/CNPJ do Reclamado e o CPF de cada autor completos (descriptografados e mascarados no formato).
+- **403** sem vínculo.
+- **404** "Reclamado não encontrado ou não pertence ao seu escritório"; "Nenhum processo cadastrado para este reclamado"; "Escritório do usuário não encontrado".
+- **422** "id_reclamado em formato inválido".
+- **500** "Não foi possível decifrar os dados sensíveis do reclamado" ou "… do cliente".
+
+### Auditoria LGPD
+A rota fica sob `/reports`, então cada requisição grava uma linha em `logs_acesso` só com metadados. Nunca são registrados os bytes do PDF, CPF/CNPJ descriptografados nem as Observações.
 
 ### Tarefas Futuras
 - Implementar repositórios reais para busca de clientes, reclamados e movimentos.
