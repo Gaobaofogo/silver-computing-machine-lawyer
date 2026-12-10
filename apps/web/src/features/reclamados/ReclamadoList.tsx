@@ -135,7 +135,7 @@ export const ReclamadoList: React.FC = () => {
         />
       </div>
 
-      {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
+      {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}
 
       <DataTable
         ariaLabel="Reclamados"
