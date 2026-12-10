@@ -60,7 +60,7 @@ from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_recl
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
-    ParteIlegivelError,
+    UnreadablePartyError,
     build_objeto_contrato,
     build_outorgado,
     build_processos_por_reclamado,
@@ -948,6 +948,13 @@ def relatorio_contrato(
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
+
+_UNREADABLE_PARTY_DETAIL = {
+    "reclamado": "Não foi possível decifrar os dados sensíveis do reclamado",
+    "cliente": "Não foi possível decifrar os dados sensíveis do cliente",
+}
+
+
 @app.get("/reports/processos-por-reclamado/{id_reclamado}", dependencies=[Depends(require_vinculo())])
 def relatorio_processos_por_reclamado(
     id_reclamado: str,
@@ -978,10 +985,10 @@ def relatorio_processos_por_reclamado(
         dados_reclamado, dados_processos = build_processos_por_reclamado(
             reclamado, processos, mostrar_valor_causa=user["role"] != "assistente",
         )
-    except ParteIlegivelError as exc:
+    except UnreadablePartyError as exc:
         raise HTTPException(
             status_code=500,
-            detail=f"Não foi possível decifrar os dados sensíveis do {exc.parte}",
+            detail=_UNREADABLE_PARTY_DETAIL[exc.parte],
         )
     pdf_bytes = generate_processos_por_reclamado(
         build_timbre(escritorio, read_report_logo()), dados_reclamado, dados_processos,
