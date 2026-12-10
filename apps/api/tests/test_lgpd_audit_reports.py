@@ -1,8 +1,8 @@
 """Auditoria LGPD em /reports (declaracao-hipossuficiencia/05, procuracao-por-cliente-access/04,
-contrato-por-cliente/04, processos-por-reclamado/03).
+contrato-por-cliente/04, processos-por-reclamado/03, processos-por-cliente/01).
 
 Um GET à Declaração de Hipossuficiência, à Procuração por Cliente, às duas rotas
-do Contrato por Cliente ou ao Processos por Reclamado gera uma linha em logs_acesso com apenas metadados:
+do Contrato por Cliente, ao Processos por Reclamado ou às duas do Processos por Cliente gera uma linha em logs_acesso com apenas metadados:
 nenhum conteúdo do PDF, CPF/CNPJ ou OAB do advogado é registrado."""
 import json
 from uuid import UUID
@@ -132,7 +132,10 @@ def test_get_procuracao_por_cliente_gera_log_de_acesso_sem_conteudo(client):
     (f"/reports/contrato/{CLIENTE_ID}/processos", None),
     (f"/reports/contrato/{CLIENTE_ID}", {"id_processo": str(PROCESSO_ID)}),
     (f"/reports/processos-por-reclamado/{RECLAMADO_ID}", None),
-], ids=["contrato-listagem", "contrato-pdf", "processos-por-reclamado"])
+    (f"/reports/processos-por-cliente/{CLIENTE_ID}/reclamados", None),
+    (f"/reports/processos-por-cliente/{CLIENTE_ID}", {"id_reclamado": str(RECLAMADO_ID)}),
+], ids=["contrato-listagem", "contrato-pdf", "processos-por-reclamado",
+        "processos-por-cliente-opcoes", "processos-por-cliente-pdf"])
 def test_get_relatorio_com_documentos_gera_log_de_acesso_sem_conteudo(client, report_path, query):
     cookie = _login(client)
 

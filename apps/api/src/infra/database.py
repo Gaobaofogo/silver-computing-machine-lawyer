@@ -146,9 +146,10 @@ def list_processos_do_cliente(session, escritorio_id, cliente_id):
     return list(session.exec(stmt))
 
 
-def list_processos_do_reclamado(session, escritorio_id, reclamado_id):
+def list_processos_do_reclamado(session, escritorio_id, reclamado_id, cliente_id=None):
     """Processos de um Reclamado no tenant, com o Cliente de cada um (ou None).
 
+    Com `cliente_id`, só os Processos desse Cliente (Processos por Cliente).
     Sem paginação (relatório). Ordem: data de autuação decrescente (nulas por
     último), depois criação crescente.
     """
@@ -170,6 +171,8 @@ def list_processos_do_reclamado(session, escritorio_id, reclamado_id):
             Processo.created_at.asc(),
         )
     )
+    if cliente_id is not None:
+        stmt = stmt.where(Processo.id_cliente == _as_uuid(cliente_id))
     return list(session.exec(stmt))
 
 
