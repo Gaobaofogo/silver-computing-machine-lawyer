@@ -4,6 +4,7 @@ import { useEntityList } from '../../hooks/useEntityList';
 import { apiDownload, apiErrorMessage, listLoadError } from '../../lib/api';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
+import type { ClienteRef } from './ClienteReportDialog';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
 import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
 import { ExportButtons } from '../../ui/ExportButtons';
@@ -67,6 +68,9 @@ const REPORTS: Record<ReportKind, {
   },
 };
 
+// Relatórios gerados a partir de um diálogo de escolha (processo ou reclamado).
+type DialogKind = 'contrato' | 'processos';
+
 export const ClienteList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/clientes', filters: FILTERS, selectRows: selectClientes });
@@ -77,15 +81,11 @@ export const ClienteList: React.FC = () => {
   // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
   const [downloading, setDownloading] = useState<{ clienteId: string; report: ReportKind } | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  // Cliente cujo diálogo "Contrato por Cliente" está aberto.
-  const [contratoCliente, setContratoCliente] = useState<{ id: string; nome: string } | null>(null);
-  // Contrato do cliente aberto no diálogo está sendo gerado agora.
-  const [contratoGerando, setContratoGerando] = useState(false);
-  // Cliente cujo diálogo "Processos por Cliente" está aberto.
-  const [processosCliente, setProcessosCliente] = useState<{ id: string; nome: string } | null>(null);
-  // Processos por Cliente do cliente aberto no diálogo está sendo gerado agora.
-  const [processosGerando, setProcessosGerando] = useState(false);
-  const reportBusy = downloading !== null || contratoGerando || processosGerando;
+  // Diálogo de relatório aberto (qual relatório + cliente); um por vez.
+  const [dialog, setDialog] = useState<{ kind: DialogKind; cliente: ClienteRef } | null>(null);
+  // O relatório do diálogo aberto está sendo gerado agora.
+  const [dialogGerando, setDialogGerando] = useState(false);
+  const reportBusy = downloading !== null || dialogGerando;
 
   const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
     e.stopPropagation();
@@ -107,8 +107,14 @@ export const ClienteList: React.FC = () => {
   };
 
   const renderActions = (c: ClienteListItem) => {
-    const contratoBusy = contratoGerando && contratoCliente?.id === c.cliente_id;
-    const processosBusy = processosGerando && processosCliente?.id === c.cliente_id;
+    const dialogBusy = (kind: DialogKind) =>
+      dialogGerando && dialog?.kind === kind && dialog.cliente.id === c.cliente_id;
+    const openDialog = (e: React.MouseEvent, kind: DialogKind) => {
+      e.stopPropagation();
+      setDialog({ kind, cliente: { id: c.cliente_id, nome: c.nome_completo } });
+    };
+    const contratoBusy = dialogBusy('contrato');
+    const processosBusy = dialogBusy('processos');
     return (
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}>Ver</Button>
@@ -131,7 +137,7 @@ export const ClienteList: React.FC = () => {
           variant="secondary"
           aria-label={`Gerar Contrato por Cliente para ${c.nome_completo}`}
           aria-busy={contratoBusy}
-          onClick={(e) => { e.stopPropagation(); setContratoCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
+          onClick={(e) => openDialog(e, 'contrato')}
           disabled={reportBusy}
         >
           {contratoBusy ? 'Gerando...' : 'Contrato por Cliente'}
@@ -140,7 +146,7 @@ export const ClienteList: React.FC = () => {
           variant="secondary"
           aria-label={`Gerar Processos por Cliente para ${c.nome_completo}`}
           aria-busy={processosBusy}
-          onClick={(e) => { e.stopPropagation(); setProcessosCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
+          onClick={(e) => openDialog(e, 'processos')}
           disabled={reportBusy}
         >
           {processosBusy ? 'Gerando...' : 'Processos por Cliente'}
@@ -224,19 +230,19 @@ export const ClienteList: React.FC = () => {
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
 
-      {contratoCliente && (
+      {dialog?.kind === 'contrato' && (
         <ContratoPorClienteDialog
-          cliente={contratoCliente}
-          onClose={() => setContratoCliente(null)}
-          onGeneratingChange={setContratoGerando}
+          cliente={dialog.cliente}
+          onClose={() => setDialog(null)}
+          onGeneratingChange={setDialogGerando}
         />
       )}
 
-      {processosCliente && (
+      {dialog?.kind === 'processos' && (
         <ProcessosPorClienteDialog
-          cliente={processosCliente}
-          onClose={() => setProcessosCliente(null)}
-          onGeneratingChange={setProcessosGerando}
+          cliente={dialog.cliente}
+          onClose={() => setDialog(null)}
+          onGeneratingChange={setDialogGerando}
         />
       )}
     </section>
