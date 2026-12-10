@@ -146,6 +146,58 @@ def list_processos_do_cliente(session, escritorio_id, cliente_id):
     return list(session.exec(stmt))
 
 
+def list_reclamados_do_cliente(session, escritorio_id, cliente_id):
+    """Reclamados contra os quais o Cliente tem Processos no tenant, com a contagem.
+
+    Um dict por Reclamado: `reclamado_id`, `nome` (nome de exibição) e
+    `quantidade_processos`. Ordem: nome sem distinção de caixa; empates por
+    `reclamado_id`. Processos sem Reclamado ficam de fora.
+    """
+    from apps.api.src.services.access_report import reclamado_display_name
+    opcoes: dict[str, dict] = {}
+    for _, reclamado in list_processos_do_cliente(session, escritorio_id, cliente_id):
+        if reclamado is None:
+            continue
+        reclamado_id = str(reclamado.reclamado_id)
+        opcao = opcoes.setdefault(reclamado_id, {
+            "reclamado_id": reclamado_id,
+            "nome": reclamado_display_name(reclamado),
+            "quantidade_processos": 0,
+        })
+        opcao["quantidade_processos"] += 1
+    return sorted(opcoes.values(), key=lambda o: (o["nome"].casefold(), o["reclamado_id"]))
+
+
+def list_processos_do_reclamado(session, escritorio_id, reclamado_id, cliente_id=None):
+    """Processos de um Reclamado no tenant, com o Cliente de cada um (ou None).
+
+    Com `cliente_id`, só os Processos desse Cliente (Processos por Cliente).
+    Sem paginação (relatório). Ordem: data de autuação decrescente (nulas por
+    último), depois criação crescente.
+    """
+    from apps.api.src.models.cliente import Cliente
+    from apps.api.src.models.processo import Processo
+    tenant = _as_uuid(escritorio_id)
+    stmt = (
+        select(Processo, Cliente)
+        .join(
+            Cliente,
+            (Cliente.cliente_id == Processo.id_cliente) & (Cliente.escritorio_id == tenant),
+            isouter=True,
+        )
+        .where(Processo.id_escritorio == tenant)
+        .where(Processo.id_reclamado == _as_uuid(reclamado_id))
+        .order_by(
+            Processo.data_autua.is_(None),
+            Processo.data_autua.desc(),
+            Processo.created_at.asc(),
+        )
+    )
+    if cliente_id is not None:
+        stmt = stmt.where(Processo.id_cliente == _as_uuid(cliente_id))
+    return list(session.exec(stmt))
+
+
 def get_processo(session, processo_id: str):
     from apps.api.src.models.processo import Processo
     from uuid import UUID

@@ -144,3 +144,97 @@ describe('ReclamadoList', () => {
     expect(await screen.findByText('Nenhum reclamado encontrado.')).toBeInTheDocument();
   });
 });
+
+describe('ReclamadoList — Processos por Reclamado', () => {
+  const pdf = (filename: string) =>
+    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` },
+    });
+
+  let downloads: string[];
+  let reportResponse: () => Promise<Response>;
+
+  beforeEach(() => {
+    downloads = [];
+    reportResponse = () => Promise.resolve(pdf('processos_por_reclamado_r2.pdf'));
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/reclamados')) return Promise.resolve(okJson({ status: 'listado', reclamados: RECLAMADOS, total: 2 }));
+      if (url.startsWith('/reports/')) return reportResponse();
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const botaoProcessos = (nome: string) =>
+    screen.findByRole('button', { name: `Gerar Processos por Reclamado para ${nome}` });
+
+  test('cada linha tem o botão com o nome exibido do reclamado', async () => {
+    renderList();
+    expect(await botaoProcessos('João da Silva')).toHaveTextContent('Processos por Reclamado');
+    expect(await botaoProcessos('Empresa XYZ Ltda')).toHaveTextContent('Processos por Reclamado');
+  });
+
+  test('chama o endpoint do reclamado, baixa o PDF e não abre o detalhe', async () => {
+    renderList();
+    fireEvent.click(await botaoProcessos('Empresa XYZ Ltda'));
+    await waitFor(() => expect(downloads).toEqual(['processos_por_reclamado_r2.pdf']));
+    const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]).startsWith('/reports/'));
+    expect(call[0]).toBe('/reports/processos-por-reclamado/r2');
+    expect(call[1]).toMatchObject({ credentials: 'include' });
+    expect(screen.queryByText(/detalhe-reclamado-page/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/reclamados');
+  });
+
+  test('durante a geração o botão clicado mostra "Gerando..." e todos os relatórios ficam bloqueados', async () => {
+    let release!: () => void;
+    reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_reclamado_r1.pdf')); });
+    renderList();
+    const botao = await botaoProcessos('João da Silva');
+    const outro = await botaoProcessos('Empresa XYZ Ltda');
+    fireEvent.click(botao);
+    await waitFor(() => expect(botao).toHaveTextContent('Gerando...'));
+    expect(screen.getAllByText('Gerando...')).toHaveLength(1);
+    expect(botao).toBeDisabled();
+    expect(outro).toBeDisabled();
+    expect(outro).toHaveTextContent('Processos por Reclamado');
+    release();
+    await waitFor(() => expect(botao).toHaveTextContent('Processos por Reclamado'));
+    expect(botao).toBeEnabled();
+    expect(outro).toBeEnabled();
+  });
+
+  test('exibe a mensagem de erro do backend acima da tabela', async () => {
+    reportResponse = () => Promise.resolve(okJson({ detail: 'Nenhum processo cadastrado para este reclamado' }, 404));
+    renderList();
+    fireEvent.click(await botaoProcessos('João da Silva'));
+    const error = await screen.findByText('Erro: Nenhum processo cadastrado para este reclamado');
+    expect(error).toHaveAttribute('aria-live', 'polite');
+    expect(downloads).toEqual([]);
+    expect(await botaoProcessos('João da Silva')).toBeEnabled();
+  });
+
+  test('sem detail no erro mostra a mensagem padrão', async () => {
+    reportResponse = () => Promise.resolve(new Response('', { status: 500 }));
+    renderList();
+    fireEvent.click(await botaoProcessos('João da Silva'));
+    expect(await screen.findByText('Erro: Erro ao gerar relatório de processos por reclamado')).toBeInTheDocument();
+  });
+
+  test('401 durante o download redireciona para /login', async () => {
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as any);
+    reportResponse = () => Promise.resolve(okJson({ detail: 'não autenticado' }, 401));
+    renderList();
+    fireEvent.click(await botaoProcessos('João da Silva'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+  });
+});

@@ -121,6 +121,22 @@ na listagem.
 | 500 | `Não foi possível decifrar os dados sensíveis do cliente` | Só PDF: CPF cifrado do Cliente não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
 | 500 | `Não foi possível decifrar os dados sensíveis do reclamado` | Só PDF: CPF/CNPJ cifrado do Reclamado não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
 
+## Relatórios (Processos por Reclamado)
+
+Rota `GET /reports/processos-por-reclamado/{id_reclamado}` (spec
+`docs/specs/processos-por-reclamado.md`). Advogados e assistentes vinculados
+podem gerar; para assistentes o valor da causa sai em branco.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+| 404 | `Reclamado não encontrado ou não pertence ao seu escritório` | Reclamado inexistente ou de outro escritório | Anti-enumeração em tenant |
+| 404 | `Nenhum processo cadastrado para este reclamado` | Reclamado do escritório sem nenhum Processo do escritório | Recurso inexistente: não há o que relatar |
+| 404 | `Escritório do usuário não encontrado` | O vínculo aponta para um Escritório que não existe mais | Recurso inexistente |
+| 422 | `id_reclamado em formato inválido` | `id_reclamado` fora do formato UUID | Requisição semanticamente inválida |
+| 500 | `Não foi possível decifrar os dados sensíveis do reclamado` | CPF/CNPJ cifrado do Reclamado não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
+| 500 | `Não foi possível decifrar os dados sensíveis do cliente` | CPF cifrado do Cliente (autor) de algum Processo não decifra com a `APP_CRYPTO_KEY` atual | Falha interna; nenhum dado sensível é exposto |
+
 ## Processos (cadastro)
 
 Rota `POST /processos` (spec `docs/specs/processo-cadastro-modal.md`).

@@ -256,6 +256,8 @@ classDiagram
 - **Procuração por Cliente** é o documento (PDF) em que o **CadastroCliente** é o **outorgante** e o **advogado vinculado** que a emite é o **outorgado** (nome, OAB e endereço do Escritório). Só um usuário com vínculo `advogado` e **Oab** cadastrada pode emiti-la; `assistente` não emite, e o admin só emite após auto-vincular-se como advogado.
 - **Contrato por Cliente** é o contrato de honorários (PDF) de **um Processo**, emitido por um **advogado vinculado**, que é o seu **Contratado** (nome, OAB e endereço do Escritório). Mesmas regras de emissão da Procuração: só vínculo `advogado` com **Oab** cadastrada.
 - **Contratante** é o **CadastroCliente** do Processo no Contrato por Cliente.
+- **Processos por Reclamado** é o relatório (PDF) que lista todos os **Processos** do Escritório contra **um Reclamado**, cada um com seu **CadastroCliente** (autor) e CPF. Qualquer **Vínculo** (`advogado` ou `assistente`) pode emiti-lo; para `assistente` o valor da causa sai em branco.
+- **Processos por Cliente** é o relatório **Processos por Reclamado** (PDF, título "Processo por Cliente") restrito aos **Processos** de **um Reclamado** cujo autor é **um CadastroCliente**. Qualquer **Vínculo** pode emiti-lo; para `assistente` o valor da causa sai em branco.
 
 ### 6.2 Modelo detalhado — namespace `Processos`
 

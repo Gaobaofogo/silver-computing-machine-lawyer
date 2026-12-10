@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color, HexColor, black
@@ -35,7 +36,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph
 
-from apps.api.src.infra.database import decrypt_sensitive
+from apps.api.src.infra.database import SensitiveDataError, decrypt_sensitive
 from apps.api.src.models.auth import User
 from apps.api.src.models.cliente import Cliente
 from apps.api.src.models.escritorio import Escritorio
@@ -46,11 +47,13 @@ from apps.api.src.services.report_format import (
     format_area,
     format_cnpj,
     format_cpf,
+    format_data,
     format_endereco,
     format_estado_civil,
     format_office_contact,
     format_phone,
     format_rito,
+    format_valor_causa,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,6 +96,27 @@ class DadosObjetoContrato:
     reclamado_nome: str
     reclamado_documento: str
     area: str
+
+
+@dataclass(frozen=True)
+class DadosReclamadoRelatorio:
+    """Reclamado do relatório Processos por Reclamado: strings prontas para exibição."""
+    nome: str
+    documento: str
+
+
+@dataclass(frozen=True)
+class DadosProcessoReclamado:
+    """Um Processo do relatório Processos por Reclamado: strings prontas, vazias se ausentes."""
+    numero: str
+    rito_descricao: str
+    autor_nome: str
+    autor_cpf: str
+    area: str
+    data_autuacao: str
+    valor_causa: str
+    rito: str
+    observacoes: str
 
 
 Fonts = tuple[str, str, str]  # (regular, negrito, itálico)
@@ -328,9 +352,11 @@ class BaselineParagraph:
 
 
 def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: float,
-                number_right: float) -> None:
-    """Régua do rodapé + "Página X de Y" alinhado à direita."""
-    p.rule(LEFT_MARGIN, RIGHT_MARGIN, rule_y, THIN_RULE_WIDTH)
+                number_right: float, rule_right: float = RIGHT_MARGIN,
+                left_text: str = "", left_x: float = LEFT_MARGIN) -> None:
+    """Régua do rodapé + `left_text` opcional à esquerda + "Página X de Y" à direita."""
+    p.rule(LEFT_MARGIN, rule_right, rule_y, THIN_RULE_WIDTH)
+    p.text(left_x, number_y, left_text, p.regular, FOOTER_SIZE, VALUE_GREY)
     p.text(number_right, number_y, f"Página {page} de {total}",
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
@@ -438,6 +464,16 @@ def read_report_logo() -> bytes | None:
         return None
 
 
+def build_timbre(escritorio: Escritorio, logo: bytes | None) -> TimbreEscritorio:
+    """Escritório + logotipo → timbre dos relatórios."""
+    return TimbreEscritorio(
+        nome=escritorio.nome_fantasia or "",
+        endereco=escritorio.endereco or "",
+        contato=format_office_contact(escritorio.telefone),
+        logo=logo,
+    )
+
+
 def build_report_inputs(
     cliente: Cliente, escritorio: Escritorio, logo: bytes | None
 ) -> tuple[TimbreEscritorio, DadosCliente]:
@@ -445,12 +481,7 @@ def build_report_inputs(
 
     Levanta `SensitiveDataError` se o CPF cifrado não puder ser decifrado.
     """
-    timbre = TimbreEscritorio(
-        nome=escritorio.nome_fantasia or "",
-        endereco=escritorio.endereco or "",
-        contato=format_office_contact(escritorio.telefone),
-        logo=logo,
-    )
+    timbre = build_timbre(escritorio, logo)
     declarante = DadosCliente(
         nome=cliente.nome_completo or "",
         estado_civil=format_estado_civil(cliente.estado_civil),
@@ -491,13 +522,64 @@ def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObje
     Pessoa física: `nome` + CPF; pessoa jurídica: `razao` + CNPJ. Levanta
     `SensitiveDataError` se o documento cifrado do Reclamado não puder ser decifrado.
     """
-    if reclamado.tipo == "pf":
-        documento = format_cpf(decrypt_sensitive(reclamado.cpf))
-    else:
-        documento = format_cnpj(decrypt_sensitive(reclamado.cnpj))
     return DadosObjetoContrato(
         rito=format_rito(processo.id_rito),
         reclamado_nome=reclamado_display_name(reclamado),
-        reclamado_documento=documento,
+        reclamado_documento=_reclamado_documento(reclamado),
         area=format_area(processo.id_area),
     )
+
+
+def _reclamado_documento(reclamado: Reclamado) -> str:
+    """CPF (pessoa física) ou CNPJ (jurídica) decifrado e formatado."""
+    if reclamado.tipo == "pf":
+        return format_cpf(decrypt_sensitive(reclamado.cpf))
+    return format_cnpj(decrypt_sensitive(reclamado.cnpj))
+
+
+class UnreadablePartyError(SensitiveDataError):
+    """Documento cifrado que não decifra; `parte` diz de qual parte ele é."""
+
+    def __init__(self, parte: Literal["reclamado", "cliente"]):
+        super().__init__(parte)
+        self.parte = parte
+
+
+def build_processos_por_reclamado(
+    reclamado: Reclamado,
+    processos: Sequence[tuple[Processo, Cliente | None]],
+    mostrar_valor_causa: bool,
+) -> tuple[DadosReclamadoRelatorio, list[DadosProcessoReclamado]]:
+    """Reclamado + [(Processo, Cliente)] → DTOs do relatório Processos por Reclamado.
+
+    O valor da causa sai vazio quando `mostrar_valor_causa` é falso (assistente).
+    Levanta `UnreadablePartyError` indicando qual documento não pôde ser decifrado.
+    """
+    try:
+        dados_reclamado = DadosReclamadoRelatorio(
+            nome=reclamado_display_name(reclamado),
+            documento=_reclamado_documento(reclamado),
+        )
+    except SensitiveDataError as exc:
+        raise UnreadablePartyError("reclamado") from exc
+
+    itens = []
+    for processo, cliente in processos:
+        try:
+            autor_cpf = format_cpf(decrypt_sensitive(cliente.cpf)) if cliente else ""
+        except SensitiveDataError as exc:
+            raise UnreadablePartyError("cliente") from exc
+        area = format_area(processo.id_area)
+        rito = format_rito(processo.id_rito)
+        itens.append(DadosProcessoReclamado(
+            numero=processo.numero_processo or "",
+            rito_descricao=f"Ação sobre {area} - Rito {rito}",
+            autor_nome=(cliente.nome_completo or "") if cliente else "",
+            autor_cpf=autor_cpf,
+            area=area,
+            data_autuacao=format_data(processo.data_autua),
+            valor_causa=format_valor_causa(processo.valor_causa) if mostrar_valor_causa else "",
+            rito=rito,
+            observacoes=processo.observacao or "",
+        ))
+    return dados_reclamado, itens
