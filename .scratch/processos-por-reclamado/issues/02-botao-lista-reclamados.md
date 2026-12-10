@@ -4,7 +4,7 @@
 
 **Blocked by:** none (the frontend is tested with mocked fetch; the route path and filename are fixed by the spec)
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -14,8 +14,8 @@
 
 ## Acceptance criteria
 
-- [ ] Button per row with its accessible name
-- [ ] Click requests the right path and does not navigate to the detail page
-- [ ] "Gerando..." and disabled buttons while busy
-- [ ] Backend `detail` shown on error; 401 redirects to `/login`
-- [ ] Tests in `ReclamadoList.test.tsx`, prior art `features/clientes/ClienteList.test.tsx`; `npm test`, typecheck and lint pass
+- [x] Button per row with its accessible name
+- [x] Click requests the right path and does not navigate to the detail page
+- [x] "Gerando..." and disabled buttons while busy
+- [x] Backend `detail` shown on error; 401 redirects to `/login`
+- [x] Tests in `ReclamadoList.test.tsx`, prior art `features/clientes/ClienteList.test.tsx`; `npm test`, typecheck and lint pass
