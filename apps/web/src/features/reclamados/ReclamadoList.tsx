@@ -57,9 +57,17 @@ export const ReclamadoList: React.FC = () => {
     list.setFilters(form);
   };
 
+  // Reclamado cujo relatório está sendo gerado agora; um por vez.
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
   const handleProcessosPorReclamado = async (e: React.MouseEvent, reclamadoId: string) => {
     e.stopPropagation();
-    await apiDownload(`/reports/processos-por-reclamado/${reclamadoId}`, `processos_por_reclamado_${reclamadoId}.pdf`);
+    setDownloadingId(reclamadoId);
+    try {
+      await apiDownload(`/reports/processos-por-reclamado/${reclamadoId}`, `processos_por_reclamado_${reclamadoId}.pdf`);
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const columns: DataTableColumn<ReclamadoListItem>[] = [
@@ -80,9 +88,11 @@ export const ReclamadoList: React.FC = () => {
             type="button"
             variant="secondary"
             aria-label={`Gerar Processos por Reclamado para ${nomeExibido(r)}`}
+            aria-busy={downloadingId === r.reclamado_id}
             onClick={(e) => handleProcessosPorReclamado(e, r.reclamado_id)}
+            disabled={downloadingId !== null}
           >
-            Processos por Reclamado
+            {downloadingId === r.reclamado_id ? 'Gerando...' : 'Processos por Reclamado'}
           </Button>
         </div>
       ),

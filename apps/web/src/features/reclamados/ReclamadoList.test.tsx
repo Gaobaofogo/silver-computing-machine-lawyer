@@ -193,4 +193,22 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     expect(screen.queryByText(/detalhe-reclamado-page/)).not.toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/reclamados');
   });
+
+  test('durante a geração o botão clicado mostra "Gerando..." e todos os relatórios ficam bloqueados', async () => {
+    let release!: () => void;
+    reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_reclamado_r1.pdf')); });
+    renderList();
+    const botao = await botaoProcessos('João da Silva');
+    const outro = await botaoProcessos('Empresa XYZ Ltda');
+    fireEvent.click(botao);
+    await waitFor(() => expect(botao).toHaveTextContent('Gerando...'));
+    expect(screen.getAllByText('Gerando...')).toHaveLength(1);
+    expect(botao).toBeDisabled();
+    expect(outro).toBeDisabled();
+    expect(outro).toHaveTextContent('Processos por Reclamado');
+    release();
+    await waitFor(() => expect(botao).toHaveTextContent('Processos por Reclamado'));
+    expect(botao).toBeEnabled();
+    expect(outro).toBeEnabled();
+  });
 });
