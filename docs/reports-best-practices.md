@@ -124,6 +124,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - **Procuração por Cliente:** a fonte da verdade do layout (título espaçado, seções "1 - OUTORGANTE" e "2 - OUTORGADO", qualificação do advogado outorgado, poderes com marcador, data, assinatura, paginação e coordenadas) é a spec [`docs/specs/procuracao-por-cliente-access.md`](specs/procuracao-por-cliente-access.md), conferida contra `docs/specs/RptProcuraçãoPorCliente.pdf`. Ela substitui `docs/specs/procuracao-por-cliente.md`. Timbre, ficha, rodapé e fontes são compartilhados com a Declaração.
 - **Contrato por Cliente:** a fonte da verdade do layout (seções "1- DAS PARTES" a "8 - FORO", CONTRATANTE com as Observações do **Processo**, CONTRATADO com a qualificação do advogado logado, objeto do contrato, tabela de honorários com valores em branco, assinaturas, testemunhas, paginação sem timbre nem título nas páginas de continuação e coordenadas) é a spec [`docs/specs/contrato-por-cliente.md`](specs/contrato-por-cliente.md), conferida contra `docs/specs/RptContratoPorCliente.pdf`. Timbre, ficha, qualificação, rodapé e fontes são compartilhados com a Procuração.
 - **Processos por Reclamado:** a fonte da verdade do layout (título "Processo por Reclamado", uma ficha indivisível por Processo com Rito, Reclamado e CPF/CNPJ, autor e CPF, Área, data de autuação, valor da causa, Nome do rito e Observações do **Processo**, rodapé com a data por extenso e "Página X de Y", páginas de continuação com o título e sem timbre, e coordenadas) é a spec [`docs/specs/processos-por-reclamado.md`](specs/processos-por-reclamado.md), conferida contra `docs/specs/RptProcessosPorReclamadoIndividual.pdf`. Timbre, fontes, rodapé e paginação vêm do módulo compartilhado `access_report`.
+- **Processos por Cliente:** variante do Processos por Reclamado, com o título "Processo por Cliente" (página 1 e continuações) e só os Processos do Reclamado cujo autor é o Cliente escolhido; o resto do layout é idêntico. Spec [`docs/specs/processos-por-cliente.md`](specs/processos-por-cliente.md).
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
@@ -280,6 +281,25 @@ As duas rotas ficam sob `/reports`, então cada requisição grava uma linha em 
 
 ### Auditoria LGPD
 A rota fica sob `/reports`, então cada requisição grava uma linha em `logs_acesso` só com metadados. Nunca são registrados os bytes do PDF, CPF/CNPJ descriptografados nem as Observações.
+
+
+## Endpoints do Processos por Cliente
+
+Variante do Processos por Reclamado (spec [`docs/specs/processos-por-cliente.md`](specs/processos-por-cliente.md)): mesmo builder e layout, com o título "Processo por Cliente" e o filtro pelo Cliente. Qualquer vínculo; para `assistente` o **Valor da causa** sai em branco.
+
+### URL e Parâmetros
+- **GET** `/reports/processos-por-cliente/{id_cliente}/reclamados`: opções do diálogo. **200** `{"reclamados": [{"reclamado_id", "nome", "quantidade_processos"}]}`, um item por Reclamado contra o qual o Cliente tem Processos no Escritório, ordenado por `nome` (sem diferenciar maiúsculas); lista vazia se o Cliente não tem Processos. Nunca traz documentos, valores ou observações.
+- **GET** `/reports/processos-por-cliente/{id_cliente}?id_reclamado={uuid}`: PDF com os Processos do Reclamado cujo autor é o Cliente, na ordem do Processos por Reclamado.
+
+### Respostas
+- **200** `application/pdf`, `Content-Disposition: attachment; filename=processos_por_cliente_{id_cliente}_{id_reclamado}.pdf`.
+- **403** sem vínculo.
+- **404** "Cliente não encontrado ou não pertence ao seu escritório"; "Reclamado não encontrado ou não pertence ao seu escritório" (só o PDF); "Nenhum processo deste cliente contra este reclamado"; "Escritório do usuário não encontrado".
+- **422** "id_cliente em formato inválido"; "id_reclamado em formato inválido"; `id_reclamado` ausente (422 padrão do FastAPI).
+- **500** "Não foi possível decifrar os dados sensíveis do reclamado" ou "… do cliente".
+
+### Auditoria LGPD
+As duas rotas ficam sob `/reports`: cada requisição grava uma linha em `logs_acesso` só com metadados.
 
 ### Tarefas Futuras
 - Implementar repositórios reais para busca de clientes, reclamados e movimentos.
