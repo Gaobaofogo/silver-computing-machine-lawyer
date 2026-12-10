@@ -72,7 +72,10 @@ from apps.api.src.services.access_report import (
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
 from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
-from apps.api.src.services.processos_por_reclamado import generate_processos_por_reclamado
+from apps.api.src.services.processos_por_reclamado import (
+    TITLE_POR_CLIENTE,
+    generate_processos_por_reclamado,
+)
 from apps.api.src.services.report_format import format_area, format_rito
 
 app.add_middleware(LGPDAuditMiddleware)
@@ -1032,6 +1035,56 @@ def relatorio_processos_por_cliente_reclamados(
         })
         opcao["quantidade_processos"] += 1
     return {"reclamados": sorted(opcoes.values(), key=lambda o: o["nome"].casefold())}
+
+
+@app.get("/reports/processos-por-cliente/{id_cliente}", dependencies=[Depends(require_vinculo())])
+def relatorio_processos_por_cliente(
+    id_cliente: str,
+    id_reclamado: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera o Processos por Cliente em PDF (qualquer vínculo).
+
+    É o Processos por Reclamado com o título "Processo por Cliente" e só os
+    Processos do Reclamado cujo autor é o Cliente; tudo filtrado pelo escritório.
+    """
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    reclamado_uuid = _parse_uuid(id_reclamado, "id_reclamado")
+    _get_cliente_do_escritorio(db, cliente_uuid, user)
+    reclamado = get_reclamado(db, reclamado_uuid)
+    if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
+        raise HTTPException(
+            status_code=404, detail="Reclamado não encontrado ou não pertence ao seu escritório",
+        )
+
+    processos = list_processos_do_reclamado(
+        db, user["escritorio_id"], reclamado_uuid, cliente_id=cliente_uuid,
+    )
+    if not processos:
+        raise HTTPException(status_code=404, detail="Nenhum processo deste cliente contra este reclamado")
+
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+
+    try:
+        dados_reclamado, dados_processos = build_processos_por_reclamado(
+            reclamado, processos, mostrar_valor_causa=user["role"] != "assistente",
+        )
+    except UnreadablePartyError as exc:
+        raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
+    pdf_bytes = generate_processos_por_reclamado(
+        build_timbre(escritorio, read_report_logo()), dados_reclamado, dados_processos,
+        datetime.now(ZoneInfo("America/Fortaleza")), titulo=TITLE_POR_CLIENTE,
+    )
+
+    filename = f"processos_por_cliente_{cliente_uuid}_{reclamado_uuid}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(

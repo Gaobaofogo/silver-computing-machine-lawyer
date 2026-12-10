@@ -26,6 +26,10 @@ from apps.api.tests.test_api_processos_por_reclamado import (
     _seed_processo,
     _seed_reclamado,
     _seed_usuario,
+    _paginas,
+    _posicao,
+    _texto,
+    _trechos,
 )
 
 
@@ -146,3 +150,29 @@ def test_assistente_ve_as_opcoes(client):
 
     assert r.status_code == 200, r.text
     assert len(r.json()["reclamados"]) == 1
+
+
+# --- PDF ------------------------------------------------------------------------
+
+
+def _relatorio(client, cliente_id, reclamado_id):
+    return client.get(f"/reports/processos-por-cliente/{cliente_id}",
+                      params={"id_reclamado": reclamado_id})
+
+
+def test_contrato_do_download_e_titulo(client):
+    cid = _criar_cliente(client)
+    rid = _seed_reclamado()
+    _seed_processo(cid, rid)
+
+    r = _relatorio(client, cid, rid)
+
+    assert r.status_code == 200, r.text
+    assert r.headers["Content-Type"] == "application/pdf"
+    assert r.headers["Content-Disposition"] == (
+        f"attachment; filename=processos_por_cliente_{cid}_{rid}.pdf"
+    )
+    assert r.content.startswith(b"%PDF")
+    texto = _texto(r.content)
+    assert "Processo por Cliente" in texto
+    assert "Processo por Reclamado" not in texto

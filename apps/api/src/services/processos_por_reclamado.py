@@ -38,6 +38,7 @@ __all__ = ["CARLITO_FONT_DIR", "generate_processos_por_reclamado"]
 
 # --- Textos fixos (como no Access) ---------------------------------------------
 TITLE = "Processo por Reclamado"
+TITLE_POR_CLIENTE = "Processo por Cliente"
 LABEL_NUMERO = "Identificação do Processo"
 LABEL_RITO_DESCRICAO = "Rito"
 LABEL_RECLAMADO = "Informações do Réu (Reclamado)"
@@ -127,17 +128,18 @@ class _Block:
                     p.bold, VALUE_SIZE, _OBS_LEADING, VALUE_GREY)
 
 
-def _title(p: Page, y: float) -> None:
-    p.text(CENTER_X, y, TITLE, p.bold, _TITLE_SIZE, LABEL_GREY, "center")
+def _title(p: Page, y: float, titulo: str) -> None:
+    p.text(CENTER_X, y, titulo, p.bold, _TITLE_SIZE, LABEL_GREY, "center")
 
 
 def _draw(
     p: Page, timbre: TimbreEscritorio, reclamado: DadosReclamadoRelatorio,
     processos: Sequence[DadosProcessoReclamado], generated_at: datetime, total: int,
+    titulo: str,
 ) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
-    _title(p, _TITLE_Y)
+    _title(p, _TITLE_Y, titulo)
     footer = partial(
         draw_footer, rule_y=_FOOTER_RULE_Y, rule_right=_FOOTER_RULE_RIGHT,
         number_y=_FOOTER_TEXT_Y, number_right=_PAGE_NUMBER_RIGHT,
@@ -146,7 +148,7 @@ def _draw(
     flow = Flow(
         p, _FIRST_LABEL_Y - _BLOCK_GAP, total,
         content_limit_y=_CONTENT_LIMIT_Y, continuation_top_y=_CONTINUATION_TOP_Y,
-        draw_title=lambda page: _title(page, _CONTINUATION_TITLE_Y), draw_footer=footer,
+        draw_title=lambda page: _title(page, _CONTINUATION_TITLE_Y, titulo), draw_footer=footer,
     )
     for processo in processos:
         block = _Block(p, reclamado, processo)
@@ -158,11 +160,16 @@ def _draw(
 def generate_processos_por_reclamado(
     timbre: TimbreEscritorio, reclamado: DadosReclamadoRelatorio,
     processos: Sequence[DadosProcessoReclamado], generated_at: datetime,
+    *, titulo: str = TITLE,
 ) -> bytes:
-    """Timbre + Reclamado + Processos + data/hora (com fuso) → bytes do PDF."""
+    """Timbre + Reclamado + Processos + data/hora (com fuso) → bytes do PDF.
+
+    `titulo` troca o título da página 1 e das continuações; a variante
+    Processos por Cliente usa `TITLE_POR_CLIENTE`.
+    """
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
-        TITLE, fonts,
-        lambda p, total: _draw(p, timbre, reclamado, processos, generated_at, total),
+        titulo, fonts,
+        lambda p, total: _draw(p, timbre, reclamado, processos, generated_at, total, titulo),
     )
