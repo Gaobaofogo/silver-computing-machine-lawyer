@@ -133,6 +133,16 @@ export interface LogAcesso {
 }
 
 export interface ProcessosContratoResponse { processos: ProcessoContrato[] }
+
+// Reclamado selecionável no diálogo do Processos por Cliente
+// (GET /reports/processos-por-cliente/{id_cliente}/reclamados): só rótulos de exibição.
+export interface ReclamadoProcessosPorCliente {
+  reclamado_id: string;
+  nome: string;
+  quantidade_processos: number;
+}
+
+export interface ReclamadosProcessosPorClienteResponse { reclamados: ReclamadoProcessosPorCliente[] }
 export interface LogsResponse extends StatusResponse { logs: LogAcesso[]; total: number }
 export interface ResetSenhaResponse extends StatusResponse { login: string; senha_temporaria: string }
 
