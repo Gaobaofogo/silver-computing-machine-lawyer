@@ -34,7 +34,7 @@ from apps.api.src.services.access_report import (
 )
 from apps.api.src.services.report_format import format_data_extenso
 
-__all__ = ["CARLITO_FONT_DIR", "generate_processos_por_reclamado"]
+__all__ = ["CARLITO_FONT_DIR", "TITLE", "TITLE_POR_CLIENTE", "generate_processos_por_reclamado"]
 
 # --- Textos fixos (como no Access) ---------------------------------------------
 TITLE = "Processo por Reclamado"
