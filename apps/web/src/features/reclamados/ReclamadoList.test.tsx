@@ -211,4 +211,29 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     expect(botao).toBeEnabled();
     expect(outro).toBeEnabled();
   });
+
+  test('exibe a mensagem de erro do backend acima da tabela', async () => {
+    reportResponse = () => Promise.resolve(okJson({ detail: 'Nenhum processo cadastrado para este reclamado' }, 404));
+    renderList();
+    fireEvent.click(await botaoProcessos('João da Silva'));
+    expect(await screen.findByText('Erro: Nenhum processo cadastrado para este reclamado')).toBeInTheDocument();
+    expect(downloads).toEqual([]);
+    expect(await botaoProcessos('João da Silva')).toBeEnabled();
+  });
+
+  test('sem detail no erro mostra a mensagem padrão', async () => {
+    reportResponse = () => Promise.resolve(new Response('', { status: 500 }));
+    renderList();
+    fireEvent.click(await botaoProcessos('João da Silva'));
+    expect(await screen.findByText('Erro: Erro ao gerar relatório de processos por reclamado')).toBeInTheDocument();
+  });
+
+  test('401 durante o download redireciona para /login', async () => {
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as any);
+    reportResponse = () => Promise.resolve(okJson({ detail: 'não autenticado' }, 401));
+    renderList();
+    fireEvent.click(await botaoProcessos('João da Silva'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+  });
 });
