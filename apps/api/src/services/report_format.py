@@ -5,6 +5,8 @@ Recebem valores já decifrados e devolvem strings prontas para o PDF
 (string vazia quando o valor está ausente).
 """
 from collections.abc import Mapping
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from apps.api.src.models.cliente import Endereco, EstadoCivil
@@ -117,3 +119,35 @@ def format_area(area: object) -> str:
 def format_rito(rito: object) -> str:
     """Rito do Processo → rótulo do Access ("Ordinário"…); desconhecido → valor cru."""
     return _lookup_label(_RITO_LABELS, rito)
+
+
+def format_valor_causa(valor: Decimal | None) -> str:
+    """Decimal → "1.234.567,89" (milhar com ponto, duas casas, sem "R$"); None → vazio.
+
+    Só `Decimal`: nunca passa por ponto flutuante.
+    """
+    if valor is None:
+        return ""
+    texto = f"{valor.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,.2f}"
+    return texto.translate(str.maketrans(",.", ".,"))
+
+
+def format_data(data: date | None) -> str:
+    """date → DD/MM/AAAA; None → vazio."""
+    return data.strftime("%d/%m/%Y") if data else ""
+
+
+_DIAS_DA_SEMANA = (
+    "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira",
+    "sábado", "domingo",
+)
+_MESES = (
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+    "setembro", "outubro", "novembro", "dezembro",
+)
+
+
+def format_data_extenso(data: date) -> str:
+    """date → "quarta-feira, 9 de dezembro de 2026" (tabelas fixas, sem `locale`)."""
+    return (f"{_DIAS_DA_SEMANA[data.weekday()]}, {data.day} de "
+            f"{_MESES[data.month - 1]} de {data.year}")
