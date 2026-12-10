@@ -92,7 +92,7 @@ def _fit(text: str, font: str, size: float, width: float) -> str:
     return text
 
 
-class _Bloco:
+class _Block:
     """Ficha de um Processo; `draw(y)` recebe a linha base do 1º rótulo."""
 
     def __init__(self, p: Page, reclamado: DadosReclamadoRelatorio, d: DadosProcessoReclamado):
@@ -131,7 +131,10 @@ def _title(p: Page, y: float) -> None:
     p.text(CENTER_X, y, TITLE, p.bold, _TITLE_SIZE, LABEL_GREY, "center")
 
 
-def _draw(p: Page, timbre, reclamado, processos, generated_at, total) -> int:
+def _draw(
+    p: Page, timbre: TimbreEscritorio, reclamado: DadosReclamadoRelatorio,
+    processos: Sequence[DadosProcessoReclamado], generated_at: datetime, total: int,
+) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
     _title(p, _TITLE_Y)
@@ -146,8 +149,8 @@ def _draw(p: Page, timbre, reclamado, processos, generated_at, total) -> int:
         draw_title=lambda page: _title(page, _CONTINUATION_TITLE_Y), draw_footer=footer,
     )
     for processo in processos:
-        bloco = _Bloco(p, reclamado, processo)
-        flow.block(_BLOCK_GAP, bloco.height, bloco.draw)
+        block = _Block(p, reclamado, processo)
+        flow.block(_BLOCK_GAP, block.height, block.draw)
     flow.close_page()
     return flow.page
 
@@ -160,6 +163,6 @@ def generate_processos_por_reclamado(
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
-        "Processo por Reclamado", fonts,
+        TITLE, fonts,
         lambda p, total: _draw(p, timbre, reclamado, processos, generated_at, total),
     )

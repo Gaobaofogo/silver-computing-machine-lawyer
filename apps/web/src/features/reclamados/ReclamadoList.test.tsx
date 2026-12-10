@@ -216,7 +216,8 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     reportResponse = () => Promise.resolve(okJson({ detail: 'Nenhum processo cadastrado para este reclamado' }, 404));
     renderList();
     fireEvent.click(await botaoProcessos('João da Silva'));
-    expect(await screen.findByText('Erro: Nenhum processo cadastrado para este reclamado')).toBeInTheDocument();
+    const error = await screen.findByText('Erro: Nenhum processo cadastrado para este reclamado');
+    expect(error).toHaveAttribute('aria-live', 'polite');
     expect(downloads).toEqual([]);
     expect(await botaoProcessos('João da Silva')).toBeEnabled();
   });

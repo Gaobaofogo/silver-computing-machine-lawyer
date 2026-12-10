@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color, HexColor, black
@@ -536,10 +537,10 @@ def _reclamado_documento(reclamado: Reclamado) -> str:
     return format_cnpj(decrypt_sensitive(reclamado.cnpj))
 
 
-class ParteIlegivelError(SensitiveDataError):
-    """Documento cifrado que não decifra; `parte` é "reclamado" ou "cliente"."""
+class UnreadablePartyError(SensitiveDataError):
+    """Documento cifrado que não decifra; `parte` diz de qual parte ele é."""
 
-    def __init__(self, parte: str):
+    def __init__(self, parte: Literal["reclamado", "cliente"]):
         super().__init__(parte)
         self.parte = parte
 
@@ -552,7 +553,7 @@ def build_processos_por_reclamado(
     """Reclamado + [(Processo, Cliente)] → DTOs do relatório Processos por Reclamado.
 
     O valor da causa sai vazio quando `mostrar_valor_causa` é falso (assistente).
-    Levanta `ParteIlegivelError` indicando qual documento não pôde ser decifrado.
+    Levanta `UnreadablePartyError` indicando qual documento não pôde ser decifrado.
     """
     try:
         dados_reclamado = DadosReclamadoRelatorio(
@@ -560,14 +561,14 @@ def build_processos_por_reclamado(
             documento=_reclamado_documento(reclamado),
         )
     except SensitiveDataError as exc:
-        raise ParteIlegivelError("reclamado") from exc
+        raise UnreadablePartyError("reclamado") from exc
 
     itens = []
     for processo, cliente in processos:
         try:
             autor_cpf = format_cpf(decrypt_sensitive(cliente.cpf)) if cliente else ""
         except SensitiveDataError as exc:
-            raise ParteIlegivelError("cliente") from exc
+            raise UnreadablePartyError("cliente") from exc
         area = format_area(processo.id_area)
         rito = format_rito(processo.id_rito)
         itens.append(DadosProcessoReclamado(
