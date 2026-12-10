@@ -2,7 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { RadioGroupField } from '../../fields';
-import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { apiDownload, apiErrorMessage, apiFetch } from '../../lib/api';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import type { ReclamadoProcessosPorCliente, ReclamadosProcessosPorClienteResponse } from '../../types/api';
@@ -25,6 +25,15 @@ export const ProcessosPorClienteDialog: React.FC<ProcessosPorClienteDialogProps>
     queryFn: () => apiFetch<ReclamadosProcessosPorClienteResponse>(`/reports/processos-por-cliente/${cliente.id}/reclamados`),
   });
   const reclamados = data?.reclamados ?? [];
+
+  const gerar = async ({ reclamado_id: selected }: { reclamado_id: string }) => {
+    if (!selected) return;
+    await apiDownload(
+      `/reports/processos-por-cliente/${cliente.id}?id_reclamado=${encodeURIComponent(selected)}`,
+      `processos_por_cliente_${cliente.id}_${selected}.pdf`,
+    );
+    onClose();
+  };
 
   let body: React.ReactNode;
   if (isLoading) {
@@ -58,7 +67,7 @@ export const ProcessosPorClienteDialog: React.FC<ProcessosPorClienteDialogProps>
       }
     >
       <FormProvider {...form}>
-        <form id={FORM_ID} aria-label="Processos por Cliente" noValidate>
+        <form id={FORM_ID} aria-label="Processos por Cliente" noValidate onSubmit={form.handleSubmit(gerar)}>
           {body}
         </form>
       </FormProvider>

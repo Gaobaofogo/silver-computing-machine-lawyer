@@ -546,4 +546,29 @@ describe('ClienteList — Processos por Cliente', () => {
     const dialog = await abrirDialogo();
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Erro: Cliente não encontrado ou não pertence ao seu escritório');
   });
+
+  test('"Gerar" só habilita após escolher; gera com id_reclamado, baixa com o nome do servidor e fecha', async () => {
+    renderList();
+    const dialog = await abrirDialogo();
+    const gerar = within(dialog).getByRole('button', { name: 'Gerar' });
+    expect(gerar).toBeDisabled();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[1]);
+    expect(gerar).toBeEnabled();
+    fireEvent.click(gerar);
+    await waitFor(() => expect(downloads).toEqual(['processos_por_cliente_c1_r2.pdf']));
+    const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]).startsWith('/reports/processos-por-cliente/c1?'));
+    expect(call[0]).toBe('/reports/processos-por-cliente/c1?id_reclamado=r2');
+    expect(call[1]).toMatchObject({ credentials: 'include' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+  });
+
+  test('sem Content-Disposition baixa com o nome padrão', async () => {
+    reportResponse = () => Promise.resolve(pdf());
+    renderList();
+    const dialog = await abrirDialogo();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar' }));
+    await waitFor(() => expect(downloads).toEqual(['processos_por_cliente_c1_r1.pdf']));
+  });
 });
