@@ -448,3 +448,64 @@ describe('ClienteList — Contrato por Cliente', () => {
     expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
   });
 });
+
+describe('ClienteList — Processos por Cliente', () => {
+  const ROWS = [
+    { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo' },
+    { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Ativo' },
+  ];
+  const RECLAMADOS = [
+    { reclamado_id: 'r1', nome: 'ACME INDÚSTRIA S.A.', quantidade_processos: 1 },
+    { reclamado_id: 'r2', nome: 'ZORTEA CONSTRUÇÕES LTDA', quantidade_processos: 3 },
+  ];
+  const pdf = (filename?: string) =>
+    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+      status: 200,
+      headers: filename
+        ? { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` }
+        : { 'Content-Type': 'application/pdf' },
+    });
+
+  let downloads: string[];
+  let optionsResponse: () => Promise<Response>;
+  let reportResponse: () => Promise<Response>;
+
+  const fetchedUrls = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+  const reportCalls = (id = 'c1') => fetchedUrls().filter((u) => u.startsWith(`/reports/processos-por-cliente/${id}?`));
+
+  beforeEach(() => {
+    downloads = [];
+    optionsResponse = () => Promise.resolve(okJson({ reclamados: RECLAMADOS }));
+    reportResponse = () => Promise.resolve(pdf('processos_por_cliente_c1_r2.pdf'));
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: ROWS }));
+      if (/^\/reports\/processos-por-cliente\/[^/?]+\/reclamados$/.test(url)) return optionsResponse();
+      if (url.startsWith('/reports/processos-por-cliente/')) return reportResponse();
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const abrirDialogo = async (nome = 'João da Silva') => {
+    fireEvent.click(await screen.findByRole('button', { name: `Gerar Processos por Cliente para ${nome}` }));
+    return screen.findByRole('dialog', { name: `Processos por Cliente — ${nome}` });
+  };
+
+  test('cada linha tem o botão; ele abre o diálogo e consulta os reclamados daquele cliente sem navegar', async () => {
+    renderList();
+    expect(await screen.findByRole('button', { name: 'Gerar Processos por Cliente para João da Silva' })).toHaveTextContent('Processos por Cliente');
+    expect(screen.getByRole('button', { name: 'Gerar Processos por Cliente para Maria Oliveira' })).toBeInTheDocument();
+    await abrirDialogo('Maria Oliveira');
+    await waitFor(() => expect(fetchedUrls()).toContain('/reports/processos-por-cliente/c2/reclamados'));
+    expect(fetchedUrls()).not.toContain('/reports/processos-por-cliente/c1/reclamados');
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+  });
+});

@@ -5,6 +5,7 @@ import { apiDownload, apiErrorMessage, listLoadError } from '../../lib/api';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
+import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -80,6 +81,8 @@ export const ClienteList: React.FC = () => {
   const [contratoCliente, setContratoCliente] = useState<{ id: string; nome: string } | null>(null);
   // Contrato do cliente aberto no diálogo está sendo gerado agora.
   const [contratoGerando, setContratoGerando] = useState(false);
+  // Cliente cujo diálogo "Processos por Cliente" está aberto.
+  const [processosCliente, setProcessosCliente] = useState<{ id: string; nome: string } | null>(null);
   const reportBusy = downloading !== null || contratoGerando;
 
   const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
@@ -129,6 +132,14 @@ export const ClienteList: React.FC = () => {
           disabled={reportBusy}
         >
           {contratoBusy ? 'Gerando...' : 'Contrato por Cliente'}
+        </Button>
+        <Button
+          variant="secondary"
+          aria-label={`Gerar Processos por Cliente para ${c.nome_completo}`}
+          onClick={(e) => { e.stopPropagation(); setProcessosCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
+          disabled={reportBusy}
+        >
+          Processos por Cliente
         </Button>
       </div>
     );
@@ -214,6 +225,13 @@ export const ClienteList: React.FC = () => {
           cliente={contratoCliente}
           onClose={() => setContratoCliente(null)}
           onGeneratingChange={setContratoGerando}
+        />
+      )}
+
+      {processosCliente && (
+        <ProcessosPorClienteDialog
+          cliente={processosCliente}
+          onClose={() => setProcessosCliente(null)}
         />
       )}
     </section>
