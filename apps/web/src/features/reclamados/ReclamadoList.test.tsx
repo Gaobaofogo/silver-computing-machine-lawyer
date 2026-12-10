@@ -144,3 +144,53 @@ describe('ReclamadoList', () => {
     expect(await screen.findByText('Nenhum reclamado encontrado.')).toBeInTheDocument();
   });
 });
+
+describe('ReclamadoList — Processos por Reclamado', () => {
+  const pdf = (filename: string) =>
+    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` },
+    });
+
+  let downloads: string[];
+  let reportResponse: () => Promise<Response>;
+
+  beforeEach(() => {
+    downloads = [];
+    reportResponse = () => Promise.resolve(pdf('processos_por_reclamado_r2.pdf'));
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/reclamados')) return Promise.resolve(okJson({ status: 'listado', reclamados: RECLAMADOS, total: 2 }));
+      if (url.startsWith('/reports/')) return reportResponse();
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const botaoProcessos = (nome: string) =>
+    screen.findByRole('button', { name: `Gerar Processos por Reclamado para ${nome}` });
+
+  test('cada linha tem o botão com o nome exibido do reclamado', async () => {
+    renderList();
+    expect(await botaoProcessos('João da Silva')).toHaveTextContent('Processos por Reclamado');
+    expect(await botaoProcessos('Empresa XYZ Ltda')).toHaveTextContent('Processos por Reclamado');
+  });
+
+  test('chama o endpoint do reclamado, baixa o PDF e não abre o detalhe', async () => {
+    renderList();
+    fireEvent.click(await botaoProcessos('Empresa XYZ Ltda'));
+    await waitFor(() => expect(downloads).toEqual(['processos_por_reclamado_r2.pdf']));
+    const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]).startsWith('/reports/'));
+    expect(call[0]).toBe('/reports/processos-por-reclamado/r2');
+    expect(call[1]).toMatchObject({ credentials: 'include' });
+    expect(screen.queryByText(/detalhe-reclamado-page/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/reclamados');
+  });
+});

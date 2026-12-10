@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
-import { listLoadError } from '../../lib/api';
+import { apiDownload, listLoadError } from '../../lib/api';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { Badge } from '../../ui/Badge';
@@ -57,6 +57,11 @@ export const ReclamadoList: React.FC = () => {
     list.setFilters(form);
   };
 
+  const handleProcessosPorReclamado = async (e: React.MouseEvent, reclamadoId: string) => {
+    e.stopPropagation();
+    await apiDownload(`/reports/processos-por-reclamado/${reclamadoId}`, `processos_por_reclamado_${reclamadoId}.pdf`);
+  };
+
   const columns: DataTableColumn<ReclamadoListItem>[] = [
     {
       header: 'Tipo',
@@ -67,9 +72,19 @@ export const ReclamadoList: React.FC = () => {
     {
       header: 'Ações',
       cell: (r) => (
-        <Button type="button" variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/reclamados/${r.reclamado_id}`); }}>
-          Ver
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/reclamados/${r.reclamado_id}`); }}>
+            Ver
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            aria-label={`Gerar Processos por Reclamado para ${nomeExibido(r)}`}
+            onClick={(e) => handleProcessosPorReclamado(e, r.reclamado_id)}
+          >
+            Processos por Reclamado
+          </Button>
+        </div>
       ),
     },
   ];
