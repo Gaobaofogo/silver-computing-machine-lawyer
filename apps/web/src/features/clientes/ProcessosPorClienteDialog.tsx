@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { RadioGroupField } from '../../fields';
@@ -10,6 +10,8 @@ import type { ReclamadoProcessosPorCliente, ReclamadosProcessosPorClienteRespons
 interface ProcessosPorClienteDialogProps {
   cliente: { id: string; nome: string };
   onClose: () => void;
+  /** Avisado quando a geração do PDF começa (true) e termina sem fechar o diálogo (false). */
+  onGeneratingChange?: (generating: boolean) => void;
 }
 
 const reclamadoLabel = (r: ReclamadoProcessosPorCliente): string =>
@@ -17,7 +19,7 @@ const reclamadoLabel = (r: ReclamadoProcessosPorCliente): string =>
 
 const FORM_ID = 'processos-por-cliente-form';
 
-export const ProcessosPorClienteDialog: React.FC<ProcessosPorClienteDialogProps> = ({ cliente, onClose }) => {
+export const ProcessosPorClienteDialog: React.FC<ProcessosPorClienteDialogProps> = ({ cliente, onClose, onGeneratingChange }) => {
   const form = useForm<{ reclamado_id: string }>({ defaultValues: { reclamado_id: '' } });
   const selected = useWatch({ control: form.control, name: 'reclamado_id' }) || null;
   const { data, error, isLoading } = useQuery({
@@ -26,13 +28,28 @@ export const ProcessosPorClienteDialog: React.FC<ProcessosPorClienteDialogProps>
   });
   const reclamados = data?.reclamados ?? [];
 
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  const setBusy = (busy: boolean) => {
+    setGenerating(busy);
+    onGeneratingChange?.(busy);
+  };
+
   const gerar = async ({ reclamado_id: selected }: { reclamado_id: string }) => {
-    if (!selected) return;
-    await apiDownload(
-      `/reports/processos-por-cliente/${cliente.id}?id_reclamado=${encodeURIComponent(selected)}`,
-      `processos_por_cliente_${cliente.id}_${selected}.pdf`,
-    );
-    onClose();
+    if (!selected || generating) return;
+    setGenerateError(null);
+    setBusy(true);
+    try {
+      await apiDownload(
+        `/reports/processos-por-cliente/${cliente.id}?id_reclamado=${encodeURIComponent(selected)}`,
+        `processos_por_cliente_${cliente.id}_${selected}.pdf`,
+      );
+      onGeneratingChange?.(false);
+      onClose();
+    } catch (err) {
+      setGenerateError(apiErrorMessage(err, 'Erro ao gerar relatório de processos por cliente'));
+      setBusy(false);
+    }
   };
 
   let body: React.ReactNode;
@@ -58,11 +75,14 @@ export const ProcessosPorClienteDialog: React.FC<ProcessosPorClienteDialogProps>
     <Modal
       open
       onClose={onClose}
+      closeDisabled={generating}
       title={`Processos por Cliente — ${cliente.nome}`}
       footer={
         <>
-          <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button type="submit" form={FORM_ID} variant="primary" disabled={selected === null}>Gerar</Button>
+          <Button type="button" variant="outline" disabled={generating} onClick={onClose}>Cancelar</Button>
+          <Button type="submit" form={FORM_ID} variant="primary" disabled={selected === null || generating} aria-busy={generating}>
+            {generating ? 'Gerando...' : 'Gerar'}
+          </Button>
         </>
       }
     >
@@ -71,6 +91,7 @@ export const ProcessosPorClienteDialog: React.FC<ProcessosPorClienteDialogProps>
           {body}
         </form>
       </FormProvider>
+      {generateError && <p role="alert" className="text-error text-sm mt-3">Erro: {generateError}</p>}
     </Modal>
   );
 };

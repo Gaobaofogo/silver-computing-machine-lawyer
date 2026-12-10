@@ -83,7 +83,9 @@ export const ClienteList: React.FC = () => {
   const [contratoGerando, setContratoGerando] = useState(false);
   // Cliente cujo diálogo "Processos por Cliente" está aberto.
   const [processosCliente, setProcessosCliente] = useState<{ id: string; nome: string } | null>(null);
-  const reportBusy = downloading !== null || contratoGerando;
+  // Processos por Cliente do cliente aberto no diálogo está sendo gerado agora.
+  const [processosGerando, setProcessosGerando] = useState(false);
+  const reportBusy = downloading !== null || contratoGerando || processosGerando;
 
   const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
     e.stopPropagation();
@@ -106,6 +108,7 @@ export const ClienteList: React.FC = () => {
 
   const renderActions = (c: ClienteListItem) => {
     const contratoBusy = contratoGerando && contratoCliente?.id === c.cliente_id;
+    const processosBusy = processosGerando && processosCliente?.id === c.cliente_id;
     return (
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}>Ver</Button>
@@ -136,10 +139,11 @@ export const ClienteList: React.FC = () => {
         <Button
           variant="secondary"
           aria-label={`Gerar Processos por Cliente para ${c.nome_completo}`}
+          aria-busy={processosBusy}
           onClick={(e) => { e.stopPropagation(); setProcessosCliente({ id: c.cliente_id, nome: c.nome_completo }); }}
           disabled={reportBusy}
         >
-          Processos por Cliente
+          {processosBusy ? 'Gerando...' : 'Processos por Cliente'}
         </Button>
       </div>
     );
@@ -232,6 +236,7 @@ export const ClienteList: React.FC = () => {
         <ProcessosPorClienteDialog
           cliente={processosCliente}
           onClose={() => setProcessosCliente(null)}
+          onGeneratingChange={setProcessosGerando}
         />
       )}
     </section>

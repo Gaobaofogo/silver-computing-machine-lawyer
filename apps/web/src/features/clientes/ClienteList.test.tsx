@@ -571,4 +571,98 @@ describe('ClienteList — Processos por Cliente', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar' }));
     await waitFor(() => expect(downloads).toEqual(['processos_por_cliente_c1_r1.pdf']));
   });
+
+  const escolherEGerar = async (dialog: HTMLElement) => {
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[1]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gerar' }));
+  };
+
+  test('durante a geração mostra "Gerando..." e bloqueia novo clique', async () => {
+    let release!: () => void;
+    reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_cliente_c1_r2.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    const gerando = await within(dialog).findByRole('button', { name: 'Gerando...' });
+    expect(gerando).toBeDisabled();
+    expect(gerando).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(gerando);
+    expect(reportCalls()).toHaveLength(1);
+    release();
+    await waitFor(() => expect(downloads).toEqual(['processos_por_cliente_c1_r2.pdf']));
+  });
+
+  test('durante a geração os botões de relatório da lista ficam desabilitados', async () => {
+    let release!: () => void;
+    reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_cliente_c1_r2.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    // Com o diálogo aberto, o fundo fica aria-hidden (modal); a linha continua visível atrás dele.
+    const linha = screen.getByRole('button', { name: 'Gerar Processos por Cliente para João da Silva', hidden: true });
+    await waitFor(() => expect(linha).toHaveTextContent('Gerando...'));
+    expect(linha).toBeDisabled();
+    expect(linha).toHaveAttribute('aria-busy', 'true');
+    const outros = [
+      'Gerar Processos por Cliente para Maria Oliveira',
+      'Gerar Contrato por Cliente para João da Silva',
+      'Gerar Declaração de Hipossuficiência para Maria Oliveira',
+      'Gerar Procuração por Cliente para Maria Oliveira',
+    ].map((name) => screen.getByRole('button', { name, hidden: true }));
+    outros.forEach((b) => expect(b).toBeDisabled());
+    expect(outros[0]).toHaveTextContent('Processos por Cliente');
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(linha).toHaveTextContent('Processos por Cliente');
+    expect(linha).toBeEnabled();
+    outros.forEach((b) => expect(b).toBeEnabled());
+  });
+
+  test('durante a geração Cancelar, X e o fundo não fecham o diálogo', async () => {
+    let release!: () => void;
+    reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_cliente_c1_r2.pdf')); });
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    await within(dialog).findByRole('button', { name: 'Gerando...' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    fireEvent.click(dialog.querySelector('[aria-hidden="true"]')!);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(downloads).toEqual(['processos_por_cliente_c1_r2.pdf']));
+  });
+
+  test('erro na geração mostra o detail do backend no diálogo, mantém aberto e libera a lista', async () => {
+    reportResponse = () => Promise.resolve(okJson({ detail: 'Nenhum processo deste cliente contra este reclamado' }, 404));
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Erro: Nenhum processo deste cliente contra este reclamado');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Gerar' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Gerar Contrato por Cliente para João da Silva', hidden: true })).toBeEnabled();
+    expect(downloads).toEqual([]);
+  });
+
+  test('401 na geração redireciona para /login', async () => {
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as any);
+    reportResponse = () => Promise.resolve(okJson({ detail: 'não autenticado' }, 401));
+    renderList();
+    const dialog = await abrirDialogo();
+    await escolherEGerar(dialog);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+  });
+
+  test('"Cancelar" fecha o diálogo sem gerar', async () => {
+    renderList();
+    const dialog = await abrirDialogo();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(reportCalls()).toHaveLength(0);
+    expect(downloads).toEqual([]);
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+  });
 });
