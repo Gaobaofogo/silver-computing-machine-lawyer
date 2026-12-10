@@ -410,6 +410,89 @@ def test_rodape_com_data_por_extenso_e_pagina(referencia):
     assert "Página 1 de 1" in pagina
 
 
+# --- Paginação ------------------------------------------------------------------
+
+TIMBRE_NOME = "Setor Jurídico - Diniz Macedo Advogados"
+TITULO = "Processo por Reclamado"
+
+
+def _observacoes_longas(n):
+    base = "Observação longa do processo com acentuação: ação, réu, autuação. "
+    return (base * (n // len(base) + 1))[:n]
+
+
+def _reclamado_com_processos(client, quantidade, observacao=None):
+    rid = _seed_reclamado()
+    cid = _criar_cliente(client)
+    numeros = [f"{i:07d}-{i:02d}.2026.5.21.0001" for i in range(1, quantidade + 1)]
+    for i, numero in enumerate(numeros):
+        _seed_processo(cid, rid, numero=numero, data_autua=date(2026, 1, 1) + timedelta(days=i),
+                       observacao=observacao)
+    r = _relatorio(client, rid)
+    assert r.status_code == 200, r.text
+    return r.content, numeros
+
+
+def _verifica_paginacao(pdf, numeros):
+    paginas = _paginas(pdf)
+    total = len(paginas)
+    for i, texto in enumerate(paginas, start=1):
+        assert f"Página {i} de {total}" in texto
+        # Toda página tem o título; só a primeira tem o timbre.
+        assert TITULO in texto
+    assert TIMBRE_NOME in paginas[0]
+    for texto in paginas[1:]:
+        assert TIMBRE_NOME not in texto
+
+    # Cada Processo aparece uma única vez, e sua ficha inteira na mesma página.
+    texto_por_pagina = [_sem_espacos(t) for t in paginas]
+    for numero in numeros:
+        onde = [n for n, t in enumerate(texto_por_pagina, start=1) if numero in t]
+        assert len(onde) == 1, (numero, onde)
+    trechos = _trechos(pdf)
+    rotulos_por_pagina = {n: [t for m, _, _, t in trechos if m == n] for n in range(1, total + 1)}
+    for n, textos in rotulos_por_pagina.items():
+        fichas = sum(t == "Identificação do Processo" for t in textos)
+        assert sum(t == "Observações" for t in textos) == fichas, n
+
+    # Título de continuação acima da primeira ficha; nada invade o rodapé.
+    for n in range(2, total + 1):
+        titulo_y = min(y for m, y, _, t in trechos if m == n and t == TITULO)
+        assert all(y > titulo_y for m, y, _, t in trechos if m == n and t != TITULO)
+    for n, y, _, t in trechos:
+        if not (t.startswith("Página") or DATA_EXTENSO.search(t)):
+            assert y < 800, (n, y, t)
+    return paginas
+
+
+def test_oito_processos_ocupam_varias_paginas(client):
+    pdf, numeros = _reclamado_com_processos(client, 8)
+
+    paginas = _verifica_paginacao(pdf, numeros)
+
+    assert len(paginas) >= 2
+    assert f"Página {len(paginas)} de {len(paginas)}" in paginas[-1]
+
+
+@pytest.mark.parametrize("quantidade", [3, 4, 5])
+def test_observacoes_de_2000_caracteres_nunca_dividem_a_ficha(client, quantidade):
+    pdf, numeros = _reclamado_com_processos(client, quantidade, _observacoes_longas(2000))
+
+    paginas = _verifica_paginacao(pdf, numeros)
+
+    # Uma ficha com ~25 linhas de Observações ocupa mais de meia página: uma por página.
+    assert len(paginas) == quantidade
+
+
+# Observações de 1 a 25 linhas para a quebra de página cair em alturas variadas,
+# inclusive rente ao rodapé.
+@pytest.mark.parametrize("linhas", range(1, 26, 2))
+def test_quebra_de_pagina_com_observacoes_de_tamanhos_variados(client, linhas):
+    observacao = "\n".join(f"linha {i} das observações" for i in range(1, linhas + 1))
+    pdf, numeros = _reclamado_com_processos(client, 4, observacao)
+
+    _verifica_paginacao(pdf, numeros)
+
 # --- Erros ----------------------------------------------------------------------
 
 MSG_RECLAMADO_404 = "Reclamado não encontrado ou não pertence ao seu escritório"
