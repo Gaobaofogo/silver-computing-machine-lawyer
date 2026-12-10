@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -17,9 +17,9 @@
 
 ## Acceptance criteria
 
-- [ ] Contract, letterhead per Escritório, all labels, Rito line, pf/pj Reclamado, autor, values ("28/04/2026", "100.000,00", "1.234.567,89"), Observações, ordering, tenant filtering — per spec
-- [ ] Assistente: label kept, amount absent; advogado and admin self-linked as advogado: amount present
-- [ ] All error cases from the spec
-- [ ] With and without logo; Carlito embedded
-- [ ] Tests at the HTTP seam in a new `apps/api/tests/test_api_processos_por_reclamado.py` (pypdf), prior art `test_api_contrato_por_cliente.py`
-- [ ] Declaração, Procuração and Contrato suites pass unchanged; full backend suite passes
+- [x] Contract, letterhead per Escritório, all labels, Rito line, pf/pj Reclamado, autor, values ("28/04/2026", "100.000,00", "1.234.567,89"), Observações, ordering, tenant filtering — per spec
+- [x] Assistente: label kept, amount absent; advogado and admin self-linked as advogado: amount present
+- [x] All error cases from the spec
+- [x] With and without logo; Carlito embedded
+- [x] Tests at the HTTP seam in a new `apps/api/tests/test_api_processos_por_reclamado.py` (pypdf), prior art `test_api_contrato_por_cliente.py`
+- [x] Declaração, Procuração and Contrato suites pass unchanged; full backend suite passes
