@@ -1002,6 +1002,37 @@ def relatorio_processos_por_reclamado(
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
+
+@app.get(
+    "/reports/processos-por-cliente/{id_cliente}/reclamados",
+    dependencies=[Depends(require_vinculo())],
+)
+def relatorio_processos_por_cliente_reclamados(
+    id_cliente: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Reclamados selecionáveis no diálogo do Processos por Cliente (qualquer vínculo).
+
+    Um item por Reclamado contra o qual o Cliente tem Processos no escritório,
+    com a contagem; só o nome de exibição, nunca documentos, valores ou observações.
+    """
+    cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
+    _get_cliente_do_escritorio(db, cliente_uuid, user)
+
+    opcoes: dict[str, dict] = {}
+    for _, reclamado in list_processos_do_cliente(db, user["escritorio_id"], cliente_uuid):
+        if reclamado is None:
+            continue
+        reclamado_id = str(reclamado.reclamado_id)
+        opcao = opcoes.setdefault(reclamado_id, {
+            "reclamado_id": reclamado_id,
+            "nome": reclamado_display_name(reclamado),
+            "quantidade_processos": 0,
+        })
+        opcao["quantidade_processos"] += 1
+    return {"reclamados": sorted(opcoes.values(), key=lambda o: o["nome"].casefold())}
+
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
 def admin_logs_acesso(
     busca: str | None = None,
