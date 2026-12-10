@@ -146,6 +146,28 @@ def list_processos_do_cliente(session, escritorio_id, cliente_id):
     return list(session.exec(stmt))
 
 
+def list_reclamados_do_cliente(session, escritorio_id, cliente_id):
+    """Reclamados contra os quais o Cliente tem Processos no tenant, com a contagem.
+
+    Um dict por Reclamado: `reclamado_id`, `nome` (nome de exibição) e
+    `quantidade_processos`. Ordem: nome sem distinção de caixa; empates por
+    `reclamado_id`. Processos sem Reclamado ficam de fora.
+    """
+    from apps.api.src.services.access_report import reclamado_display_name
+    opcoes: dict[str, dict] = {}
+    for _, reclamado in list_processos_do_cliente(session, escritorio_id, cliente_id):
+        if reclamado is None:
+            continue
+        reclamado_id = str(reclamado.reclamado_id)
+        opcao = opcoes.setdefault(reclamado_id, {
+            "reclamado_id": reclamado_id,
+            "nome": reclamado_display_name(reclamado),
+            "quantidade_processos": 0,
+        })
+        opcao["quantidade_processos"] += 1
+    return sorted(opcoes.values(), key=lambda o: (o["nome"].casefold(), o["reclamado_id"]))
+
+
 def list_processos_do_reclamado(session, escritorio_id, reclamado_id, cliente_id=None):
     """Processos de um Reclamado no tenant, com o Cliente de cada um (ou None).
 
