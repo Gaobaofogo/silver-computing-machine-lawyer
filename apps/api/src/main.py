@@ -343,7 +343,7 @@ def listar_processos(
     rows, total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
-        cliente=(cliente or "").strip() or None, reclamado=(reclamado or "").strip() or None,
+        cliente=cliente, reclamado=reclamado,
         limit=page.limit, offset=page.offset,
     )
     processos = []

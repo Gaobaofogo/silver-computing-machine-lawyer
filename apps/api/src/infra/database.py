@@ -5,6 +5,17 @@ def _like(column, term: str):
     return column.ilike(f"%{escaped}%", escape="\\")
 
 
+def _nome_exibido_reclamado():
+    """Expressão SQL do nome de exibição do Reclamado: razão social da PJ
+    (ou o nome, se a PJ não tem razão), nome da PF; nunca NULL."""
+    from sqlalchemy import case, func
+    from apps.api.src.models.reclamado import Reclamado
+    return case(
+        (Reclamado.tipo == "pj", func.coalesce(Reclamado.razao, Reclamado.nome, "")),
+        else_=func.coalesce(Reclamado.nome, ""),
+    )
+
+
 def _as_uuid(value):
     """Converte str/UUID para UUID (tenant ids chegam como str do request)."""
     from uuid import UUID
@@ -104,29 +115,36 @@ def list_processos(
 
     `cliente`/`reclamado`: parte do nome (sem diferenciar caixa) do Cliente
     (`nome_completo`) ou do Reclamado (nome de exibição) do mesmo escritório;
-    Processos sem essa parte ficam de fora só quando o filtro é dado.
+    Processos sem essa parte ficam de fora só quando o filtro é dado. Espaços
+    nas pontas são ignorados; valor vazio ou só espaços não filtra.
 
     Ordem: mais recentes primeiro (`created_at` desc), `processo_id` como
     desempate (ADR-0012). Sem `limit` devolve tudo; `limit=0` só o total.
     """
+    from apps.api.src.models.cliente import Cliente
     from apps.api.src.models.processo import Processo
+    from apps.api.src.models.reclamado import Reclamado
     from uuid import UUID
     tenant = _as_uuid(escritorio_id)
     stmt = select(Processo).where(Processo.id_escritorio == tenant)
-    if cliente:
-        from apps.api.src.models.cliente import Cliente
-        stmt = stmt.join(
-            Cliente,
-            (Cliente.cliente_id == Processo.id_cliente) & (Cliente.escritorio_id == tenant),
-        ).where(_like(Cliente.nome_completo, cliente))
-    if reclamado:
-        from sqlalchemy import case
-        from apps.api.src.models.reclamado import Reclamado
-        nome_exibido = case((Reclamado.tipo == "pj", Reclamado.razao), else_=Reclamado.nome)
-        stmt = stmt.join(
-            Reclamado,
-            (Reclamado.reclamado_id == Processo.id_reclamado) & (Reclamado.escritorio_id == tenant),
-        ).where(_like(nome_exibido, reclamado))
+
+    def parte_com_nome(stmt, parte, liga_ao_processo, nome, termo):
+        """Só Processos cuja `parte` (do mesmo escritório) tem `termo` em `nome`."""
+        termo = (termo or "").strip()
+        if not termo:
+            return stmt
+        return stmt.join(
+            parte, liga_ao_processo & (parte.escritorio_id == tenant),
+        ).where(_like(nome, termo))
+
+    stmt = parte_com_nome(
+        stmt, Cliente, Cliente.cliente_id == Processo.id_cliente,
+        Cliente.nome_completo, cliente,
+    )
+    stmt = parte_com_nome(
+        stmt, Reclamado, Reclamado.reclamado_id == Processo.id_reclamado,
+        _nome_exibido_reclamado(), reclamado,
+    )
     if area is not None:
         stmt = stmt.where(Processo.id_area == area)
     if rito is not None:
@@ -920,7 +938,6 @@ def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, raza
     `reclamado_id` como desempate (ADR-0012). Os filtros se somam; CPF e CNPJ
     são cifrados (ADR-0009), então são filtrados em Python.
     """
-    from sqlalchemy import case, func
     from apps.api.src.models.reclamado import Reclamado
 
     stmt = select(Reclamado).where(Reclamado.escritorio_id == _as_uuid(escritorio_id))
@@ -930,11 +947,7 @@ def list_reclamados(session, escritorio_id, tipo=None, cpf=None, cnpj=None, raza
         stmt = stmt.where(_like(Reclamado.nome, nome))
     if razao:
         stmt = stmt.where(_like(Reclamado.razao, razao))
-    nome_exibido = case(
-        (Reclamado.tipo == "pj", func.coalesce(Reclamado.razao, Reclamado.nome, "")),
-        else_=func.coalesce(Reclamado.nome, ""),
-    )
-    stmt = stmt.order_by(nome_exibido, Reclamado.reclamado_id)
+    stmt = stmt.order_by(_nome_exibido_reclamado(), Reclamado.reclamado_id)
 
     def keep(r):
         return (not cpf or _doc_matches(r.cpf, cpf)) and (not cnpj or _doc_matches(r.cnpj, cnpj))
