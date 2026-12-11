@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiDownload, apiErrorMessage, listLoadError } from '../../lib/api';
+import { listLoadError } from '../../lib/api';
+import { useReportDownload } from '../../hooks/useReportDownload';
 import { Area, Rito } from '../../types/api';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
@@ -79,20 +80,13 @@ export const ProcessoList: React.FC = () => {
   };
 
   // Processo cujo relatório está sendo gerado agora; um por vez.
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
 
-  const handleExportPdf = async (processoId: string) => {
-    setDownloadError(null);
-    setDownloadingId(processoId);
-    try {
-      await apiDownload(`/reports/processo/${processoId}`, `processo_${processoId}.pdf`);
-    } catch (err) {
-      setDownloadError(apiErrorMessage(err, 'Erro ao gerar o relatório do processo'));
-    } finally {
-      setDownloadingId(null);
-    }
-  };
+  const handleExportPdf = (processoId: string) =>
+    download(
+      processoId, `/reports/processo/${processoId}`, `processo_${processoId}.pdf`,
+      'Erro ao gerar o relatório do processo',
+    );
 
   const columns: DataTableColumn<ProcessoListItem>[] = [
     { header: 'Número CNJ', cell: (p) => p.numero_processo },

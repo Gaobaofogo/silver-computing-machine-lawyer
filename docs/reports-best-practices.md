@@ -59,7 +59,7 @@ O sistema FastAPI gera PDFs programáticos via **ReportLab**, um endpoint por re
 | **Floating-point no valor da causa** | `float(valor)` causa erro de precisão em valores monetários. | Usar `Decimal(str(value))` ou converter a string diretamente; ou manter valor como `money` no PostgreSQL e ler como `Decimal`. |
 | **Falta de fontes Unicode** | Fontes DejaVu (`/usr/share/fonts/truetype/dejavu/`) não instaladas no host. PDF aparece em fonte padrão (Times/Arial) sem acentos. | Usar a Carlito empacotada (`select_fonts()` de `access_report`), que cai em `ensure_fonts()` sem os TTFs. |
 | **Renderização de anotações Mermaid** | `note right of ...` no diagramma dentro do PDF pode renderizar mal em GitHub/GitLab dependendo da versão do viewer. | Testar em `mermaid.live`; se houver anotações críticas, removê-las ou mover para legenda externa. |
-| **Isolamento cross-tenant (404 fora do escritório)** | `require_vinculo()` + `_tenant_matches(user["escritorio_id"], row)` retorna 404 se o usuário tentar acessar dados de outro escritório. | Garantir que toda rota `/reports/...` inclua `user=Depends(current_user)` e `db: Session = Depends(get_db)`. |
+| **Isolamento cross-tenant (404 fora do escritório)** | `require_vinculo()` + `_tenant_matches(row.escritorio_id, user)` retorna 404 se o usuário tentar acessar dados de outro escritório. | Garantir que toda rota `/reports/...` inclua `user=Depends(current_user)` e `db: Session = Depends(get_db)`. |
 | **Assistente não pode criar/alterar `valor_causa`** | Linha 115-116 (`put_cliente`) e linha 655-656 (`pop("valor_causa")`) removem o campo para assistente. | Documentar nos docs que assistente tem leitura-restrita de `valor_causa`. Se necessário, criar rota separada com `require_role("advogado", "admin")`. |
 | **Overflow de `money` (PostgreSQL)** | `money` do PostgreSQL tem range ~±79 trilhões. Se processo tiver causa > 79T, o DB overflowa silenciosamente. | Documentar limite `<0..99999999.99>`; validar no serviço antes de persistir. |
 | **Timestamps sem timezone** | `datetime.now(timezone.utc)` no footer; alguns campos de `createdAt/updatedAt` assumem UTC mas não declaram explicitamente. | Explicitamente anotar `tz=timezone.utc` nos modelos e documentar que todos os timestamps são UTC. |
@@ -125,7 +125,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
 - **Logotipo:** lido do arquivo em `REPORT_LOGO_PATH` (variável de ambiente) e centralizado no eixo do timbre. Sem a variável, com arquivo ilegível (registra um aviso no log, sem o conteúdo) ou com imagem inválida, o relatório sai sem logo e o texto do timbre sobe para o espaço da caixa.
 
-**Fontes:** a Declaração de Hipossuficiência usa primeiro a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/`. Se os TTFs não existirem, cai na cadeia de `_ensure_fonts()` (DejaVuSans → Vera → Helvetica) via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada.
+**Fontes:** Todo relatório do Access (Declaração de Hipossuficiência, Procuração, Contrato, Processos por Reclamado/Cliente e Relatório do Processo) usa a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/` e selecionada por `select_fonts()` de `apps/api/src/services/access_report.py`. Sem os TTFs, cai na cadeia DejaVuSans → Vera → Helvetica via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada.
 
 ### Checklist reutilizável (copie para cada nova spec de relatório)
 
@@ -202,7 +202,7 @@ curl -b "access_token=<jwt>" -o processo.pdf "http://localhost:8000/reports/proc
 
 ### Bibliotecas Utilizadas
 - **ReportLab** (pure Python, alta controle, sem deps externas)
-- Fontes DejaVuSans/DejaVuSerif (disponíveis em imagens Docker/Linux, suportam acentos e caracteres especiais do português)
+- Fonte Carlito empacotada via `access_report` (fallback `ensure_fonts()`: DejaVuSans → Vera → Helvetica); ver **Fontes** acima
 
 ### Exemplos de Uso
 ```bash

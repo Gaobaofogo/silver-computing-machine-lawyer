@@ -116,9 +116,9 @@ All measured from the reference PDF (A4 595.4 × 842 pt). `y` = baseline measure
 | Element | Font | x | y (baseline) |
 |---|---|---|---|
 | Letterhead (shared) | — | — | name 102.4, address 116.7, phone 127.6, rule 134.3 |
-| "Ação sobre … - Rito …" | regular 14, centered | page center | 172.4 |
-| "Identificação do número do Processo" | regular 9, centered | page center | 195.9 |
-| número do processo | bold 14, centered | page center | 215.2 |
+| "Ação sobre … - Rito …" | regular 14, centered | centre 293.2 | 172.4 |
+| "Identificação do número do Processo" | regular 9, centered | centre 299.3 | 195.9 |
+| número do processo | bold 14, centered | centre 297.7 | 215.2 |
 | rule under número | 0.12 pt | 170.2 → 428.4 | 220.9 |
 | row 1 labels: Autor / CPF | regular 9 | 54.6 / 355.2 | 277.5 |
 | row 1 values | bold 11 | 54.6 / 355.2 | 293.0 |
@@ -127,10 +127,12 @@ All measured from the reference PDF (A4 595.4 × 842 pt). `y` = baseline measure
 | row 3 labels: Área / Data / Valor / Nome do rito | regular 9 | 54.6 / 267.8 / 355.2 / 437.4 | 356.8 |
 | row 3 values | bold 11 | 54.6 / 267.8 / 355.2 / 437.4 | 372.5 |
 | "Observações" label | regular 9 | 54.6 | 396.0 |
-| observações text | bold 11, leading 13.45 | 54.6, width ≈ 491.7 | first line 411.8 |
+| observações text | bold 11, leading 13.45 | 54.6, width 472 | first line 411.8 |
 | footer rule | 0.1 pt | 42.5 → 558.9 | 786.7 |
 | footer date (left) / "Página 1 de 1" (right-aligned) | regular 9 | 46.0 / right edge 551.7 | 799.2 |
 
+- The three headings are not centred on the common page axis (≈ 300.5): in the reference each box has its own centre, measured as 293.2 (heading line), 299.3 (label) and 297.7 (número). The code uses those centres, which put the text starts at 158.8 / 231.4 / 217.2 as in the reference.
+- The Observações width is 472 pt, not the reference box (≈ 491.7 pt): with Carlito the reference sample only breaks like Access ("conhecido como" | "numeração automática") between 457.2 and 487.6 pt, so the code uses the middle of that range.
 - The footer here sits higher than in the Processos-por-Reclamado report (rule 786.7 / text 799.2, versus 804.7 / 817.2). Pass these values through the existing `draw_footer` parameters; don't change the shared defaults.
 - Single-line values are cut to their column width without ellipsis, using the same fit rule as the Processos-por-Reclamado layout. Column widths run to the next column minus a 5 pt gap; the last column runs to the right margin.
 - Observações wrap at the width above. Check the width against the reference: its sample text must break after "conhecido como" and after "numeração automática". Text that would cross the footer is cut at the last line that fits. With 2000 characters at 11 pt this doesn't happen, but the guard keeps the page single.

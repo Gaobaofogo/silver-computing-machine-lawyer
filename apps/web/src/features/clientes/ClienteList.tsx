@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiDownload, apiErrorMessage, listLoadError } from '../../lib/api';
+import { listLoadError } from '../../lib/api';
+import { useReportDownload } from '../../hooks/useReportDownload';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
 import type { ClienteRef } from './ClienteReportDialog';
@@ -79,26 +80,18 @@ export const ClienteList: React.FC = () => {
   useEffect(() => setForm(list.filters), [list.filters]);
 
   // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
-  const [downloading, setDownloading] = useState<{ clienteId: string; report: ReportKind } | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const { downloading, error: downloadError, download } =
+    useReportDownload<{ clienteId: string; report: ReportKind }>();
   // Diálogo de relatório aberto (qual relatório + cliente); um por vez.
   const [dialog, setDialog] = useState<{ kind: DialogKind; cliente: ClienteRef } | null>(null);
   // O relatório do diálogo aberto está sendo gerado agora.
   const [dialogGerando, setDialogGerando] = useState(false);
   const reportBusy = downloading !== null || dialogGerando;
 
-  const handleReport = async (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
+  const handleReport = (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
     e.stopPropagation();
     const { path, fallbackName, errorMessage } = REPORTS[report];
-    setDownloadError(null);
-    setDownloading({ clienteId, report });
-    try {
-      await apiDownload(path(clienteId), fallbackName(clienteId));
-    } catch (err) {
-      setDownloadError(apiErrorMessage(err, errorMessage));
-    } finally {
-      setDownloading(null);
-    }
+    return download({ clienteId, report }, path(clienteId), fallbackName(clienteId), errorMessage);
   };
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
