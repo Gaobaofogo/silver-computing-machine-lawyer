@@ -351,6 +351,13 @@ class BaselineParagraph:
         self._para.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
 
 
+def fit_text(text: str, font: str, size: float, width: float) -> str:
+    """Corta `text` para caber em `width` numa linha (como o Access, sem reticências)."""
+    while text and stringWidth(text, font, size) > width:
+        text = text[:-1]
+    return text
+
+
 def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: float,
                 number_right: float, rule_right: float = RIGHT_MARGIN,
                 left_text: str = "", left_x: float = LEFT_MARGIN) -> None:
@@ -546,19 +553,20 @@ class UnreadablePartyError(SensitiveDataError):
 
 
 def build_processos_por_reclamado(
-    reclamado: Reclamado,
+    reclamado: Reclamado | None,
     processos: Sequence[tuple[Processo, Cliente | None]],
     mostrar_valor_causa: bool,
 ) -> tuple[DadosReclamadoRelatorio, list[DadosProcessoReclamado]]:
     """Reclamado + [(Processo, Cliente)] → DTOs do relatório Processos por Reclamado.
 
-    O valor da causa sai vazio quando `mostrar_valor_causa` é falso (assistente).
-    Levanta `UnreadablePartyError` indicando qual documento não pôde ser decifrado.
+    O valor da causa sai vazio quando `mostrar_valor_causa` é falso (assistente);
+    sem Reclamado (ou Cliente), os campos dele saem vazios. Levanta
+    `UnreadablePartyError` indicando qual documento não pôde ser decifrado.
     """
     try:
         dados_reclamado = DadosReclamadoRelatorio(
             nome=reclamado_display_name(reclamado),
-            documento=_reclamado_documento(reclamado),
+            documento=_reclamado_documento(reclamado) if reclamado else "",
         )
     except SensitiveDataError as exc:
         raise UnreadablePartyError("reclamado") from exc
@@ -583,3 +591,17 @@ def build_processos_por_reclamado(
             observacoes=processo.observacao or "",
         ))
     return dados_reclamado, itens
+
+
+def build_relatorio_processo(
+    processo: Processo, cliente: Cliente | None, reclamado: Reclamado | None,
+    mostrar_valor_causa: bool,
+) -> tuple[DadosReclamadoRelatorio, DadosProcessoReclamado]:
+    """Um Processo (com Cliente e Reclamado, cada um opcional) → DTOs do Relatório do Processo.
+
+    Mesmas regras de `build_processos_por_reclamado`, para um único Processo.
+    """
+    dados_reclamado, [dados_processo] = build_processos_por_reclamado(
+        reclamado, [(processo, cliente)], mostrar_valor_causa,
+    )
+    return dados_reclamado, dados_processo

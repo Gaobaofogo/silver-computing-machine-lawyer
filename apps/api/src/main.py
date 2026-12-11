@@ -65,6 +65,7 @@ from apps.api.src.services.access_report import (
     build_objeto_contrato,
     build_outorgado,
     build_processos_por_reclamado,
+    build_relatorio_processo,
     build_report_inputs,
     build_timbre,
     read_report_logo,
@@ -78,6 +79,7 @@ from apps.api.src.services.processos_por_reclamado import (
     TITLE_POR_CLIENTE,
     generate_processos_por_reclamado,
 )
+from apps.api.src.services.relatorio_processo import generate_relatorio_processo
 from apps.api.src.services.report_format import format_area, format_rito
 
 app.add_middleware(LGPDAuditMiddleware)
@@ -692,71 +694,6 @@ def resetar_senha_usuario(id: str, db: Session = Depends(get_db)):
 def health():
     return {"status": "ok", "project": "judis-advocacia"}
 
-@app.get("/api/reports/generate", dependencies=[Depends(require_vinculo())])
-def generate_process_report(
-    area: str | None = None,
-    rito: str | None = None,
-    status: str | None = None,
-    id_reclamado: str | None = None,
-    page: int = 1,
-    user=Depends(current_user),
-    db: Session = Depends(get_db)
-):
-    """Gera relatório PDF de processos com filtros via query params.
-
-    Report: /api/reports/generate?area=Trabalhista&rito=Ordinario&status=Em+Andamento&page=1
-    Cada report deve ter uma URL específica (ex.: clientes, movimentos, etc).
-    """
-    from apps.api.src.services.report import ReportService
-    from apps.api.src.models.processo import Area, Rito, StatusProcesso
-    from apps.api.src.infra.database import list_processos
-    
-    service = ReportService()
-    
-    # Converte query params para enums (se fornecidos)
-    area_enum = None
-    if area is not None:
-        try:
-            area_enum = Area(area)
-        except ValueError:
-            raise HTTPException(status_code=400, detail=f"area invalida: {area}")
-    
-    rito_enum = None
-    if rito is not None:
-        try:
-            rito_enum = Rito(rito)
-        except ValueError:
-            raise HTTPException(status_code=400, detail=f"rito invalida: {rito}")
-    
-    status_enum = None
-    if status is not None:
-        try:
-            status_enum = StatusProcesso(status)
-        except ValueError:
-            raise HTTPException(status_code=400, detail=f"status invalido: {status}")
-    
-    # Busca processos do tenant com filtros
-    rows, _total = list_processos(
-        db, user["escritorio_id"], area=area_enum, rito=rito_enum,
-        status=status_enum, id_reclamado=id_reclamado,
-    )
-    
-    processos = []
-    for row in rows:
-        item = {**processo_to_dict(row), "id": row.processo_id}
-        if user["role"] == "assistente":
-            item.pop("valor_causa", None)
-        processos.append(item)
-    
-    # Gera PDF
-    pdf_bytes = service.generate_process_summary(processos, [], [], [])
-    
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": "attachment; filename=relatorio_processos.pdf"}
-    )
-
 @app.get("/reports/hipossufencia/{id_cliente}", dependencies=[Depends(require_vinculo())])
 def relatorio_hipossufencia(
     id_cliente: str,
@@ -1069,6 +1006,51 @@ def relatorio_processos_por_cliente(
     return _processos_por_reclamado_pdf(
         db, user, reclamado, processos, TITLE_POR_CLIENTE,
         f"processos_por_cliente_{cliente_uuid}_{reclamado_uuid}.pdf",
+    )
+
+
+@app.get("/reports/processo/{id_processo}", dependencies=[Depends(require_vinculo())])
+def relatorio_processo(
+    id_processo: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db)
+):
+    """Gera o Relatório do Processo em PDF (qualquer vínculo; `RptProcessoPorCliente`).
+
+    Cliente e Reclamado só entram se forem do escritório do usuário; ausentes,
+    seus campos saem em branco. Para assistentes o valor da causa sai em branco.
+    """
+    processo_uuid = _parse_uuid(id_processo, "id_processo")
+    processo = get_processo(db, str(processo_uuid))
+    if processo is None or not _tenant_matches(processo.id_escritorio, user):
+        raise HTTPException(
+            status_code=404, detail="Processo não encontrado ou não pertence ao seu escritório",
+        )
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+
+    cliente = get_cliente(db, str(processo.id_cliente)) if processo.id_cliente else None
+    if cliente is not None and not _tenant_matches(cliente.escritorio_id, user):
+        cliente = None
+    reclamado = get_reclamado(db, processo.id_reclamado) if processo.id_reclamado else None
+    if reclamado is not None and not _tenant_matches(reclamado.escritorio_id, user):
+        reclamado = None
+
+    try:
+        dados_reclamado, dados_processo = build_relatorio_processo(
+            processo, cliente, reclamado, mostrar_valor_causa=user["role"] != "assistente",
+        )
+    except UnreadablePartyError as exc:
+        raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
+    pdf_bytes = generate_relatorio_processo(
+        build_timbre(escritorio, read_report_logo()), dados_reclamado, dados_processo,
+        datetime.now(ZoneInfo("America/Fortaleza")),
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename=processo_{processo_uuid}.pdf"},
     )
 
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -15,6 +15,6 @@
 
 ## Acceptance criteria
 
-- [ ] Every backend case in the spec's Testing Decisions, at the HTTP seam, in a new `apps/api/tests/test_api_relatorio_processo.py` (pypdf), prior art `test_api_processos_por_reclamado.py`
-- [ ] `GET /api/reports/generate` returns 404
-- [ ] Other report suites pass unchanged; full backend suite passes
+- [x] Every backend case in the spec's Testing Decisions, at the HTTP seam, in a new `apps/api/tests/test_api_relatorio_processo.py` (pypdf), prior art `test_api_processos_por_reclamado.py`
+- [x] `GET /api/reports/generate` returns 404
+- [x] Other report suites pass unchanged; full backend suite passes

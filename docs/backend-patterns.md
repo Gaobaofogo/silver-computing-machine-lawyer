@@ -295,48 +295,19 @@ Quando implementar, usar `/tdd` + `/code-review` com dois eixos:
 
 Esta seção documenta o endpoint para geração de relatórios PDF via backend FastAPI, usando a biblioteca **ReportLab**.
 
-### 13.1 Endpoint
+### 13.1 Endpoints
 
-```
-GET /api/reports/generate
-```
-
-### 13.2 Parâmetros de Query
-
-| Parâmetro | Tipo | Descrição |
-|-----------|------|-----------|
-| `area` | `str` | Filtro por área jurídica (ex.: `Trabalhista`, `Civel`, `Previdenciario`). |
-| `rito` | `str` | Filtro por rito processual (ex.: `Ordinario`, `Sumario`, `Especial`). |
-| `status` | `str` | Filtro por status do processo (`Cadastrado`, `Em Andamento`, `Concluido`, `Arquivado`). |
-| `id_reclamado` | `str` | Filtro por ID do reclamado. |
-| `page` | `int` (padrão: `1`) | Número da página para paginação (suportado para futuras expansões). |
-
-### 13.3 Resposta
-
-- **Content-Type**: `application/pdf`
-- **Headers**: `Content-Disposition: attachment; filename=relatorio_processos.pdf`
-- **Body**: Bytes do arquivo PDF formatado com:
-  - Cabeçalho com título e período
-  - Tabela com colunas: ID Processo, Número, Cliente, Reclamado, Escritório, Área, Rito, Status, Valor (R$), Data Autuação, Último Movimento, Observação
-  - Rodapé com data/hora de geração
-  - FONTES: DejaVuSans / DejaVuSerif (Unicode compatível com português)
+Um endpoint por relatório sob `/reports` (ex.: `GET /reports/processo/{id_processo}`, o Relatório do Processo). Contratos, erros e layout de cada um ficam em `docs/reports-best-practices.md` e nas specs em `docs/specs/`.
 
 ### 13.4 Bibliotecas Utilizadas
 
 - **ReportLab** (pure Python, alta controle, sem deps externas)
 - Fontes DejaVuSans/DejaVuSerif (disponíveis em imagens Docker/Linux, suportam acentos e caracteres especiais do português)
 
-### 13.5 Exemplos de Uso
+### 13.5 Exemplo de Uso
 
 ```bash
-# Relatório completo de todos os processos
-curl -O http://localhost:8000/api/reports/generate
-
-# Relatório filtrado por área e status
-curl "http://localhost:8000/api/reports/generate?area=Trabalhista&status=Em+Andamento"
-
-# Relatório com paginação (exemplo - ainda retorna todo conjunto para simplicity)
-curl "http://localhost:8000/api/reports/generate?page=1"
+curl -b "access_token=<jwt>" -o processo.pdf "http://localhost:8000/reports/processo/<id_processo>"
 ```
 
 ### 13.6 Tarefas Futuras
