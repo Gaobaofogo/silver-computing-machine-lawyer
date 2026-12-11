@@ -17,15 +17,16 @@ interface ExportButtonsProps {
   loadRows?: () => Promise<ExportRow[]>;
   /** Columns (in order) to include in the CSV. */
   columns: string[];
-  /** Disable both buttons (e.g. while loading or when there is no data). */
+  /** Disable the export buttons (e.g. while loading or when there is no data). */
   disabled?: boolean;
-  /** Mostra o botão "Exportar PDF" (padrão). Processos exporta o PDF por linha. */
-  pdf?: boolean;
+  /** Mostra o botão "Exportar PDF" (padrão `true`); `false` deixa só o CSV. */
+  showPdf?: boolean;
 }
 
 /**
- * ExportButtons — par "Exportar CSV" + "Exportar PDF" das listas. O PDF é uma
- * tabela com as mesmas linhas do CSV, impressa pelo diálogo do navegador.
+ * ExportButtons — "Exportar CSV" e, salvo `showPdf={false}`, "Exportar PDF"
+ * das listas. O PDF é uma tabela com as mesmas linhas do CSV, impressa pelo
+ * diálogo do navegador.
  */
 export const ExportButtons: React.FC<ExportButtonsProps> = ({
   title,
@@ -34,7 +35,7 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({
   loadRows,
   columns,
   disabled = false,
-  pdf = true,
+  showPdf = true,
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({
         Exportar CSV
       </button>
 
-      {pdf && (
+      {showPdf && (
         <button
           type="button"
           disabled={isDisabled}

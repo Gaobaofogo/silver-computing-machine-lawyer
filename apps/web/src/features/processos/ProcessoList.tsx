@@ -64,7 +64,7 @@ const columns: DataTableColumn<ProcessoListItem>[] = [
         variant="outline"
         aria-label={`Exportar PDF do processo ${p.numero_processo}`}
         onClick={(e) => {
-          // O clique no botão não deve disparar a navegação da linha.
+          // Keep the click from bubbling up to the row, which would navigate away.
           e.stopPropagation();
           printRows([toExportRow(p)], EXPORT_COLUMNS, `Processo ${p.numero_processo}`);
         }}
@@ -159,7 +159,7 @@ export const ProcessoList: React.FC = () => {
           loadRows={async () => (await list.fetchAll()).map(toExportRow)}
           columns={EXPORT_COLUMNS}
           disabled={list.isLoading || list.total === 0}
-          pdf={false}
+          showPdf={false}
         />
       </div>
 
