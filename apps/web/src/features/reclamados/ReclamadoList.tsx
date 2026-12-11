@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
-import { apiDownload, apiErrorMessage, listLoadError } from '../../lib/api';
+import { listLoadError } from '../../lib/api';
+import { useReportDownload } from '../../hooks/useReportDownload';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { Badge } from '../../ui/Badge';
@@ -58,20 +59,16 @@ export const ReclamadoList: React.FC = () => {
   };
 
   // Reclamado cujo relatório está sendo gerado agora; um por vez.
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
 
-  const handleProcessosPorReclamado = async (e: React.MouseEvent, reclamadoId: string) => {
+  const handleProcessosPorReclamado = (e: React.MouseEvent, reclamadoId: string) => {
     e.stopPropagation();
-    setDownloadError(null);
-    setDownloadingId(reclamadoId);
-    try {
-      await apiDownload(`/reports/processos-por-reclamado/${reclamadoId}`, `processos_por_reclamado_${reclamadoId}.pdf`);
-    } catch (err) {
-      setDownloadError(apiErrorMessage(err, 'Erro ao gerar relatório de processos por reclamado'));
-    } finally {
-      setDownloadingId(null);
-    }
+    return download(
+      reclamadoId,
+      `/reports/processos-por-reclamado/${reclamadoId}`,
+      `processos_por_reclamado_${reclamadoId}.pdf`,
+      'Erro ao gerar relatório de processos por reclamado',
+    );
   };
 
   const columns: DataTableColumn<ReclamadoListItem>[] = [
