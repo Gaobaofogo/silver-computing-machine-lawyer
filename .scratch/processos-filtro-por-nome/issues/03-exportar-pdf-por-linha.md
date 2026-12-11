@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (same component and test file)
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -13,5 +13,5 @@
 
 ## Acceptance criteria
 
-- [ ] No "Exportar PDF" in the toolbar; one per row; clicking it calls the print export with exactly that Processo and does not navigate; clicking the row elsewhere still navigates
-- [ ] Tests in `ProcessoList.test.tsx`; Clientes/Reclamados list tests pass unchanged; full web suite and typecheck pass
+- [x] No "Exportar PDF" in the toolbar; one per row; clicking it calls the print export with exactly that Processo and does not navigate; clicking the row elsewhere still navigates
+- [x] Tests in `ProcessoList.test.tsx`; Clientes/Reclamados list tests pass unchanged; full web suite and typecheck pass

@@ -5,6 +5,7 @@ import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { Area, Rito } from '../../types/api';
+import { printRows } from '../../lib/export';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
@@ -29,7 +30,7 @@ export interface ProcessoListItem {
 export interface ProcessosListResponse { status: string; processos: ProcessoListItem[]; total: number }
 
 const ENDPOINT = '/processos';
-const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'id_reclamado'] as const;
+const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'cliente', 'reclamado'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectProcessos = (body: ProcessosListResponse) => body.processos;
@@ -53,6 +54,24 @@ const columns: DataTableColumn<ProcessoListItem>[] = [
   {
     header: 'Status',
     cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
+  },
+  {
+    key: 'acoes',
+    header: <span className="sr-only">Ações</span>,
+    cell: (p) => (
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`Exportar PDF do processo ${p.numero_processo}`}
+        onClick={(e) => {
+          // O clique no botão não deve disparar a navegação da linha.
+          e.stopPropagation();
+          printRows([toExportRow(p)], EXPORT_COLUMNS, `Processo ${p.numero_processo}`);
+        }}
+      >
+        Exportar PDF
+      </Button>
+    ),
   },
 ];
 
@@ -119,9 +138,14 @@ export const ProcessoList: React.FC = () => {
                  onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })} className={controlClass} />
         </label>
 
-        <label className={labelClass}>id_reclamado (opcional)
-          <input aria-label="id_reclamado (opcional)" type="text" value={form.id_reclamado}
-                 onChange={(e) => setForm({ ...form, id_reclamado: e.target.value })} className={controlClass} />
+        <label className={labelClass}>Cliente
+          <input aria-label="Cliente" type="text" value={form.cliente}
+                 onChange={(e) => setForm({ ...form, cliente: e.target.value })} className={controlClass} />
+        </label>
+
+        <label className={labelClass}>Reclamado
+          <input aria-label="Reclamado" type="text" value={form.reclamado}
+                 onChange={(e) => setForm({ ...form, reclamado: e.target.value })} className={controlClass} />
         </label>
 
         <Button type="submit" variant="primary">Filtrar</Button>
@@ -135,6 +159,7 @@ export const ProcessoList: React.FC = () => {
           loadRows={async () => (await list.fetchAll()).map(toExportRow)}
           columns={EXPORT_COLUMNS}
           disabled={list.isLoading || list.total === 0}
+          pdf={false}
         />
       </div>
 

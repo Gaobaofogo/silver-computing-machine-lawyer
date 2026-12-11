@@ -19,6 +19,8 @@ interface ExportButtonsProps {
   columns: string[];
   /** Disable both buttons (e.g. while loading or when there is no data). */
   disabled?: boolean;
+  /** Mostra o botão "Exportar PDF" (padrão). Processos exporta o PDF por linha. */
+  pdf?: boolean;
 }
 
 /**
@@ -32,6 +34,7 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({
   loadRows,
   columns,
   disabled = false,
+  pdf = true,
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,14 +67,16 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({
         Exportar CSV
       </button>
 
-      <button
-        type="button"
-        disabled={isDisabled}
-        className="rounded-md px-3 py-1.5 text-sm font-medium text-on-primary bg-secondary hover:bg-secondary/90 disabled:opacity-60"
-        onClick={handlePDF}
-      >
-        Exportar PDF
-      </button>
+      {pdf && (
+        <button
+          type="button"
+          disabled={isDisabled}
+          className="rounded-md px-3 py-1.5 text-sm font-medium text-on-primary bg-secondary hover:bg-secondary/90 disabled:opacity-60"
+          onClick={handlePDF}
+        >
+          Exportar PDF
+        </button>
+      )}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
     </div>
   );
