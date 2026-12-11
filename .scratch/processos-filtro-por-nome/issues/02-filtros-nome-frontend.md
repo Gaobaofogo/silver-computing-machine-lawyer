@@ -4,7 +4,7 @@
 
 **Blocked by:** none (the frontend tests mock `apiFetch`; the query params are the contract from ticket 01)
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -13,5 +13,5 @@
 
 ## Acceptance criteria
 
-- [ ] Fields exist, old field gone; Filtrar sends `cliente=`/`reclamado=` (URL-encoded), resets to page 1, writes URL; fields pre-fill from URL; Exportar CSV loads all rows with the name filters
-- [ ] Tests in `ProcessoList.test.tsx`; existing tests updated, not deleted; full web test suite and typecheck pass
+- [x] Fields exist, old field gone; Filtrar sends `cliente=`/`reclamado=` (URL-encoded), resets to page 1, writes URL; fields pre-fill from URL; Exportar CSV loads all rows with the name filters
+- [x] Tests in `ProcessoList.test.tsx`; existing tests updated, not deleted; full web test suite and typecheck pass

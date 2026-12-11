@@ -29,7 +29,7 @@ export interface ProcessoListItem {
 export interface ProcessosListResponse { status: string; processos: ProcessoListItem[]; total: number }
 
 const ENDPOINT = '/processos';
-const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'id_reclamado'] as const;
+const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'cliente', 'reclamado'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectProcessos = (body: ProcessosListResponse) => body.processos;
@@ -119,9 +119,14 @@ export const ProcessoList: React.FC = () => {
                  onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })} className={controlClass} />
         </label>
 
-        <label className={labelClass}>id_reclamado (opcional)
-          <input aria-label="id_reclamado (opcional)" type="text" value={form.id_reclamado}
-                 onChange={(e) => setForm({ ...form, id_reclamado: e.target.value })} className={controlClass} />
+        <label className={labelClass}>Cliente
+          <input aria-label="Cliente" type="text" value={form.cliente}
+                 onChange={(e) => setForm({ ...form, cliente: e.target.value })} className={controlClass} />
+        </label>
+
+        <label className={labelClass}>Reclamado
+          <input aria-label="Reclamado" type="text" value={form.reclamado}
+                 onChange={(e) => setForm({ ...form, reclamado: e.target.value })} className={controlClass} />
         </label>
 
         <Button type="submit" variant="primary">Filtrar</Button>

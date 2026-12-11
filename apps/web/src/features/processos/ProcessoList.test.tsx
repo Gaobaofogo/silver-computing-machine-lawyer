@@ -144,7 +144,8 @@ describe('ProcessoList', () => {
     fireEvent.change(screen.getByLabelText(/^Rito$/i), { target: { value: 'Ordinario' } });
     fireEvent.change(screen.getByLabelText(/data autuação de/i), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText(/data autuação até/i), { target: { value: '2026-12-31' } });
-    fireEvent.change(screen.getByLabelText(/id_reclamado/i), { target: { value: 'r1' } });
+    fireEvent.change(screen.getByLabelText(/^Cliente$/i), { target: { value: 'Maria da Silva' } });
+    fireEvent.change(screen.getByLabelText(/^Reclamado$/i), { target: { value: 'Construtora & Cia' } });
     fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
     await waitFor(() => {
       const calls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
@@ -153,8 +154,48 @@ describe('ProcessoList', () => {
       expect(hit).toContain('rito=Ordinario');
       expect(hit).toContain('data_autuacao_de=2026-01-01');
       expect(hit).toContain('data_autuacao_ate=2026-12-31');
-      expect(hit).toContain('id_reclamado=r1');
+      expect(hit).toContain('cliente=Maria+da+Silva');
+      expect(hit).toContain('reclamado=Construtora+%26+Cia');
+      expect(hit).not.toContain('id_reclamado');
     });
+  });
+
+  test('campos Cliente e Reclamado substituem id_reclamado no filtro', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByRole('textbox', { name: 'Cliente' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Reclamado' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/id_reclamado/i)).not.toBeInTheDocument();
+  });
+
+  test('filtrar por nome volta para a página 1 e grava cliente/reclamado na URL', async () => {
+    renderList('/processos?page=3');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.change(screen.getByLabelText(/^Cliente$/i), { target: { value: 'silva' } });
+    fireEvent.change(screen.getByLabelText(/^Reclamado$/i), { target: { value: 'constru' } });
+    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos\?cliente=silva&reclamado=constru$/));
+    await waitFor(() => expect(fetchedUrls()).toContain('/processos?cliente=silva&reclamado=constru&limit=20&offset=0'));
+  });
+
+  test('campos Cliente e Reclamado vêm preenchidos da URL', async () => {
+    renderList('/processos?cliente=Maria%20da%20Silva&reclamado=Construtora');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByLabelText(/^Cliente$/i)).toHaveValue('Maria da Silva');
+    expect(screen.getByLabelText(/^Reclamado$/i)).toHaveValue('Construtora');
+    expect(fetchedUrls()).toContain('/processos?cliente=Maria+da+Silva&reclamado=Construtora&limit=20&offset=0');
+  });
+
+  test('exportar CSV inclui os filtros por nome', async () => {
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderList('/processos?cliente=silva&reclamado=constru&page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    await waitFor(() => expect(fetchedUrls()).toContain('/processos?cliente=silva&reclamado=constru'));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
   });
 
   test('erro 400 exibe alert', async () => {
