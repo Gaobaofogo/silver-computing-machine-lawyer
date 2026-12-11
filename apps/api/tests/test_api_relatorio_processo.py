@@ -251,6 +251,36 @@ def test_titulos_centralizados_como_no_access(referencia):
         assert abs(x - x_ref) <= TOLERANCIA, (texto, x)
 
 
+def _reguas(pdf_bytes):
+    """(x1, x2, y a partir do topo) de cada linha horizontal da página 1."""
+    page = PdfReader(io.BytesIO(pdf_bytes)).pages[0]
+    altura = float(page.mediabox.height)
+    reguas, inicio = [], {}
+
+    def antes(op, args, cm, tm):
+        if op == b"m":
+            inicio["p"] = (float(args[0]), float(args[1]))
+        elif op == b"l" and "p" in inicio:
+            (x1, y1), x2, y2 = inicio["p"], float(args[0]), float(args[1])
+            if abs(y1 - y2) < 0.01:
+                reguas.append((x1 * cm[0] + cm[4], x2 * cm[0] + cm[4],
+                               altura - (y1 * cm[3] + cm[5])))
+
+    page.extract_text(visitor_operand_before=antes)
+    return reguas
+
+
+@pytest.mark.parametrize("x1, x2, y", [
+    (170.2, 428.4, 220.9),  # régua sob o número do Processo
+    (42.5, 558.9, 786.7),   # régua do rodapé
+])
+def test_reguas_como_no_access(referencia, x1, x2, y):
+    assert any(
+        abs(a - x1) <= TOLERANCIA and abs(b - x2) <= TOLERANCIA and abs(c - y) <= TOLERANCIA
+        for a, b, c in _reguas(referencia.content)
+    ), _reguas(referencia.content)
+
+
 def test_rodape_data_a_esquerda_e_pagina_a_direita(referencia):
     _, x, _ = _trecho(referencia.content, "Página 1 de 1")
     assert abs(x - 502.2) <= TOLERANCIA, x
