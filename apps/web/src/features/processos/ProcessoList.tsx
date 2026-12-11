@@ -3,9 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
-import { listLoadError } from '../../lib/api';
+import { apiDownload, apiErrorMessage, listLoadError } from '../../lib/api';
 import { Area, Rito } from '../../types/api';
-import { printRows } from '../../lib/export';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
@@ -45,36 +44,6 @@ const toExportRow = (p: ProcessoListItem) => ({
   status: p.status,
 });
 
-const columns: DataTableColumn<ProcessoListItem>[] = [
-  { header: 'Número CNJ', cell: (p) => p.numero_processo },
-  { header: 'Área', cell: (p) => p.id_area },
-  { header: 'Rito', cell: (p) => p.id_rito },
-  { header: 'Data autuação', cell: (p) => p.data_autua ?? '—' },
-  { header: 'Valor', cell: (p) => p.valor_causa ?? '—' },
-  {
-    header: 'Status',
-    cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
-  },
-  {
-    key: 'acoes',
-    header: <span className="sr-only">Ações</span>,
-    cell: (p) => (
-      <Button
-        type="button"
-        variant="outline"
-        aria-label={`Exportar PDF do processo ${p.numero_processo}`}
-        onClick={(e) => {
-          // Keep the click from bubbling up to the row, which would navigate away.
-          e.stopPropagation();
-          printRows([toExportRow(p)], EXPORT_COLUMNS, `Processo ${p.numero_processo}`);
-        }}
-      >
-        Exportar PDF
-      </Button>
-    ),
-  },
-];
-
 const labelClass = 'text-xs font-semibold text-secondary flex flex-col';
 
 export const ProcessoList: React.FC = () => {
@@ -108,6 +77,54 @@ export const ProcessoList: React.FC = () => {
     e.preventDefault();
     list.setFilters(form);
   };
+
+  // Processo cujo relatório está sendo gerado agora; um por vez.
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleExportPdf = async (processoId: string) => {
+    setDownloadError(null);
+    setDownloadingId(processoId);
+    try {
+      await apiDownload(`/reports/processo/${processoId}`, `processo_${processoId}.pdf`);
+    } catch (err) {
+      setDownloadError(apiErrorMessage(err, 'Erro ao gerar o relatório do processo'));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const columns: DataTableColumn<ProcessoListItem>[] = [
+    { header: 'Número CNJ', cell: (p) => p.numero_processo },
+    { header: 'Área', cell: (p) => p.id_area },
+    { header: 'Rito', cell: (p) => p.id_rito },
+    { header: 'Data autuação', cell: (p) => p.data_autua ?? '—' },
+    { header: 'Valor', cell: (p) => p.valor_causa ?? '—' },
+    {
+      header: 'Status',
+      cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
+    },
+    {
+      key: 'acoes',
+      header: <span className="sr-only">Ações</span>,
+      cell: (p) => (
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={`Exportar PDF do processo ${p.numero_processo}`}
+          aria-busy={downloadingId === p.processo_id}
+          disabled={downloadingId !== null}
+          onClick={(e) => {
+            // Keep the click from bubbling up to the row, which would navigate away.
+            e.stopPropagation();
+            void handleExportPdf(p.processo_id);
+          }}
+        >
+          {downloadingId === p.processo_id ? 'Gerando...' : 'Exportar PDF'}
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <section className="p-6 space-y-4">
@@ -162,6 +179,8 @@ export const ProcessoList: React.FC = () => {
           showPdf={false}
         />
       </div>
+
+      {downloadError && <p role="alert" className="text-sm text-error">{downloadError}</p>}
 
       <DataTable
         ariaLabel="Processos"

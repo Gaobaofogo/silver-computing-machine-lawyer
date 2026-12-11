@@ -5,6 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ProcessoList } from './ProcessoList';
 import { ToastProvider } from '../../ui/Toast';
+import { ApiError, apiDownload } from '../../lib/api';
+
+vi.mock('../../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api')>();
+  return { ...actual, apiDownload: vi.fn() };
+});
+const download = vi.mocked(apiDownload);
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -62,6 +69,7 @@ describe('ProcessoList', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    download.mockReset();
   });
 
   test('pede a primeira página com limit/offset e mostra o total', async () => {
@@ -219,20 +227,65 @@ describe('ProcessoList', () => {
       PROCESSOS.map((p) => `Exportar PDF do processo ${p.numero_processo}`));
   });
 
-  test('"Exportar PDF" da linha imprime só aquele processo e não navega', async () => {
+  test('"Exportar PDF" da linha baixa o relatório daquele processo e não navega', async () => {
+    download.mockResolvedValue(undefined);
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
     fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0009999-99.2026.8.06.0001' }));
-    expect(print).toHaveBeenCalledTimes(1);
-    const printed = document.querySelector('[data-print-export]')!;
-    expect(printed.querySelector('h1')).toHaveTextContent('Processo 0009999-99.2026.8.06.0001');
-    const bodyRows = Array.from(printed.querySelectorAll('tbody tr')).map((tr) =>
-      Array.from(tr.querySelectorAll('td')).map((td) => td.textContent));
-    expect(bodyRows).toEqual([['0009999-99.2026.8.06.0001', 'Civel', 'Sumario', '2026-02-20', '', 'Cadastrado']]);
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/reports/processo/p2', 'processo_p2.pdf'));
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(print).not.toHaveBeenCalled();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos$/);
     expect(screen.queryByText('detalhe-page')).not.toBeInTheDocument();
-    window.dispatchEvent(new Event('afterprint'));
+  });
+
+  test('durante a geração a linha mostra "Gerando..." e todos os botões da linha ficam bloqueados', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    const botao = screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' });
+    const table = screen.getByRole('table', { name: 'Processos' });
+    fireEvent.click(botao);
+    await waitFor(() => expect(botao).toHaveTextContent('Gerando...'));
+    expect(botao).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getAllByText('Gerando...')).toHaveLength(1);
+    const rowButtons = within(table).getAllByRole('button', { name: /^Exportar PDF do processo / });
+    expect(rowButtons).toHaveLength(PROCESSOS.length);
+    rowButtons.forEach((b) => expect(b).toBeDisabled());
+    release();
+    await waitFor(() => expect(botao).toHaveTextContent('Exportar PDF'));
+    expect(botao).toHaveAttribute('aria-busy', 'false');
+    rowButtons.forEach((b) => expect(b).toBeEnabled());
+  });
+
+  test('erro do backend aparece num alert acima da tabela e some no próximo clique', async () => {
+    download.mockRejectedValueOnce(new ApiError(404, { detail: 'Processo não encontrado' }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    const botao = screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' });
+    fireEvent.click(botao);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Processo não encontrado');
+    const table = screen.getByRole('table', { name: 'Processos' });
+    expect(alert.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(botao).toBeEnabled());
+
+    let release!: () => void;
+    download.mockImplementationOnce(() => new Promise<void>((r) => { release = r; }));
+    fireEvent.click(botao);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    release();
+    await waitFor(() => expect(botao).toBeEnabled());
+  });
+
+  test('erro sem detail mostra a mensagem padrão', async () => {
+    download.mockRejectedValueOnce(new ApiError(500, null));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Erro ao gerar o relatório do processo');
   });
 
   test('clique na linha navega para /processos/:id', async () => {
