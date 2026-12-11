@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
+import { useReportDownload } from '../../hooks/useReportDownload';
 import { Area, Rito } from '../../types/api';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
@@ -29,7 +30,7 @@ export interface ProcessoListItem {
 export interface ProcessosListResponse { status: string; processos: ProcessoListItem[]; total: number }
 
 const ENDPOINT = '/processos';
-const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'id_reclamado'] as const;
+const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'cliente', 'reclamado'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectProcessos = (body: ProcessosListResponse) => body.processos;
@@ -43,18 +44,6 @@ const toExportRow = (p: ProcessoListItem) => ({
   valor_causa: p.valor_causa ?? '',
   status: p.status,
 });
-
-const columns: DataTableColumn<ProcessoListItem>[] = [
-  { header: 'Número CNJ', cell: (p) => p.numero_processo },
-  { header: 'Área', cell: (p) => p.id_area },
-  { header: 'Rito', cell: (p) => p.id_rito },
-  { header: 'Data autuação', cell: (p) => p.data_autua ?? '—' },
-  { header: 'Valor', cell: (p) => p.valor_causa ?? '—' },
-  {
-    header: 'Status',
-    cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
-  },
-];
 
 const labelClass = 'text-xs font-semibold text-secondary flex flex-col';
 
@@ -90,6 +79,47 @@ export const ProcessoList: React.FC = () => {
     list.setFilters(form);
   };
 
+  // Processo cujo relatório está sendo gerado agora; um por vez.
+  const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
+
+  const handleExportPdf = (processoId: string) =>
+    download(
+      processoId, `/reports/processo/${processoId}`, `processo_${processoId}.pdf`,
+      'Erro ao gerar o relatório do processo',
+    );
+
+  const columns: DataTableColumn<ProcessoListItem>[] = [
+    { header: 'Número CNJ', cell: (p) => p.numero_processo },
+    { header: 'Área', cell: (p) => p.id_area },
+    { header: 'Rito', cell: (p) => p.id_rito },
+    { header: 'Data autuação', cell: (p) => p.data_autua ?? '—' },
+    { header: 'Valor', cell: (p) => p.valor_causa ?? '—' },
+    {
+      header: 'Status',
+      cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
+    },
+    {
+      key: 'acoes',
+      header: <span className="sr-only">Ações</span>,
+      cell: (p) => (
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={`Exportar PDF do processo ${p.numero_processo}`}
+          aria-busy={downloadingId === p.processo_id}
+          disabled={downloadingId !== null}
+          onClick={(e) => {
+            // Keep the click from bubbling up to the row, which would navigate away.
+            e.stopPropagation();
+            void handleExportPdf(p.processo_id);
+          }}
+        >
+          {downloadingId === p.processo_id ? 'Gerando...' : 'Exportar PDF'}
+        </Button>
+      ),
+    },
+  ];
+
   return (
     <section className="p-6 space-y-4">
       <h1 className="text-2xl font-semibold text-primary">Processos</h1>
@@ -119,9 +149,14 @@ export const ProcessoList: React.FC = () => {
                  onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })} className={controlClass} />
         </label>
 
-        <label className={labelClass}>id_reclamado (opcional)
-          <input aria-label="id_reclamado (opcional)" type="text" value={form.id_reclamado}
-                 onChange={(e) => setForm({ ...form, id_reclamado: e.target.value })} className={controlClass} />
+        <label className={labelClass}>Cliente
+          <input aria-label="Cliente" type="text" value={form.cliente}
+                 onChange={(e) => setForm({ ...form, cliente: e.target.value })} className={controlClass} />
+        </label>
+
+        <label className={labelClass}>Reclamado
+          <input aria-label="Reclamado" type="text" value={form.reclamado}
+                 onChange={(e) => setForm({ ...form, reclamado: e.target.value })} className={controlClass} />
         </label>
 
         <Button type="submit" variant="primary">Filtrar</Button>
@@ -135,8 +170,11 @@ export const ProcessoList: React.FC = () => {
           loadRows={async () => (await list.fetchAll()).map(toExportRow)}
           columns={EXPORT_COLUMNS}
           disabled={list.isLoading || list.total === 0}
+          showPdf={false}
         />
       </div>
+
+      {downloadError && <p role="alert" className="text-sm text-error">{downloadError}</p>}
 
       <DataTable
         ariaLabel="Processos"

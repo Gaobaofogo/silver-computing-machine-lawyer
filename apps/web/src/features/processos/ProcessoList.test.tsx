@@ -1,10 +1,17 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ProcessoList } from './ProcessoList';
 import { ToastProvider } from '../../ui/Toast';
+import { ApiError, apiDownload } from '../../lib/api';
+
+vi.mock('../../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api')>();
+  return { ...actual, apiDownload: vi.fn() };
+});
+const download = vi.mocked(apiDownload);
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -62,6 +69,7 @@ describe('ProcessoList', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    download.mockReset();
   });
 
   test('pede a primeira página com limit/offset e mostra o total', async () => {
@@ -144,7 +152,8 @@ describe('ProcessoList', () => {
     fireEvent.change(screen.getByLabelText(/^Rito$/i), { target: { value: 'Ordinario' } });
     fireEvent.change(screen.getByLabelText(/data autuação de/i), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText(/data autuação até/i), { target: { value: '2026-12-31' } });
-    fireEvent.change(screen.getByLabelText(/id_reclamado/i), { target: { value: 'r1' } });
+    fireEvent.change(screen.getByLabelText(/^Cliente$/i), { target: { value: 'Maria da Silva' } });
+    fireEvent.change(screen.getByLabelText(/^Reclamado$/i), { target: { value: 'Construtora & Cia' } });
     fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
     await waitFor(() => {
       const calls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
@@ -153,8 +162,48 @@ describe('ProcessoList', () => {
       expect(hit).toContain('rito=Ordinario');
       expect(hit).toContain('data_autuacao_de=2026-01-01');
       expect(hit).toContain('data_autuacao_ate=2026-12-31');
-      expect(hit).toContain('id_reclamado=r1');
+      expect(hit).toContain('cliente=Maria+da+Silva');
+      expect(hit).toContain('reclamado=Construtora+%26+Cia');
+      expect(hit).not.toContain('id_reclamado');
     });
+  });
+
+  test('campos Cliente e Reclamado substituem id_reclamado no filtro', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByRole('textbox', { name: 'Cliente' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Reclamado' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/id_reclamado/i)).not.toBeInTheDocument();
+  });
+
+  test('filtrar por nome volta para a página 1 e grava cliente/reclamado na URL', async () => {
+    renderList('/processos?page=3');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.change(screen.getByLabelText(/^Cliente$/i), { target: { value: 'silva' } });
+    fireEvent.change(screen.getByLabelText(/^Reclamado$/i), { target: { value: 'constru' } });
+    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos\?cliente=silva&reclamado=constru$/));
+    await waitFor(() => expect(fetchedUrls()).toContain('/processos?cliente=silva&reclamado=constru&limit=20&offset=0'));
+  });
+
+  test('campos Cliente e Reclamado vêm preenchidos da URL', async () => {
+    renderList('/processos?cliente=Maria%20da%20Silva&reclamado=Construtora');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByLabelText(/^Cliente$/i)).toHaveValue('Maria da Silva');
+    expect(screen.getByLabelText(/^Reclamado$/i)).toHaveValue('Construtora');
+    expect(fetchedUrls()).toContain('/processos?cliente=Maria+da+Silva&reclamado=Construtora&limit=20&offset=0');
+  });
+
+  test('exportar CSV inclui os filtros por nome', async () => {
+    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderList('/processos?cliente=silva&reclamado=constru&page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    await waitFor(() => expect(fetchedUrls()).toContain('/processos?cliente=silva&reclamado=constru'));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
   });
 
   test('erro 400 exibe alert', async () => {
@@ -164,6 +213,79 @@ describe('ProcessoList', () => {
     fireEvent.change(screen.getByLabelText(/data autuação até/i), { target: { value: '2026-01-01' } });
     fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('intervalo inválido');
+  });
+
+  test('toolbar tem "Novo Processo" e "Exportar CSV", sem "Exportar PDF"; cada linha tem o seu', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByRole('button', { name: 'Novo Processo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Processos' });
+    const rowButtons = within(table).getAllByRole('button', { name: /^Exportar PDF do processo / });
+    expect(rowButtons.map((b) => b.getAttribute('aria-label'))).toEqual(
+      PROCESSOS.map((p) => `Exportar PDF do processo ${p.numero_processo}`));
+  });
+
+  test('"Exportar PDF" da linha baixa o relatório daquele processo e não navega', async () => {
+    download.mockResolvedValue(undefined);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0009999-99.2026.8.06.0001' }));
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/reports/processo/p2', 'processo_p2.pdf'));
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(print).not.toHaveBeenCalled();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos$/);
+    expect(screen.queryByText('detalhe-page')).not.toBeInTheDocument();
+  });
+
+  test('durante a geração a linha mostra "Gerando..." e todos os botões da linha ficam bloqueados', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    const botao = screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' });
+    const table = screen.getByRole('table', { name: 'Processos' });
+    fireEvent.click(botao);
+    await waitFor(() => expect(botao).toHaveTextContent('Gerando...'));
+    expect(botao).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getAllByText('Gerando...')).toHaveLength(1);
+    const rowButtons = within(table).getAllByRole('button', { name: /^Exportar PDF do processo / });
+    expect(rowButtons).toHaveLength(PROCESSOS.length);
+    rowButtons.forEach((b) => expect(b).toBeDisabled());
+    release();
+    await waitFor(() => expect(botao).toHaveTextContent('Exportar PDF'));
+    expect(botao).toHaveAttribute('aria-busy', 'false');
+    rowButtons.forEach((b) => expect(b).toBeEnabled());
+  });
+
+  test('erro do backend aparece num alert acima da tabela e some no próximo clique', async () => {
+    download.mockRejectedValueOnce(new ApiError(404, { detail: 'Processo não encontrado' }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    const botao = screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' });
+    fireEvent.click(botao);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Processo não encontrado');
+    const table = screen.getByRole('table', { name: 'Processos' });
+    expect(alert.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(botao).toBeEnabled());
+
+    let release!: () => void;
+    download.mockImplementationOnce(() => new Promise<void>((r) => { release = r; }));
+    fireEvent.click(botao);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    release();
+    await waitFor(() => expect(botao).toBeEnabled());
+  });
+
+  test('erro sem detail mostra a mensagem padrão', async () => {
+    download.mockRejectedValueOnce(new ApiError(500, null));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Erro ao gerar o relatório do processo');
   });
 
   test('clique na linha navega para /processos/:id', async () => {

@@ -3,21 +3,16 @@
 > **Nota**: Esta documentação complementa o conteúdo da Seção 13 de `docs/backend-patterns.md`, que foi removida e substituída por um ponteiro para o arquivo dedicado `docs/reports-best-practices.md`.
 
 ## Visão geral
-O sistema FastAPI expõe um endpoint `GET /api/reports/generate` (hoje genérico) que gera um PDF programático via **ReportLab**. A partir desta documentação, cada tipo de relatório terá sua própria URL específica com parâmetros definidos.
+O sistema FastAPI gera PDFs programáticos via **ReportLab**, um endpoint por relatório sob `/reports` (Declaração de Hipossuficiência, Procuração, Contrato, Processos por Reclamado/Cliente e Relatório do Processo). Cada tipo de relatório tem sua própria URL específica com parâmetros definidos.
 
 ## Formato sugerido de URL e parâmetros por tipo de relatório
 
-### 1. Relatório de processos (Process Summary)
-- **URL**: `http://<host>:8000/api/reports/generate?area=Trabalhista&rito=Ordinario&status=Em+Andamento&page=1`
-- **Método**: `GET`
-- **Parâmetros**:
-  - `area` (str): Filtrar por área jurídica (ex.: `Trabalhista`, `Civel`, `Previdenciario`). *Valor padrão: nenhum filtro.*
-  - `rito` (str): Filtrar por rito processual (ex.: `Ordinario`, `Sumario`, `Especial`). *Valor padrão: nenhum filtro.*
-  - `status` (str): Filtrar por status do processo (`Cadastrado`, `Em Andamento`, `Concluido`, `Arquivado`). *Valor padrão: nenhum filtro.*
-  - `id_reclamado` (str): Filtrar por ID do reclamado. *Valor padrão: nenhum filtro.*
-  - `page` (int, padrão: `1`): Número da página para paginação (suportado para futuras expansões; hoje ainda retorna todo conjunto para simplicity).
-- **Resposta**: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename=relatorio_processos.pdf`.
-- **Corpo (bytes)**: PDF formatado com cabeçalho/título, tabela com colunas fixas e rodapé com data/hora.
+### 1. Relatório do Processo
+- **URL**: `http://<host>:8000/reports/processo/{id_processo}`
+- **Método**: `GET` (qualquer vínculo: `require_vinculo()`)
+- **Resposta**: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename=processo_{id_processo}.pdf`.
+- **Corpo (bytes)**: uma página A4 que reproduz o `RptProcessoPorCliente` do Access. Spec [`docs/specs/relatorio-processo.md`](specs/relatorio-processo.md).
+- **Erros**: 422 id malformado; 404 Processo inexistente/de outro escritório ou Escritório ausente; 403 sem vínculo; 500 documento que não decifra.
 
 ### 2. Relatório de clientes
 - **URL proposta**: `http://<host>:8000/api/reports/clientes?limit=50&offset=0&nome_completo=&cpf=&estado_civil=`
@@ -53,7 +48,7 @@ O sistema FastAPI expõe um endpoint `GET /api/reports/generate` (hoje genérico
 ### 4. Relatório combinado (processos + movimentações)
 - **URL proposta**: `http://<host>:8000/api/reports/combinadas?area=Trabalhista&status=Em+Andamento`
 - **Método**: `GET`
-- **Comportamento**: Mesma implementação do `generate_process_summary` mas com possibilidade de incluir movimentos relacionados por `id_reclamado` ou `id_escritorio`.
+- **Comportamento**: proposta; lista Processos com seus movimentos relacionados, filtrável por `id_reclamado` ou `id_escritorio`.
 
 ---
 
@@ -61,15 +56,14 @@ O sistema FastAPI expõe um endpoint `GET /api/reports/generate` (hoje genérico
 
 | Problema | Causa | Solução |
 |---|---|---|
-| **Floating-point no valor da causa** | `float(p_valor)` usado em `generate_process_summary` (linha 188, 225). Float causa erro de precisão em valores monetários. | Usar `Decimal(str(value))` ou converter a string diretamente; ou manter valor como `money` no PostgreSQL e ler como `Decimal`. |
-| **Falta de fontes Unicode** | Fontes DejaVu (`/usr/share/fonts/truetype/dejavu/`) não instaladas no host. PDF aparece em fonte padrão (Times/Arial) sem acentos. | Chamar `_ensure_fonts()` no `__init__` do `ReportService` ou garantir que o Dockerfile copie/expõe as fontes. |
+| **Floating-point no valor da causa** | `float(valor)` causa erro de precisão em valores monetários. | Usar `Decimal(str(value))` ou converter a string diretamente; ou manter valor como `money` no PostgreSQL e ler como `Decimal`. |
+| **Falta de fontes Unicode** | Fontes DejaVu (`/usr/share/fonts/truetype/dejavu/`) não instaladas no host. PDF aparece em fonte padrão (Times/Arial) sem acentos. | Usar a Carlito empacotada (`select_fonts()` de `access_report`), que cai em `ensure_fonts()` sem os TTFs. |
 | **Renderização de anotações Mermaid** | `note right of ...` no diagramma dentro do PDF pode renderizar mal em GitHub/GitLab dependendo da versão do viewer. | Testar em `mermaid.live`; se houver anotações críticas, removê-las ou mover para legenda externa. |
-| **Isolamento cross-tenant (404 fora do escritório)** | `require_vinculo()` + `_tenant_matches(user["escritorio_id"], row)` retorna 404 se o usuário tentar acessar dados de outro escritório. | Garantir que a rota `/api/reports/generate` sempre inclua `user=Depends(current_user)` e `db: Session = Depends(get_db)`. |
+| **Isolamento cross-tenant (404 fora do escritório)** | `require_vinculo()` + `_tenant_matches(row.escritorio_id, user)` retorna 404 se o usuário tentar acessar dados de outro escritório. | Garantir que toda rota `/reports/...` inclua `user=Depends(current_user)` e `db: Session = Depends(get_db)`. |
 | **Assistente não pode criar/alterar `valor_causa`** | Linha 115-116 (`put_cliente`) e linha 655-656 (`pop("valor_causa")`) removem o campo para assistente. | Documentar nos docs que assistente tem leitura-restrita de `valor_causa`. Se necessário, criar rota separada com `require_role("advogado", "admin")`. |
 | **Overflow de `money` (PostgreSQL)** | `money` do PostgreSQL tem range ~±79 trilhões. Se processo tiver causa > 79T, o DB overflowa silenciosamente. | Documentar limite `<0..99999999.99>`; validar no serviço antes de persistir. |
 | **Timestamps sem timezone** | `datetime.now(timezone.utc)` no footer; alguns campos de `createdAt/updatedAt` assumem UTC mas não declaram explicitamente. | Explicitamente anotar `tz=timezone.utc` nos modelos e documentar que todos os timestamps são UTC. |
 | **Repositórios reais (busca de clientes/reclamados/movimentos)** | `list_processos`, `get_cliente`, `get_all_reclamados` levantam `NotImplementedError`. | Implementar repositórios com SQLModel/SQLAlchemy 2.0 `select()` nas funções de infra (`infra/database.py`). |
-| **Margens fixas 20mm** | `SimpleDocTemplate(..., rightMargin=20*mm, ...)` hardcoded. | Caso haja necessidade de layout diferente (ex.: A5, impressão continua), parametrizar nas configs do `ReportService`. |
 | **Query SQL do Access executada "como está"** | Colchetes `[...]` nos nomes de coluna, operador `&` para concatenação, placeholder `[Informe o Código do Cliente]` — sintaxe nativa do Access não reconhecida pelo PostgreSQL. | **Obrigatório:** pré-processar a query antes de usar no backend: (1) remover colchetes, (2) trocar `&` por `||`, (3) substituir placeholder por bind param (`:id_cliente`), (4) mapear nomes com acento (`Observação` → `observacao`), (5) confirmar FKs do INNER JOIN. Ver seção "Pré-processamento de queries SQL do Access" abaixo. |
 
 ---
@@ -124,13 +118,14 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - **Procuração por Cliente:** a fonte da verdade do layout (título espaçado, seções "1 - OUTORGANTE" e "2 - OUTORGADO", qualificação do advogado outorgado, poderes com marcador, data, assinatura, paginação e coordenadas) é a spec [`docs/specs/procuracao-por-cliente-access.md`](specs/procuracao-por-cliente-access.md), conferida contra `docs/specs/RptProcuraçãoPorCliente.pdf`. Ela substitui `docs/specs/procuracao-por-cliente.md`. Timbre, ficha, rodapé e fontes são compartilhados com a Declaração.
 - **Contrato por Cliente:** a fonte da verdade do layout (seções "1- DAS PARTES" a "8 - FORO", CONTRATANTE com as Observações do **Processo**, CONTRATADO com a qualificação do advogado logado, objeto do contrato, tabela de honorários com valores em branco, assinaturas, testemunhas, paginação sem timbre nem título nas páginas de continuação e coordenadas) é a spec [`docs/specs/contrato-por-cliente.md`](specs/contrato-por-cliente.md), conferida contra `docs/specs/RptContratoPorCliente.pdf`. Timbre, ficha, qualificação, rodapé e fontes são compartilhados com a Procuração.
 - **Processos por Reclamado:** a fonte da verdade do layout (título "Processo por Reclamado", uma ficha indivisível por Processo com Rito, Reclamado e CPF/CNPJ, autor e CPF, Área, data de autuação, valor da causa, Nome do rito e Observações do **Processo**, rodapé com a data por extenso e "Página X de Y", páginas de continuação com o título e sem timbre, e coordenadas) é a spec [`docs/specs/processos-por-reclamado.md`](specs/processos-por-reclamado.md), conferida contra `docs/specs/RptProcessosPorReclamadoIndividual.pdf`. Timbre, fontes, rodapé e paginação vêm do módulo compartilhado `access_report`.
+- **Relatório do Processo:** uma página com a ficha de um único Processo (cabeçalho "Ação sobre {Área} - Rito {Rito}", número, autor e réu com documentos, Área, data de autuação, valor da causa, Nome do rito e Observações, rodapé com a data por extenso e "Página 1 de 1"). Spec [`docs/specs/relatorio-processo.md`](specs/relatorio-processo.md), conferida contra `docs/specs/RptProcessoPorCliente.pdf`; layout em `services/relatorio_processo.py`.
 - **Processos por Cliente:** variante do Processos por Reclamado, com o título "Processo por Cliente" (página 1 e continuações) e só os Processos do Reclamado cujo autor é o Cliente escolhido; o resto do layout é idêntico. Spec [`docs/specs/processos-por-cliente.md`](specs/processos-por-cliente.md).
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
 - **Logotipo:** lido do arquivo em `REPORT_LOGO_PATH` (variável de ambiente) e centralizado no eixo do timbre. Sem a variável, com arquivo ilegível (registra um aviso no log, sem o conteúdo) ou com imagem inválida, o relatório sai sem logo e o texto do timbre sobe para o espaço da caixa.
 
-**Fontes:** a Declaração de Hipossuficiência usa primeiro a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/`. Se os TTFs não existirem, cai na cadeia de `_ensure_fonts()` (DejaVuSans → Vera → Helvetica) via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada. Os demais relatórios do `ReportService` continuam chamando `_ensure_fonts()` no `__init__`.
+**Fontes:** Todo relatório do Access (Declaração de Hipossuficiência, Procuração, Contrato, Processos por Reclamado/Cliente e Relatório do Processo) usa a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/` e selecionada por `select_fonts()` de `apps/api/src/services/access_report.py`. Sem os TTFs, cai na cadeia DejaVuSans → Vera → Helvetica via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada.
 
 ### Checklist reutilizável (copie para cada nova spec de relatório)
 
@@ -147,19 +142,9 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 
 ## Exemplos de uso (cURL)
 
-### Relatório completo de todos os processos
+### Relatório do Processo
 ```bash
-curl -o relatorio_processos.pdf "http://localhost:8000/api/reports/generate"
-```
-
-### Relatório filtrado por área e status
-```bash
-curl -o relatorio_filtrado.pdf "http://localhost:8000/api/reports/generate?area=Trabalhista&status=Em+Andamento"
-```
-
-### Relatório com page (paginação placeholder)
-```bash
-curl -o relatorio_page1.pdf "http://localhost:8000/api/reports/generate?page=1"
+curl -b "access_token=<jwt>" -o processo.pdf "http://localhost:8000/reports/processo/<id_processo>"
 ```
 
 ### Exemplo de request JSON via schema
@@ -217,7 +202,7 @@ curl -o relatorio_page1.pdf "http://localhost:8000/api/reports/generate?page=1"
 
 ### Bibliotecas Utilizadas
 - **ReportLab** (pure Python, alta controle, sem deps externas)
-- Fontes DejaVuSans/DejaVuSerif (disponíveis em imagens Docker/Linux, suportam acentos e caracteres especiais do português)
+- Fonte Carlito empacotada via `access_report` (fallback `ensure_fonts()`: DejaVuSans → Vera → Helvetica); ver **Fontes** acima
 
 ### Exemplos de Uso
 ```bash
