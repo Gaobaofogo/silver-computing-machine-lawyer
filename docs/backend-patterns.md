@@ -299,18 +299,18 @@ Esta seção documenta o endpoint para geração de relatórios PDF via backend 
 
 Um endpoint por relatório sob `/reports` (ex.: `GET /reports/processo/{id_processo}`, o Relatório do Processo). Contratos, erros e layout de cada um ficam em `docs/reports-best-practices.md` e nas specs em `docs/specs/`.
 
-### 13.4 Bibliotecas Utilizadas
+### 13.2 Bibliotecas Utilizadas
 
 - **ReportLab** (pure Python, alta controle, sem deps externas)
-- Fontes DejaVuSans/DejaVuSerif (disponíveis em imagens Docker/Linux, suportam acentos e caracteres especiais do português)
+- Todo relatório do Access (Declaração de Hipossuficiência, Procuração, Contrato, Processos por Reclamado/Cliente e Relatório do Processo) usa a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/` e selecionada por `select_fonts()` de `apps/api/src/services/access_report.py`. Sem os TTFs, cai na cadeia DejaVuSans → Vera → Helvetica via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada.
 
-### 13.5 Exemplo de Uso
+### 13.3 Exemplo de Uso
 
 ```bash
 curl -b "access_token=<jwt>" -o processo.pdf "http://localhost:8000/reports/processo/<id_processo>"
 ```
 
-### 13.6 Tarefas Futuras
+### 13.4 Tarefas Futuras
 
 - Implementar repositórios reais para busca de clientes, reclamados e movimentos.
 - Adicionar suporte a filtros de data (`data_autuacao_de`, `data_autuacao_ate`).
@@ -318,7 +318,7 @@ curl -b "access_token=<jwt>" -o processo.pdf "http://localhost:8000/reports/proc
 - Adicionar relatórios adicionais: lista de clientes, movimentações processuais individuais.
 - Permitir download via S3 ou armazenamento de arquivos gerados.
 
-### 13.7 Referências
+### 13.5 Referências
 
 - `docs/backend-patterns.md` — padrões gerais de backend (FastAPI, SQLModel, testes).
 - `GLOSSARY.md` — vocabulário de domínio para campos do relatório.
