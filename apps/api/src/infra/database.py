@@ -95,17 +95,38 @@ def list_processos(
     data_autuacao_de=None,
     data_autuacao_ate=None,
     id_reclamado=None,
+    cliente=None,
+    reclamado=None,
     limit=None,
     offset=None,
 ):
     """Página de processos do escritório: `(linhas, total)`.
+
+    `cliente`/`reclamado`: parte do nome (sem diferenciar caixa) do Cliente
+    (`nome_completo`) ou do Reclamado (nome de exibição) do mesmo escritório;
+    Processos sem essa parte ficam de fora só quando o filtro é dado.
 
     Ordem: mais recentes primeiro (`created_at` desc), `processo_id` como
     desempate (ADR-0012). Sem `limit` devolve tudo; `limit=0` só o total.
     """
     from apps.api.src.models.processo import Processo
     from uuid import UUID
-    stmt = select(Processo).where(Processo.id_escritorio == _as_uuid(escritorio_id))
+    tenant = _as_uuid(escritorio_id)
+    stmt = select(Processo).where(Processo.id_escritorio == tenant)
+    if cliente:
+        from apps.api.src.models.cliente import Cliente
+        stmt = stmt.join(
+            Cliente,
+            (Cliente.cliente_id == Processo.id_cliente) & (Cliente.escritorio_id == tenant),
+        ).where(_like(Cliente.nome_completo, cliente))
+    if reclamado:
+        from sqlalchemy import case
+        from apps.api.src.models.reclamado import Reclamado
+        nome_exibido = case((Reclamado.tipo == "pj", Reclamado.razao), else_=Reclamado.nome)
+        stmt = stmt.join(
+            Reclamado,
+            (Reclamado.reclamado_id == Processo.id_reclamado) & (Reclamado.escritorio_id == tenant),
+        ).where(_like(nome_exibido, reclamado))
     if area is not None:
         stmt = stmt.where(Processo.id_area == area)
     if rito is not None:

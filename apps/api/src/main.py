@@ -305,6 +305,8 @@ def listar_processos(
     data_autuacao_de: str | None = None,
     data_autuacao_ate: str | None = None,
     id_reclamado: str | None = None,
+    cliente: str | None = None,
+    reclamado: str | None = None,
     page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
@@ -341,6 +343,7 @@ def listar_processos(
     rows, total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
+        cliente=(cliente or "").strip() or None, reclamado=(reclamado or "").strip() or None,
         limit=page.limit, offset=page.offset,
     )
     processos = []

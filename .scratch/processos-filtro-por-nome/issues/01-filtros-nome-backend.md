@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -14,5 +14,5 @@
 
 ## Acceptance criteria
 
-- [ ] Every backend case listed in the spec's Testing Decisions, at the HTTP seam, in a new `apps/api/tests/test_api_processos_filtro_nome.py`
-- [ ] Full backend suite passes
+- [x] Every backend case listed in the spec's Testing Decisions, at the HTTP seam, in a new `apps/api/tests/test_api_processos_filtro_nome.py`
+- [x] Full backend suite passes
