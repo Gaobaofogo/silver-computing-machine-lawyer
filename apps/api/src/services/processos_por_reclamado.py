@@ -12,7 +12,6 @@ from datetime import datetime
 from functools import partial
 
 from reportlab.lib.utils import simpleSplit
-from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from apps.api.src.services.access_report import (
     CARLITO_FONT_DIR,
@@ -29,6 +28,7 @@ from apps.api.src.services.access_report import (
     TimbreEscritorio,
     draw_footer,
     draw_letterhead,
+    fit_text,
     render_pdf,
     select_fonts,
 )
@@ -86,13 +86,6 @@ _CONTINUATION_TITLE_Y = 40
 _CONTINUATION_TOP_Y = _CONTINUATION_TITLE_Y + 24
 
 
-def _fit(text: str, font: str, size: float, width: float) -> str:
-    """Corta `text` para caber em `width` numa linha (como o Access, sem reticências)."""
-    while text and stringWidth(text, font, size) > width:
-        text = text[:-1]
-    return text
-
-
 class _Block:
     """Ficha de um Processo; `draw(y)` recebe a linha base do 1º rótulo."""
 
@@ -120,7 +113,7 @@ class _Block:
         p = self._p
         for offset, x, width, label, value in self._fields:
             p.text(x, y + offset, label, p.regular, LABEL_SIZE, LABEL_GREY)
-            p.text(x, y + offset + _LABEL_TO_VALUE, _fit(value, p.bold, VALUE_SIZE, width),
+            p.text(x, y + offset + _LABEL_TO_VALUE, fit_text(value, p.bold, VALUE_SIZE, width),
                    p.bold, VALUE_SIZE, VALUE_GREY)
         obs_y = y + _ROW_OFFSETS[-1]
         p.text(_COL_1, obs_y, LABEL_OBSERVACOES, p.regular, LABEL_SIZE, LABEL_GREY)
