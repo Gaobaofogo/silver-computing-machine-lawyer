@@ -113,6 +113,44 @@ def _tenant_matches(row_escritorio_id, user) -> bool:
     return user.get("escritorio_id") is not None and str(row_escritorio_id) == str(user["escritorio_id"])
 
 
+def _get_escritorio_do_usuario(db, user):
+    """Escritório do usuário logado, ou 404 "Escritório do usuário não encontrado"."""
+    escritorio = get_escritorio(db, user["escritorio_id"])
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+    return escritorio
+
+
+def _timbre_do_escritorio(escritorio):
+    """Timbre dos relatórios: dados do Escritório + logo configurado."""
+    return build_timbre(escritorio, read_report_logo())
+
+
+def _agora_fortaleza() -> datetime:
+    """Data/hora de emissão dos relatórios, no fuso do escritório (America/Fortaleza)."""
+    return datetime.now(ZoneInfo("America/Fortaleza"))
+
+
+def _pdf_attachment(pdf_bytes: bytes, filename: str) -> Response:
+    """Resposta de download do PDF.
+
+    Usa apenas filename= (sem filename*=) para compatibilidade com o test client.
+    """
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+def _parte_do_escritorio(db, get_parte, parte_id, user):
+    """Cliente/Reclamado de um Processo via `get_parte`, ou None se ausente ou de outro tenant."""
+    parte = get_parte(db, parte_id)
+    if parte is None or not _tenant_matches(parte.escritorio_id, user):
+        return None
+    return parte
+
+
 def _parse_uuid(value: str, field: str) -> UUID:
     """UUID do parâmetro `field`, ou 422 "<field> em formato inválido"."""
     try:
@@ -720,9 +758,7 @@ def relatorio_hipossufencia(
     if not _tenant_matches(row.escritorio_id, user):
         raise HTTPException(status_code=404, detail="Cliente não encontrado ou não pertence ao seu escritório")
 
-    escritorio = get_escritorio(db, user["escritorio_id"])
-    if escritorio is None:
-        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+    escritorio = _get_escritorio_do_usuario(db, user)
 
     try:
         timbre, declarante = build_report_inputs(row, escritorio, read_report_logo())
@@ -732,20 +768,10 @@ def relatorio_hipossufencia(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_declaracao_hipossuficiencia(
-        timbre, declarante, datetime.now(ZoneInfo("America/Fortaleza"))
+        timbre, declarante, _agora_fortaleza()
     )
 
-    # Usa apenas filename= (sem filename=*) para compatibilidade com o test client;
-    # o filename*= pode ser adicionado futuramente quando o client for corrigido.
-    filename = f"declaracao_hipossufencia_{id_cliente}.pdf"
-    headers = {
-        "Content-Disposition": f"attachment; filename={filename}"
-    }
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers=headers
-    )
+    return _pdf_attachment(pdf_bytes, f"declaracao_hipossufencia_{id_cliente}.pdf")
 
 @app.get(
     "/reports/procuracao/{id_cliente}",
@@ -765,9 +791,7 @@ def relatorio_procuracao(
     cliente_uuid = _parse_uuid(id_cliente, "id_cliente")
     row = _get_cliente_do_escritorio(db, cliente_uuid, user)
 
-    escritorio = get_escritorio(db, user["escritorio_id"])
-    if escritorio is None:
-        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+    escritorio = _get_escritorio_do_usuario(db, user)
 
     advogado = get_user(db, user["user_id"])
     if advogado is None or not advogado.oab_numero or not advogado.oab_uf:
@@ -782,15 +806,10 @@ def relatorio_procuracao(
         )
     pdf_bytes = generate_procuracao_por_cliente(
         timbre, outorgante, build_outorgado(advogado, escritorio),
-        datetime.now(ZoneInfo("America/Fortaleza")),
+        _agora_fortaleza(),
     )
 
-    filename = f"procuracao_por_cliente_{cliente_uuid}.pdf"
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
-    )
+    return _pdf_attachment(pdf_bytes, f"procuracao_por_cliente_{cliente_uuid}.pdf")
 
 @app.get(
     "/reports/contrato/{id_cliente}/processos",
@@ -857,9 +876,7 @@ def relatorio_contrato(
     if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
         raise HTTPException(status_code=404, detail="Reclamado do processo não encontrado")
 
-    escritorio = get_escritorio(db, user["escritorio_id"])
-    if escritorio is None:
-        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+    escritorio = _get_escritorio_do_usuario(db, user)
 
     advogado = get_user(db, user["user_id"])
     if advogado is None or not advogado.oab_numero or not advogado.oab_uf:
@@ -883,15 +900,10 @@ def relatorio_contrato(
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
         timbre, contratante, build_outorgado(advogado, escritorio), objeto,
-        datetime.now(ZoneInfo("America/Fortaleza")),
+        _agora_fortaleza(),
     )
 
-    filename = f"contrato_por_cliente_{cliente_uuid}_{processo_uuid}.pdf"
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
-    )
+    return _pdf_attachment(pdf_bytes, f"contrato_por_cliente_{cliente_uuid}_{processo_uuid}.pdf")
 
 
 _UNREADABLE_PARTY_DETAIL = {
@@ -916,9 +928,7 @@ def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, fi
     Comum a Processos por Reclamado e Processos por Cliente: 404 sem escritório,
     valor da causa em branco para assistentes, 500 se um documento não decifra.
     """
-    escritorio = get_escritorio(db, user["escritorio_id"])
-    if escritorio is None:
-        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+    escritorio = _get_escritorio_do_usuario(db, user)
 
     try:
         dados_reclamado, dados_processos = build_processos_por_reclamado(
@@ -927,14 +937,10 @@ def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, fi
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
     pdf_bytes = generate_processos_por_reclamado(
-        build_timbre(escritorio, read_report_logo()), dados_reclamado, dados_processos,
-        datetime.now(ZoneInfo("America/Fortaleza")), titulo=titulo,
+        _timbre_do_escritorio(escritorio), dados_reclamado, dados_processos,
+        _agora_fortaleza(), titulo=titulo,
     )
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
-    )
+    return _pdf_attachment(pdf_bytes, filename)
 
 
 @app.get("/reports/processos-por-reclamado/{id_reclamado}", dependencies=[Depends(require_vinculo())])
@@ -1026,16 +1032,10 @@ def relatorio_processo(
         raise HTTPException(
             status_code=404, detail="Processo não encontrado ou não pertence ao seu escritório",
         )
-    escritorio = get_escritorio(db, user["escritorio_id"])
-    if escritorio is None:
-        raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
+    escritorio = _get_escritorio_do_usuario(db, user)
 
-    cliente = get_cliente(db, str(processo.id_cliente)) if processo.id_cliente else None
-    if cliente is not None and not _tenant_matches(cliente.escritorio_id, user):
-        cliente = None
-    reclamado = get_reclamado(db, processo.id_reclamado) if processo.id_reclamado else None
-    if reclamado is not None and not _tenant_matches(reclamado.escritorio_id, user):
-        reclamado = None
+    cliente = _parte_do_escritorio(db, get_cliente, processo.id_cliente, user)
+    reclamado = _parte_do_escritorio(db, get_reclamado, processo.id_reclamado, user)
 
     try:
         dados_reclamado, dados_processo = build_relatorio_processo(
@@ -1044,14 +1044,10 @@ def relatorio_processo(
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
     pdf_bytes = generate_relatorio_processo(
-        build_timbre(escritorio, read_report_logo()), dados_reclamado, dados_processo,
-        datetime.now(ZoneInfo("America/Fortaleza")),
+        _timbre_do_escritorio(escritorio), dados_reclamado, dados_processo,
+        _agora_fortaleza(),
     )
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=processo_{processo_uuid}.pdf"},
-    )
+    return _pdf_attachment(pdf_bytes, f"processo_{processo_uuid}.pdf")
 
 
 @app.get("/admin/logs_acesso", dependencies=[Depends(require_role("admin"))])
