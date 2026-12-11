@@ -4,7 +4,7 @@
 
 **Blocked by:** none (the frontend tests mock `apiDownload`; the URL is the contract from ticket 01)
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -12,5 +12,5 @@
 
 ## Acceptance criteria
 
-- [ ] Frontend cases in the spec, in `ProcessoList.test.tsx`; existing per-row tests updated, not deleted
-- [ ] Full web suite and typecheck pass
+- [x] Frontend cases in the spec, in `ProcessoList.test.tsx`; existing per-row tests updated, not deleted
+- [x] Full web suite and typecheck pass
