@@ -5,6 +5,7 @@ import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { Area, Rito } from '../../types/api';
+import { printRows } from '../../lib/export';
 import { ExportButtons } from '../../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
@@ -53,6 +54,24 @@ const columns: DataTableColumn<ProcessoListItem>[] = [
   {
     header: 'Status',
     cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
+  },
+  {
+    key: 'acoes',
+    header: <span className="sr-only">Ações</span>,
+    cell: (p) => (
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`Exportar PDF do processo ${p.numero_processo}`}
+        onClick={(e) => {
+          // O clique no botão não deve disparar a navegação da linha.
+          e.stopPropagation();
+          printRows([toExportRow(p)], EXPORT_COLUMNS, `Processo ${p.numero_processo}`);
+        }}
+      >
+        Exportar PDF
+      </Button>
+    ),
   },
 ];
 
@@ -140,6 +159,7 @@ export const ProcessoList: React.FC = () => {
           loadRows={async () => (await list.fetchAll()).map(toExportRow)}
           columns={EXPORT_COLUMNS}
           disabled={list.isLoading || list.total === 0}
+          pdf={false}
         />
       </div>
 

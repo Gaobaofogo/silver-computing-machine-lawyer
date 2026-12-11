@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
@@ -205,6 +205,34 @@ describe('ProcessoList', () => {
     fireEvent.change(screen.getByLabelText(/data autuação até/i), { target: { value: '2026-01-01' } });
     fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('intervalo inválido');
+  });
+
+  test('toolbar tem "Novo Processo" e "Exportar CSV", sem "Exportar PDF"; cada linha tem o seu', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByRole('button', { name: 'Novo Processo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Processos' });
+    const rowButtons = within(table).getAllByRole('button', { name: /^Exportar PDF do processo / });
+    expect(rowButtons.map((b) => b.getAttribute('aria-label'))).toEqual(
+      PROCESSOS.map((p) => `Exportar PDF do processo ${p.numero_processo}`));
+  });
+
+  test('"Exportar PDF" da linha imprime só aquele processo e não navega', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0009999-99.2026.8.06.0001' }));
+    expect(print).toHaveBeenCalledTimes(1);
+    const printed = document.querySelector('[data-print-export]')!;
+    expect(printed.querySelector('h1')).toHaveTextContent('Processo 0009999-99.2026.8.06.0001');
+    const bodyRows = Array.from(printed.querySelectorAll('tbody tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('td')).map((td) => td.textContent));
+    expect(bodyRows).toEqual([['0009999-99.2026.8.06.0001', 'Civel', 'Sumario', '2026-02-20', '', 'Cadastrado']]);
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos$/);
+    expect(screen.queryByText('detalhe-page')).not.toBeInTheDocument();
+    window.dispatchEvent(new Event('afterprint'));
   });
 
   test('clique na linha navega para /processos/:id', async () => {
