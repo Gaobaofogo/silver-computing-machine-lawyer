@@ -167,6 +167,17 @@ def test_reclamado_pj_casa_pela_razao_social_e_nao_pelo_nome(client):
     assert _ids(client.get("/processos", params={"reclamado": "Fantasia"})) == []
 
 
+def test_reclamado_pj_sem_razao_social_casa_pelo_nome(client):
+    # Mesmo nome de exibição da lista de Reclamados: PJ sem razão cai no nome.
+    cli = _seed_cliente("Maria da Silva")
+    sem_razao = _seed_reclamado(tipo="pj", nome="Padaria Delta")
+    outro = _seed_reclamado(tipo="pj", razao="MERCADO GAMA SA")
+    p_delta = _seed_processo(cli, sem_razao)
+    _seed_processo(cli, outro)
+
+    assert _ids(client.get("/processos", params={"reclamado": "delta"})) == [p_delta]
+
+
 def test_reclamado_pf_casa_pelo_nome_e_nao_pela_razao(client):
     cli = _seed_cliente("Maria da Silva")
     joao = _seed_reclamado(tipo="pf", nome="João Empregador", razao="RAZAO ESQUECIDA")
