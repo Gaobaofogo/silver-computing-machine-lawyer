@@ -1,6 +1,7 @@
 import React from 'react';
 import { useFormContext } from 'react-hook-form';
 import type { Mask } from './masks';
+import { maskInput } from './maskInput';
 import { buildRules, controlClass, FieldShell, type BaseFieldProps } from './FieldShell';
 
 export type FieldProps = BaseFieldProps & {
@@ -10,7 +11,7 @@ export type FieldProps = BaseFieldProps & {
 
 /** Campo de texto (text, email, date, number ou com máscara) ligado ao formulário do contexto. */
 export function Field({ name, label, mask, required, rules, id, hint, className, ...inputProps }: FieldProps) {
-  const { register } = useFormContext();
+  const { register, getValues } = useFormContext();
   const { onChange, ...registered } = register(name, buildRules(label, required, rules, mask?.validate));
 
   return (
@@ -25,7 +26,17 @@ export function Field({ name, label, mask, required, rules, id, hint, className,
           {...registered}
           className={className ? `${controlClass} ${className}` : controlClass}
           onChange={(event) => {
-            if (mask) event.target.value = mask.format(event.target.value);
+            if (mask) {
+              // Atribuir `value` leva o cursor para o fim: devolve-o ao lugar da edição.
+              const input = event.target;
+              const { value, caret } = maskInput(
+                mask.format, input.value, input.selectionStart ?? input.value.length,
+                String(getValues(name) ?? ''), (event.nativeEvent as InputEvent).inputType,
+                mask.inputMode === 'numeric' || mask.inputMode === 'tel' ? /\d/ : undefined,
+              );
+              input.value = value;
+              if (document.activeElement === input) input.setSelectionRange(caret, caret);
+            }
             return onChange(event);
           }}
         />
