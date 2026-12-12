@@ -1,5 +1,6 @@
 import {
   formatCep,
+  formatCnj,
   formatCnpj,
   formatCpf,
   formatCpt,
@@ -10,6 +11,7 @@ import {
 } from '../lib/masks';
 import {
   validarCep,
+  validarCnj,
   validarCnpj,
   validarCpf,
   validarCpt,
@@ -95,6 +97,18 @@ export const masks = {
     format: formatSerie,
     validate: check((v) => validarSerie(v).valid, 'Série inválida.'),
     placeholder: '0000',
+    inputMode: 'numeric',
+  },
+  cnj: {
+    format: formatCnj,
+    validate: (v) => {
+      const { valid, formatOk } = validarCnj(v);
+      if (valid) return true;
+      return formatOk
+        ? 'Número do processo inválido: dígito verificador não confere.'
+        : 'Número do processo deve seguir o padrão CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO).';
+    },
+    placeholder: '0000000-00.0000.0.00.0000',
     inputMode: 'numeric',
   },
 } satisfies Record<string, Mask>;

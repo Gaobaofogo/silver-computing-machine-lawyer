@@ -21,7 +21,7 @@ const okJson = (o: unknown, status = 200) =>
 
 const PROCESSO = {
   processo_id: 'p1', id: 'p1', id_cliente: 'c1', id_reclamado: 'r1',
-  numero_processo: '0001234-56.2026.8.06.0001', data_autua: '2026-01-10',
+  numero_processo: '0001234-64.2026.8.06.0001', data_autua: '2026-01-10',
   valor_causa: '15000.50', id_area: 'Civel', id_rito: 'Ordinario',
   status: 'Em Andamento', observacao: 'obs inicial',
 };
@@ -112,7 +112,7 @@ const lastBody = (method: string, path: string) => {
   const list = calls(method, path);
   return JSON.parse(list[list.length - 1][1].body);
 };
-const loaded = () => screen.findByRole('heading', { name: '0001234-56.2026.8.06.0001' });
+const loaded = () => screen.findByRole('heading', { name: '0001234-64.2026.8.06.0001' });
 
 describe('ProcessoDetalhe — dados', () => {
   test('carrega o Processo pelo id e mostra Dados gerais', async () => {
@@ -163,20 +163,20 @@ describe('ProcessoDetalhe — editar', () => {
   test('abre um Modal preenchido; salvar envia PUT, avisa e atualiza a página', async () => {
     renderAs('advogado');
     const dialog = await openEdit();
-    expect(within(dialog).getByLabelText(/^Número do processo/)).toHaveValue('0001234-56.2026.8.06.0001');
+    expect(within(dialog).getByLabelText(/^Número do processo/)).toHaveValue('0001234-64.2026.8.06.0001');
     expect(within(dialog).getByLabelText(/^Valor da causa/)).toHaveValue('R$ 15.000,50');
-    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '0009999-88.2026.8.06.0001' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '0009999-24.2026.8.06.0001' } });
     fireEvent.change(within(dialog).getByLabelText(/^Valor da causa/), { target: { value: '200000' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
 
     await waitFor(() => expect(calls('PUT', '/processos/p1')).toHaveLength(1));
     expect(lastBody('PUT', '/processos/p1')).toEqual({
-      id_cliente: 'c1', id_reclamado: 'r1', numero_processo: '0009999-88.2026.8.06.0001',
+      id_cliente: 'c1', id_reclamado: 'r1', numero_processo: '0009999-24.2026.8.06.0001',
       data_autua: '2026-01-10', valor_causa: '2000.00', id_area: 'Civel', id_rito: 'Ordinario',
       status: 'Em Andamento', observacao: 'obs inicial',
     });
     expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: '0009999-88.2026.8.06.0001' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '0009999-24.2026.8.06.0001' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -345,7 +345,7 @@ describe('ProcessoDetalhe — pela URL', () => {
         <App />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('heading', { name: '0001234-56.2026.8.06.0001' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '0001234-64.2026.8.06.0001' })).toBeInTheDocument();
     expect(screen.getByTestId('status')).toHaveTextContent('Em Andamento');
   });
 });

@@ -14,11 +14,11 @@ const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
 const PROCESSO_EXISTENTE = {
-  processo_id: 'p1', id_cliente: 'c1', id_reclamado: 'r1', numero_processo: '0001234-56.2026.8.06.0001',
+  processo_id: 'p1', id_cliente: 'c1', id_reclamado: 'r1', numero_processo: '0001234-64.2026.8.06.0001',
   data_autua: '2026-01-10', valor_causa: null, id_area: 'Trabalhista', id_rito: 'Ordinario', status: 'Cadastrado',
 };
 const PROCESSO_NOVO = {
-  processo_id: 'p-new', id_cliente: 'c2', id_reclamado: 'r2', numero_processo: '1234567-89.2026.1.23.4567',
+  processo_id: 'p-new', id_cliente: 'c2', id_reclamado: 'r2', numero_processo: '1234567-93.2026.1.23.4567',
   data_autua: null, valor_causa: null, id_area: 'Civel', id_rito: 'Sumario', status: 'Cadastrado',
 };
 
@@ -181,7 +181,7 @@ describe('ProcessoList — Novo Processo', () => {
     renderList('advogado');
     const dialog = await openModal();
     await fillRequired();
-    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '1234567-89.2026.1.23.4567' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '1234567-93.2026.1.23.4567' } });
     fireEvent.change(within(dialog).getByLabelText(/^Data de autuação/), { target: { value: '2026-02-01' } });
     const valor = within(dialog).getByLabelText(/^Valor da causa/);
     fireEvent.change(valor, { target: { value: '1500050' } });
@@ -191,7 +191,7 @@ describe('ProcessoList — Novo Processo', () => {
     await waitFor(() => expect(postCalls()).toHaveLength(1));
     expect(postedBody()).toEqual({
       id_cliente: 'c2', id_reclamado: 'r2', id_area: 'Civel', id_rito: 'Sumario',
-      numero_processo: '1234567-89.2026.1.23.4567', data_autua: '2026-02-01',
+      numero_processo: '1234567-93.2026.1.23.4567', data_autua: '2026-02-01',
       valor_causa: '15000.50', observacao: 'Caso urgente',
     });
   });
@@ -214,6 +214,16 @@ describe('ProcessoList — Novo Processo', () => {
     fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '123' } });
     submit();
     expect(await within(dialog).findByText(/padrão CNJ/)).toBeInTheDocument();
+    expect(postCalls()).toHaveLength(0);
+  });
+
+  test('número CNJ com dígito verificador errado bloqueia o envio', async () => {
+    renderList();
+    const dialog = await openModal();
+    await fillRequired();
+    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '1234567-89.2026.1.23.4567' } });
+    submit();
+    expect(await within(dialog).findByText(/dígito verificador não confere/)).toBeInTheDocument();
     expect(postCalls()).toHaveLength(0);
   });
 
@@ -291,7 +301,7 @@ describe('ProcessoList — Novo Processo', () => {
     await fillRequired();
     submit();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(await screen.findByText('1234567-89.2026.1.23.4567')).toBeInTheDocument();
+    expect(await screen.findByText('1234567-93.2026.1.23.4567')).toBeInTheDocument();
     expect(within(notifications()).getByText('Processo cadastrado com sucesso.')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos$/);
   });

@@ -149,3 +149,18 @@ export function parseMoeda(value: string): string {
   if (!masked) return '';
   return masked.replace(/[^\d,]/g, '').replace(',', '.');
 }
+
+/** Blocos do número único CNJ (Res. 65/2008): NNNNNNN-DD.AAAA.J.TR.OOOO, com o separador que precede cada um. */
+const CNJ_BLOCOS: Array<[separador: string, tamanho: number]> = [['', 7], ['-', 2], ['.', 4], ['.', 1], ['.', 2], ['.', 4]];
+
+/** Formata o número do processo no padrão CNJ; cada separador só aparece quando há dígito depois dele. */
+export function formatCnj(value: string): string {
+  let digits = value.replace(/\D/g, '').slice(0, 20);
+  let out = '';
+  for (const [separador, tamanho] of CNJ_BLOCOS) {
+    if (!digits) break;
+    out += separador + digits.slice(0, tamanho);
+    digits = digits.slice(tamanho);
+  }
+  return out;
+}

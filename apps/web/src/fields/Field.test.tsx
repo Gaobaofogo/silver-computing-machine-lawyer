@@ -93,6 +93,13 @@ const CASES: MaskCase[] = [
     // A máscara limita a 8 dígitos; não há valor digitável inválido.
     invalid: null,
   },
+  {
+    key: 'cnj',
+    label: 'Número do processo',
+    typing: [['00037411', '0003741-1'], ['00037411420192000000', '0003741-14.2019.2.00.0000'],
+      ['000374114201920000001', '0003741-14.2019.2.00.0000']],
+    invalid: { typed: '00037411520192000000', message: 'Número do processo inválido: dígito verificador não confere.' },
+  },
 ];
 
 describe.each(CASES)('Field com máscara $key', ({ key, label, typing, invalid }) => {
@@ -246,5 +253,36 @@ describe('Field sem máscara', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Bairro' }), { target: { value: 'ab' } });
     submit();
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+  });
+});
+
+describe('Field com máscara: posição do cursor', () => {
+  /** Simula a edição do navegador: novo texto com o cursor em `caret`, depois o evento input. */
+  function edit(input: HTMLInputElement, value: string, caret: number, inputType: string) {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setValue.call(input, value);
+    input.setSelectionRange(caret, caret);
+    fireEvent.input(input, { inputType });
+  }
+
+  test('apagar no meio não joga o cursor para o fim e permite digitar ali', () => {
+    render(
+      <TestForm onSubmit={vi.fn()}>
+        <Field name="doc" label="Número do processo" mask={masks.cnj} />
+      </TestForm>,
+    );
+    const input = screen.getByRole('textbox', { name: 'Número do processo' }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '00037411420192000000' } });
+    input.focus();
+
+    // '0003|741-14…' → Backspace apaga o 3
+    edit(input, '000741-14.2019.2.00.0000', 3, 'deleteContentBackward');
+    expect(input.value).toBe('0007411-42.0192.0.00.000');
+    expect(input.selectionStart).toBe(3);
+
+    // digita '3' de volta no mesmo lugar
+    edit(input, '00037411-42.0192.0.00.000', 4, 'insertText');
+    expect(input.value).toBe('0003741-14.2019.2.00.0000');
+    expect(input.selectionStart).toBe(4);
   });
 });

@@ -1,4 +1,4 @@
-import { validarCpf, validarCnpj, validarEmail, validarTelefone, validarCep, validarPisPasep, validarRg, validarCpt } from './validators';
+import { validarCpf, validarCnpj, validarEmail, validarTelefone, validarCep, validarPisPasep, validarRg, validarCpt, validarCnj } from './validators';
 
 describe('validarCpf', () => {
   it('valid CPF returns true', () => {
@@ -85,5 +85,20 @@ describe('validarCpt', () => {
   it('rejeita menos de 7 ou mais de 12 dígitos', () => {
     expect(validarCpt('123456').valid).toBe(false);
     expect(validarCpt('1234567890123').valid).toBe(false);
+  });
+});
+describe('validarCnj', () => {
+  // Número real publicado pelo CNJ (Res. 65/2008: DV pelo módulo 97 base 10, ISO 7064).
+  it('aceita número com dígito verificador correto, formatado ou não', () => {
+    expect(validarCnj('0003741-14.2019.2.00.0000')).toEqual({ valid: true, formatOk: true });
+    expect(validarCnj('00037411420192000000')).toEqual({ valid: true, formatOk: true });
+    expect(validarCnj('0001234-64.2026.8.06.0001').valid).toBe(true);
+  });
+  it('rejeita dígito verificador errado, mas reconhece o formato', () => {
+    expect(validarCnj('0003741-15.2019.2.00.0000')).toEqual({ valid: false, formatOk: true });
+  });
+  it('rejeita quantidade de dígitos diferente de 20', () => {
+    expect(validarCnj('123')).toEqual({ valid: false, formatOk: false });
+    expect(validarCnj('000374114201920000001')).toEqual({ valid: false, formatOk: false });
   });
 });

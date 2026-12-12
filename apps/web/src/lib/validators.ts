@@ -101,3 +101,15 @@ function calculateCnpjDigit(twelveDigits: string): string {
   const remainder = sum % 11;
   return remainder < 2 ? '0' : String(11 - remainder);
 }
+/**
+ * Número único CNJ (Res. 65/2008): 20 dígitos e DV pelo módulo 97 base 10 (ISO 7064).
+ * Reordenado como NNNNNNN AAAA J TR OOOO DD, o número válido tem resto 1 na divisão por 97.
+ * `formatOk` separa o erro de formato do erro de dígito verificador.
+ */
+export function validarCnj(cnj: string): { valid: boolean; formatOk: boolean } {
+  const d = cnj.replace(/\D/g, '');
+  if (d.length !== 20) return { valid: false, formatOk: false };
+  const reordenado = d.slice(0, 7) + d.slice(9) + d.slice(7, 9);
+  const resto = [...reordenado].reduce((r, c) => (r * 10 + Number(c)) % 97, 0);
+  return { valid: resto === 1, formatOk: true };
+}

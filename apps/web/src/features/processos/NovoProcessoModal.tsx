@@ -10,7 +10,7 @@ import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
 import { formatMoeda, maskCnpjLgpd, maskCpfLgpd, parseMoeda } from '../../lib/masks';
 import { Area, AREA_LABELS, type CriarProcessoPayload, Rito, RITO_LABELS } from '../../types/api';
-import { Field, SelectField, TextareaField, type Mask } from '../../fields';
+import { Field, SelectField, TextareaField, masks, type Mask } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Combobox, type ComboboxOption } from '../../ui/Combobox';
 import { Modal } from '../../ui/Modal';
@@ -34,7 +34,6 @@ interface NovoProcessoForm {
 
 interface CriarProcessoResponse { status: string; processo: Record<string, unknown> }
 
-const CNJ_REGEX = /^\d{7}-\d{2}\.\d{4}\.\d{1}\.\d{2}\.\d{4}$/;
 const OBS_MAX = 2000;
 
 const VAZIO: NovoProcessoForm = {
@@ -54,9 +53,6 @@ const RITO_OPTIONS = Object.values(Rito).map((r) => ({ value: r, label: RITO_LAB
 
 /** Valor monetário: formata ao digitar; o envio converte com parseMoeda. */
 const moeda: Mask = { format: formatMoeda, validate: () => true, placeholder: 'R$ 0,00', inputMode: 'numeric' };
-
-const validarCnj = (v: string) => !v.trim() || CNJ_REGEX.test(v.trim())
-  || 'Número do processo deve seguir o padrão CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO) ou ficar vazio.';
 
 const validarObservacao = (v: string) => {
   const t = v.trim();
@@ -184,7 +180,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
           <SelectField name="id_rito" id="novo-processo-rito" label="Rito" required
                        options={RITO_OPTIONS} placeholder="Selecione…" />
           <Field name="numero_processo" id="novo-processo-numero" label="Número do processo (CNJ)"
-                 maxLength={25} placeholder="1234567-89.2026.1.23.4567" rules={{ validate: validarCnj }} />
+                 mask={masks.cnj} />
           <Field name="data_autua" id="novo-processo-data" label="Data de autuação" type="date" />
           {canValorCausa && (
             <Field name="valor_causa" id="novo-processo-valor" label="Valor da causa (R$)" mask={moeda} />
