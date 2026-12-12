@@ -9,11 +9,12 @@ import React from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
-import { Field, SelectField, TextareaField, controlClass, minLength } from '../../fields';
+import { Field, SelectField, TextareaField, minLength } from '../../fields';
+import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
-import { processoStatusLabel, tiposMovimento } from './processoStatus';
+import { motivoSemTipo, processoStatusLabel, processoStatusTone, tiposMovimento } from './processoStatus';
 
 interface MovimentoForm {
   data_movimento: string;
@@ -31,18 +32,17 @@ export const RegistrarMovimentoModal: React.FC<{
   /** Advogado ou admin: libera os Tipos `somenteAdvogado` (arquivamento). */
   podeArquivar: boolean;
   onClose: () => void;
-}> = ({ processoId, status, podeArquivar, onClose }) => {
+}> = ({ processoId, status: statusInicial, podeArquivar, onClose }) => {
+  // Congelado na abertura (spec US17): um refetch com outro status não some com o
+  // Tipo escolhido; uma transição já obsoleta volta da API como 409.
+  const [status] = React.useState(statusInicial);
   const toast = useToast();
   const qc = useQueryClient();
   const form = useForm<MovimentoForm>({ defaultValues: { data_movimento: hoje(), tipo: '', descricao: '' } });
   const opcoes = tiposMovimento(status, podeArquivar);
-  const tipoEscolhido = opcoes.find((o) => o.tipo === form.watch('tipo'));
-  // Sem Tipo possível: ou o status não admite movimento algum, ou só o papel impede.
-  const semOpcoes = opcoes.length === 0
-    ? (tiposMovimento(status, true).length === 0
-      ? 'Processo arquivado não aceita novos movimentos.'
-      : 'Somente advogado ou admin pode arquivar o processo.')
-    : null;
+  const opcaoDe = (tipo: string) => opcoes.find((o) => o.tipo === tipo);
+  const tipoEscolhido = opcaoDe(form.watch('tipo'));
+  const avisoSemTipo = motivoSemTipo(status, podeArquivar);
 
   const registrar = useMutation({
     mutationFn: (body: Record<string, string>) =>
@@ -68,7 +68,7 @@ export const RegistrarMovimentoModal: React.FC<{
   const pending = registrar.isPending;
 
   const submit = (v: MovimentoForm) => {
-    const escolhido = opcoes.find((o) => o.tipo === v.tipo);
+    const escolhido = opcaoDe(v.tipo);
     if (pending || !escolhido) return;
     registrar.mutate({
       processo_id: processoId,
@@ -94,7 +94,7 @@ export const RegistrarMovimentoModal: React.FC<{
       footer={
         <>
           <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancelar</Button>
-          <Button type="submit" form={MOV_FORM_ID} variant="primary" disabled={pending || semOpcoes !== null} aria-busy={pending}>
+          <Button type="submit" form={MOV_FORM_ID} variant="primary" disabled={pending || avisoSemTipo !== null} aria-busy={pending}>
             {pending ? 'Salvando…' : 'Salvar'}
           </Button>
         </>
@@ -103,14 +103,15 @@ export const RegistrarMovimentoModal: React.FC<{
       <FormProvider {...form}>
         <form id={MOV_FORM_ID} aria-label="Registrar movimento" noValidate onSubmit={form.handleSubmit(submit)}
               className="space-y-3">
-          <div className="space-y-1">
-            <label htmlFor="movimento-status-atual" className="block text-sm font-medium text-text">Status atual</label>
-            <input id="movimento-status-atual" readOnly value={processoStatusLabel(status)}
-                   className={`${controlClass} bg-surface`} />
-          </div>
+          <dl className="space-y-1">
+            <dt id="movimento-status-atual" className="text-sm font-medium text-text">Status atual</dt>
+            <dd aria-labelledby="movimento-status-atual">
+              <Badge tone={processoStatusTone(status)}>{processoStatusLabel(status)}</Badge>
+            </dd>
+          </dl>
           <Field name="data_movimento" id="movimento-data" label="Data" type="date" required />
-          {semOpcoes
-            ? <p role="status" className="text-sm text-muted">{semOpcoes}</p>
+          {avisoSemTipo
+            ? <p role="status" className="text-sm text-muted">{avisoSemTipo}</p>
             : <SelectField name="tipo" id="movimento-tipo" label="Tipo" required placeholder="Selecione o tipo"
                            options={opcoes.map((o) => ({ value: o.tipo, label: o.tipo }))} hint={dicaTipo} />}
           <TextareaField name="descricao" id="movimento-descricao" label="Descrição" rows={3}

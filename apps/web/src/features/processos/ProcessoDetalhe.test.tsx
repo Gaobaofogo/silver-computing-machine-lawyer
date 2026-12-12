@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -303,7 +303,8 @@ const opcoesTipo = (dialog: HTMLElement) =>
 describe('ProcessoDetalhe — Tipo guiado pelo Status do Processo', () => {
   test('Cadastrado: mostra Status atual, oferece só Primeira petição / Ação judicial e move para Em Andamento', async () => {
     const dialog = await abrirRegistrar('advogado', 'Cadastrado');
-    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Cadastrado');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveTextContent('Cadastrado');
+    expect(within(dialog).queryByRole('textbox', { name: 'Status atual' })).not.toBeInTheDocument();
     expect(opcoesTipo(dialog)).toEqual(['Selecione o tipo', 'Primeira petição', 'Ação judicial']);
     fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Primeira petição' } });
     expect(within(dialog).getByText('O processo passará para: Em Andamento')).toBeInTheDocument();
@@ -320,7 +321,8 @@ describe('ProcessoDetalhe — Tipo guiado pelo Status do Processo', () => {
 
   test('Em Andamento: oferece as seis Movimentações; Sentença leva a Concluído', async () => {
     const dialog = await abrirRegistrar('advogado', 'Em Andamento');
-    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Em Andamento');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveTextContent('Em Andamento');
+    expect(within(dialog).queryByRole('textbox', { name: 'Status atual' })).not.toBeInTheDocument();
     expect(opcoesTipo(dialog)).toEqual([
       'Selecione o tipo', 'Petição', 'Despacho', 'Audiência', 'Sentença', 'Acordo', 'Trânsito em julgado',
     ]);
@@ -348,7 +350,8 @@ describe('ProcessoDetalhe — Tipo guiado pelo Status do Processo', () => {
 
   test('Concluído como advogado: só Arquivamento administrativo, que leva a Arquivado', async () => {
     const dialog = await abrirRegistrar('advogado', 'Concluido');
-    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Concluído');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveTextContent('Concluído');
+    expect(within(dialog).queryByRole('textbox', { name: 'Status atual' })).not.toBeInTheDocument();
     expect(opcoesTipo(dialog)).toEqual(['Selecione o tipo', 'Arquivamento administrativo']);
     fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Arquivamento administrativo' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
@@ -361,7 +364,8 @@ describe('ProcessoDetalhe — Tipo guiado pelo Status do Processo', () => {
 
   test('Concluído como assistente: sem Tipo, explica o motivo e não deixa salvar', async () => {
     const dialog = await abrirRegistrar('assistente', 'Concluido');
-    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Concluído');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveTextContent('Concluído');
+    expect(within(dialog).queryByRole('textbox', { name: 'Status atual' })).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/^Tipo/)).not.toBeInTheDocument();
     expect(within(dialog).getByText('Somente advogado ou admin pode arquivar o processo.')).toBeInTheDocument();
     const salvar = within(dialog).getByRole('button', { name: 'Salvar' });
@@ -372,13 +376,43 @@ describe('ProcessoDetalhe — Tipo guiado pelo Status do Processo', () => {
 
   test('Arquivado: sem Tipo, explica que não aceita movimentos e não deixa salvar', async () => {
     const dialog = await abrirRegistrar('advogado', 'Arquivado');
-    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Arquivado');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveTextContent('Arquivado');
+    expect(within(dialog).queryByRole('textbox', { name: 'Status atual' })).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/^Tipo/)).not.toBeInTheDocument();
     expect(within(dialog).getByText('Processo arquivado não aceita novos movimentos.')).toBeInTheDocument();
     const salvar = within(dialog).getByRole('button', { name: 'Salvar' });
     expect(salvar).toBeDisabled();
     fireEvent.click(salvar);
     expect(calls('POST', '/movimentos')).toHaveLength(0);
+  });
+
+  test('Status desconhecido: sem Tipo, aviso genérico (não o de arquivado) e não deixa salvar', async () => {
+    const dialog = await abrirRegistrar('advogado', 'Suspenso');
+    expect(within(dialog).queryByLabelText(/^Tipo/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Não há movimentos disponíveis para o status atual.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Processo arquivado não aceita novos movimentos.')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Salvar' })).toBeDisabled();
+  });
+  test('Status muda por refetch com o Modal aberto: Salvar envia o Status visto ao abrir (US17)', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    processo = { ...processo, status: 'Em Andamento' };
+    renderAs('advogado', 'p1', qc);
+    await loaded();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar movimento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Sentença' } });
+    // O refetch traz o Processo já Concluído; o notifyManager do TanStack entrega no próximo tick.
+    await act(async () => {
+      qc.setQueryData(['processo', 'p1'], { ...processo, status: 'Concluido' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(calls('POST', '/movimentos')).toHaveLength(1));
+    expect(lastBody('POST', '/movimentos')).toMatchObject({
+      tipo: 'Sentença', status_anterior: 'Em Andamento', status_novo: 'Concluido',
+    });
   });
 });
 
