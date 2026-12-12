@@ -196,7 +196,8 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
             />
           )}
           {registrando && (
-            <RegistrarMovimentoModal processoId={id} onClose={() => setRegistrando(false)} />
+            <RegistrarMovimentoModal processoId={id} status={processo.status} podeArquivar={podeArquivarExcluir}
+                                     onClose={() => setRegistrando(false)} />
           )}
         </>
       )}

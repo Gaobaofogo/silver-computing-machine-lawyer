@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** TODO
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -13,6 +13,6 @@
 
 ## Acceptance criteria
 
-- [ ] All cases listed in the spec's Testing Decisions covered in the `ProcessoDetalhe` page test
-- [ ] Existing modal tests updated (choose Tipo from select, expect status fields), not deleted
-- [ ] Full web test suite, typecheck and lint pass
+- [x] All cases listed in the spec's Testing Decisions covered in the `ProcessoDetalhe` page test
+- [x] Existing modal tests updated (choose Tipo from select, expect status fields), not deleted
+- [x] Full web test suite, typecheck and lint pass
