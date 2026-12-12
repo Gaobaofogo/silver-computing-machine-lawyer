@@ -69,6 +69,8 @@ beforeEach(() => {
     if (url.pathname === '/movimentos' && method === 'POST') {
       const novo = { movimento_id: 'm3', ...JSON.parse(String(init?.body)) };
       movimentos = [...movimentos, novo];
+      // Como o backend: status_novo aplica a transição no Processo.
+      if (novo.status_novo) processo = { ...processo, status: novo.status_novo };
       return Promise.resolve(okJson({ status: 'criado', movimento: novo }, 201));
     }
     return Promise.resolve(okJson({ detail: 'processo nao encontrado' }, 404));
@@ -287,6 +289,99 @@ describe('ProcessoDetalhe — status e exclusão (ADR-0007)', () => {
   });
 });
 
+const abrirRegistrar = async (role: string, status?: string) => {
+  if (status) processo = { ...processo, status };
+  renderAs(role);
+  await loaded();
+  fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Registrar movimento' }));
+  return screen.findByRole('dialog', { name: 'Registrar movimento' });
+};
+const opcoesTipo = (dialog: HTMLElement) =>
+  within(within(dialog).getByLabelText(/^Tipo/)).getAllByRole('option').map((o) => o.textContent);
+
+describe('ProcessoDetalhe — Tipo guiado pelo Status do Processo', () => {
+  test('Cadastrado: mostra Status atual, oferece só Primeira petição / Ação judicial e move para Em Andamento', async () => {
+    const dialog = await abrirRegistrar('advogado', 'Cadastrado');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Cadastrado');
+    expect(opcoesTipo(dialog)).toEqual(['Selecione o tipo', 'Primeira petição', 'Ação judicial']);
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Primeira petição' } });
+    expect(within(dialog).getByText('O processo passará para: Em Andamento')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(calls('POST', '/movimentos')).toHaveLength(1));
+    expect(lastBody('POST', '/movimentos')).toMatchObject({
+      tipo: 'Primeira petição', status_anterior: 'Cadastrado', status_novo: 'Em Andamento',
+    });
+    expect(await notices().findByText('Movimento registrado.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Dados gerais' }));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('Em Andamento'));
+  });
+
+  test('Em Andamento: oferece as seis Movimentações; Sentença leva a Concluído', async () => {
+    const dialog = await abrirRegistrar('advogado', 'Em Andamento');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Em Andamento');
+    expect(opcoesTipo(dialog)).toEqual([
+      'Selecione o tipo', 'Petição', 'Despacho', 'Audiência', 'Sentença', 'Acordo', 'Trânsito em julgado',
+    ]);
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Sentença' } });
+    expect(within(dialog).getByText('O processo passará para: Concluído')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(calls('POST', '/movimentos')).toHaveLength(1));
+    expect(lastBody('POST', '/movimentos')).toMatchObject({
+      tipo: 'Sentença', status_anterior: 'Em Andamento', status_novo: 'Concluido',
+    });
+  });
+
+  test('Em Andamento: Despacho mantém o Processo Em Andamento', async () => {
+    const dialog = await abrirRegistrar('advogado', 'Em Andamento');
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Despacho' } });
+    expect(within(dialog).getByText('O processo continuará: Em Andamento')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(calls('POST', '/movimentos')).toHaveLength(1));
+    expect(lastBody('POST', '/movimentos')).toMatchObject({
+      tipo: 'Despacho', status_anterior: 'Em Andamento', status_novo: 'Em Andamento',
+    });
+  });
+
+  test('Concluído como advogado: só Arquivamento administrativo, que leva a Arquivado', async () => {
+    const dialog = await abrirRegistrar('advogado', 'Concluido');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Concluído');
+    expect(opcoesTipo(dialog)).toEqual(['Selecione o tipo', 'Arquivamento administrativo']);
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Arquivamento administrativo' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(calls('POST', '/movimentos')).toHaveLength(1));
+    expect(lastBody('POST', '/movimentos')).toMatchObject({
+      tipo: 'Arquivamento administrativo', status_anterior: 'Concluido', status_novo: 'Arquivado',
+    });
+  });
+
+  test('Concluído como assistente: sem Tipo, explica o motivo e não deixa salvar', async () => {
+    const dialog = await abrirRegistrar('assistente', 'Concluido');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Concluído');
+    expect(within(dialog).queryByLabelText(/^Tipo/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Somente advogado ou admin pode arquivar o processo.')).toBeInTheDocument();
+    const salvar = within(dialog).getByRole('button', { name: 'Salvar' });
+    expect(salvar).toBeDisabled();
+    fireEvent.click(salvar);
+    expect(calls('POST', '/movimentos')).toHaveLength(0);
+  });
+
+  test('Arquivado: sem Tipo, explica que não aceita movimentos e não deixa salvar', async () => {
+    const dialog = await abrirRegistrar('advogado', 'Arquivado');
+    expect(within(dialog).getByLabelText('Status atual')).toHaveValue('Arquivado');
+    expect(within(dialog).queryByLabelText(/^Tipo/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Processo arquivado não aceita novos movimentos.')).toBeInTheDocument();
+    const salvar = within(dialog).getByRole('button', { name: 'Salvar' });
+    expect(salvar).toBeDisabled();
+    fireEvent.click(salvar);
+    expect(calls('POST', '/movimentos')).toHaveLength(0);
+  });
+});
+
 describe('ProcessoDetalhe — registrar Movimentação', () => {
   test('Modal envia POST /movimentos e a linha do tempo mostra o novo movimento', async () => {
     renderAs('assistente');
@@ -302,6 +397,7 @@ describe('ProcessoDetalhe — registrar Movimentação', () => {
     await waitFor(() => expect(calls('POST', '/movimentos')).toHaveLength(1));
     expect(lastBody('POST', '/movimentos')).toEqual({
       processo_id: 'p1', data_movimento: '2026-12-01', tipo: 'Despacho', descricao: 'Envio de docs',
+      status_anterior: 'Em Andamento', status_novo: 'Em Andamento',
     });
     expect(await notices().findByText('Movimento registrado.')).toBeInTheDocument();
     const timeline = screen.getByRole('list', { name: /linha do tempo/i });
@@ -333,6 +429,16 @@ describe('ProcessoDetalhe — registrar Movimentação', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
     expect(await within(dialog).findByText('Tipo: campo obrigatório.')).toBeInTheDocument();
     expect(calls('POST', '/movimentos')).toHaveLength(0);
+  });
+
+  test('erro 409 da API vira toast com a mensagem e o Modal continua aberto', async () => {
+    override = (url, init) => (url.pathname === '/movimentos' && init?.method === 'POST'
+      ? okJson({ detail: 'transicao invalida: Concluido -> Concluido' }, 409) : undefined);
+    const dialog = await abrirRegistrar('advogado', 'Em Andamento');
+    fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Acordo' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await notices().findByText('transicao invalida: Concluido -> Concluido')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Registrar movimento' })).toBeInTheDocument();
   });
 });
 
