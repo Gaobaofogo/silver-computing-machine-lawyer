@@ -200,7 +200,7 @@ def nomes_das_partes(session, escritorio_id, processos):
     outro escritório vira "". Cliente: `nome_completo`; Reclamado: regra dos
     relatórios (`reclamado_display_name`). Sem documentos.
     """
-    from apps.api.src.services.access_report import reclamado_display_name
+    from apps.api.src.domain.partes import reclamado_display_name
     clientes, reclamados = partes_dos_processos(session, escritorio_id, processos)
     return {
         p.processo_id: {
@@ -241,7 +241,7 @@ def list_reclamados_do_cliente(session, escritorio_id, cliente_id):
     `quantidade_processos`. Ordem: nome sem distinção de caixa; empates por
     `reclamado_id`. Processos sem Reclamado ficam de fora.
     """
-    from apps.api.src.services.access_report import reclamado_display_name
+    from apps.api.src.domain.partes import reclamado_display_name
     opcoes: dict[str, dict] = {}
     for _, reclamado in list_processos_do_cliente(session, escritorio_id, cliente_id):
         if reclamado is None:

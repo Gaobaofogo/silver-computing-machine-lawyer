@@ -69,8 +69,8 @@ from apps.api.src.services.access_report import (
     build_report_inputs,
     build_timbre,
     read_report_logo,
-    reclamado_display_name,
 )
+from apps.api.src.domain.partes import reclamado_display_name
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
 from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente

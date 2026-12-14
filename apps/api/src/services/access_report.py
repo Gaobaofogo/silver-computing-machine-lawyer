@@ -37,6 +37,7 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph
 
 from apps.api.src.infra.database import SensitiveDataError, decrypt_sensitive
+from apps.api.src.domain.partes import reclamado_display_name
 from apps.api.src.models.auth import User
 from apps.api.src.models.cliente import Cliente
 from apps.api.src.models.escritorio import Escritorio
@@ -514,13 +515,6 @@ def build_outorgado(user: User, escritorio: Escritorio) -> DadosOutorgado:
         telefone=format_phone(escritorio.telefone),
         email=escritorio.email or "",
     )
-
-
-def reclamado_display_name(reclamado: Reclamado | None) -> str:
-    """Nome de exibição do Reclamado: `nome` (pessoa física) ou `razao` (jurídica); vazio se ausente."""
-    if reclamado is None:
-        return ""
-    return (reclamado.nome if reclamado.tipo == "pf" else reclamado.razao) or ""
 
 
 def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObjetoContrato:
