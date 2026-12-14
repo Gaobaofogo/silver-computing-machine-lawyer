@@ -2,8 +2,10 @@
 
 Só os textos fixos, a geometria (spec `docs/specs/contrato-por-cliente.md`; y
 medido a partir do TOPO da página, linhas base) e a função pública. Os corpos
-de CONTRATADO e das seções 3 a 8 são os textos do Escritório (`TextosContrato`). As peças comuns (timbre, ficha, rodapé,
-paginação, fontes, qualificação do advogado, DTOs) vêm de `access_report`.
+de CONTRATADO e das seções 3 a 8 são os textos do Escritório (`TextosContrato`).
+O advogado emissor só aparece na legenda da assinatura. As peças comuns
+(timbre, ficha, rodapé, paginação, fontes, parágrafo de acordo, DTOs) vêm de
+`access_report`.
 
 `generate_contrato_por_cliente` recebe dados já formatados e decifrados: nunca
 vê o modelo ORM nem texto cifrado.
@@ -102,7 +104,7 @@ _BODY_LEADING = 11.9
 _AUTHOR_TO_RULE = 19.5  # última linha das Observações → régua 2
 _RULE_TO_HEADING = 16.5
 _HEADING_TO_BODY = 19.5
-_PARAGRAPH_GAP = 6  # qualificação → parágrafo de acordo (além da entrelinha)
+_PARAGRAPH_GAP = 6  # entre parágrafos do CONTRATADO e até o parágrafo de acordo (além da entrelinha)
 _BODY_TO_RULE = 8.5  # parágrafo de acordo → régua 3
 _RULE_TO_OBJETO = 18.5
 
