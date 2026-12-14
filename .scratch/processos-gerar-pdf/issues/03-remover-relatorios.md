@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 ("Gerar PDF" na página Processos)
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -12,9 +12,9 @@ Relatórios disappears now that Processos does everything it did. The sidebar no
 
 ## Acceptance criteria
 
-- [ ] The sidebar has no "Relatórios" link (`Sidebar.test.tsx`).
-- [ ] `/relatorios?id_cliente=…&area=…` lands on `/processos?id_cliente=…&area=…` via a replace redirect (route test).
-- [ ] The relatorios feature folder and its tests are gone; nothing imports from it.
-- [ ] `relatorios-processos-por-parte.md` (frontend part) and the filter-bar part of `processos-filtro-por-nome.md` point to `processos-gerar-pdf.md` as superseding them.
-- [ ] `CLAUDE.md` / `docs/ui/` no longer describe a Relatórios screen, if they did.
-- [ ] Frontend tests, typecheck and `dev-proxy.test.ts` pass; backend tests are untouched.
+- [x] The sidebar has no "Relatórios" link (`Sidebar.test.tsx`).
+- [x] `/relatorios?id_cliente=…&area=…` lands on `/processos?id_cliente=…&area=…` via a replace redirect (route test).
+- [x] The relatorios feature folder and its tests are gone; nothing imports from it.
+- [x] `relatorios-processos-por-parte.md` (frontend part) and the filter-bar part of `processos-filtro-por-nome.md` point to `processos-gerar-pdf.md` as superseding them.
+- [x] `CLAUDE.md` / `docs/ui/` no longer describe a Relatórios screen, if they did.
+- [x] Frontend tests, typecheck and `dev-proxy.test.ts` pass; backend tests are untouched.

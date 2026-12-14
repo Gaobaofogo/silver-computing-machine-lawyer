@@ -1,6 +1,7 @@
 # Spec: Relatórios: Processos by Cliente and/or Reclamado
 
 > **Status:** `ready-for-agent`
+> **Superseded (frontend) by [`processos-gerar-pdf.md`](processos-gerar-pdf.md):** the Relatórios screen was removed; its filters, table and "Gerar PDF" now live on the Processos page (`/processos`), and `/relatorios` redirects there keeping the query string. The backend part (`GET /reports/processos`, the `GET /processos` party filters and list fields) still applies.
 > **Base:** reuses the Access-report layout of `docs/specs/processos-por-reclamado.md` and `docs/specs/processos-por-cliente.md` (letterhead, Carlito fonts, two-pass pagination, `America/Fortaleza` footer timestamp, the "one block per Processo" grid). Tenant isolation per ADR-0008, LGPD masking per ADR-0009.
 
 ## Problem Statement
@@ -113,6 +114,8 @@ The per-row PDF buttons on the Clientes list (*Processos por Cliente*) and the R
 - **No schema change, no migration.**
 
 ### Frontend
+
+> Superseded by [`processos-gerar-pdf.md`](processos-gerar-pdf.md): `RelatoriosPage` was deleted and Processos took over this screen.
 
 - **`features/relatorios/RelatoriosPage` is rewritten**; the route `/relatorios` and the Sidebar entry "Relatórios" stay. The old entity selector, CSV/print logic and its CSV-only helpers in `lib/export` are deleted if nothing else uses them.
 - **Filters in the URL** via `useSearchParams`, with keys matching the API parameter names (`id_cliente`, `id_reclamado`, `area`, `rito`, `data_autuacao_de`, `data_autuacao_ate`) plus the page, following the pattern of `ProcessoList` / `useEntityList`. The table query and the PDF URL are both built from the same params object.
