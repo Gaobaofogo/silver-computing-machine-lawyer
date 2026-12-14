@@ -608,7 +608,7 @@ def remover_logo_escritorio(
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
 
-@app.get("/escritorios/{id}/logo", dependencies=[Depends(current_user)])
+@app.get("/escritorios/{id}/logo")
 def obter_logo_escritorio(
     id: str,
     user=Depends(current_user),
