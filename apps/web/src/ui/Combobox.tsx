@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { controlClass } from '../fields';
 
@@ -21,32 +21,52 @@ export interface ComboboxProps {
   error?: string;
   required?: boolean;
   placeholder?: string;
+  /**
+   * Busca no servidor: recebe o texto digitado e as `options` já chegam
+   * filtradas (o combobox não filtra no cliente).
+   */
+  onQueryChange?: (query: string) => void;
+  /** Rótulo do valor escolhido quando ele não está entre as `options` (ex.: id vindo da URL). */
+  selectedLabel?: string;
 }
 
 const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /**
- * Combobox acessível (input + listbox) com filtro de texto no cliente.
+ * Combobox acessível (input + listbox) com filtro de texto no cliente ou,
+ * com `onQueryChange`, busca no servidor.
  * A lista é um Radix Popover ancorado no input (posicionamento e dismissal);
  * o foco fica sempre no input.
  */
 export const Combobox: React.FC<ComboboxProps> = ({
   label, options, value, onChange, onBlur, loading = false, loadError = null, error, required = false, placeholder,
+  onQueryChange, selectedLabel,
 }) => {
   const id = useId();
   const listId = `${id}-listbox`;
   const errorId = `${id}-error`;
-  const selected = options.find((o) => o.value === value);
+  const selected = options.find((o) => o.value === value)
+    ?? (value && selectedLabel ? { value, label: selectedLabel } : undefined);
   const [query, setQuery] = useState(selected?.label ?? '');
+
+  // O valor escolhido mudou por fora (rótulo carregado pelo id, voltar do navegador):
+  // o input acompanha, a menos que o usuário esteja digitando outro texto.
+  const selectedText = selected?.label ?? '';
+  const shownLabel = useRef(selectedText);
+  useEffect(() => {
+    const previous = shownLabel.current;
+    shownLabel.current = selectedText;
+    setQuery((q) => (q === '' || q === previous ? selectedText : q));
+  }, [selectedText]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
 
   const filtered = useMemo(() => {
     const q = normalize(query.trim());
     // Com um item escolhido, o texto é o rótulo dele: lista tudo para permitir trocar.
-    if (!q || selected?.label === query) return options;
+    if (onQueryChange || !q || selected?.label === query) return options;
     return options.filter((o) => normalize(o.label).includes(q));
-  }, [options, query, selected]);
+  }, [options, query, selected, onQueryChange]);
 
   const choose = (opt: ComboboxOption) => {
     onChange(opt.value);
@@ -109,6 +129,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
             onKeyDown={onKeyDown}
             onChange={(e) => {
               setQuery(e.target.value);
+              onQueryChange?.(e.target.value);
               setOpen(true);
               setActive(0);
               if (value) onChange('');
