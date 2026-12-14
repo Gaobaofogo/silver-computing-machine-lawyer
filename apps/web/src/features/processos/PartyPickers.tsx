@@ -1,5 +1,5 @@
 /**
- * Seletores de Cliente e Reclamado da tela de Relatórios: busca no servidor
+ * Seletores de Cliente e Reclamado dos filtros de Processos: busca no servidor
  * (nome ou documento, com atraso enquanto o usuário digita) e, com um id já
  * escolhido (ex.: vindo da URL), mostram o rótulo carregado pelo id.
  */
@@ -82,7 +82,7 @@ const PartyPicker: React.FC<PartyPickerProps & { config: PartyConfig }> = ({ val
   const debounced = useDebounced(termo.trim(), DEBOUNCE_MS);
 
   const opcoes = useQuery({
-    queryKey: [config.key, 'opcoes-relatorio', debounced],
+    queryKey: [config.key, 'opcoes-filtro', debounced],
     queryFn: () => config.buscar(debounced),
     placeholderData: keepPreviousData,
   });
