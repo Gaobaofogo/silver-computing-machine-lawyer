@@ -41,9 +41,11 @@ const RECLAMADOS = [
 ];
 
 let processosResponse: { processos: unknown[]; total: number };
+let reportResponse: () => Promise<Response>;
 
 beforeEach(() => {
   processosResponse = { processos: PROCESSOS, total: 45 };
+  reportResponse = () => new Promise<Response>(() => {}); // PDF ainda sendo gerado
   appQueryClient.clear();
   vi.mocked(useAuth).mockReturnValue({
     user: { user_id: 'u1', nome: 'Dra Ana', role: 'user' },
@@ -59,6 +61,7 @@ beforeEach(() => {
       return Promise.resolve(okJson({ status: 'consultado', escritorio: { id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } }));
     }
     if (url.pathname === '/processos') return Promise.resolve(okJson({ status: 'listado', ...processosResponse }));
+    if (url.pathname === '/reports/processos') return reportResponse();
     if (url.pathname === '/clientes') {
       const nome = url.searchParams.get('nome_completo')?.toLowerCase();
       const cpf = url.searchParams.get('cpf');
@@ -98,6 +101,11 @@ const processosRequests = (): string[] =>
   vi.mocked(global.fetch).mock.calls
     .map(([u]) => decodeURIComponent(String(u)))
     .filter((u) => u.startsWith('/processos'));
+
+const reportRequests = (): string[] =>
+  vi.mocked(global.fetch).mock.calls
+    .map(([u]) => decodeURIComponent(String(u)))
+    .filter((u) => u.startsWith('/reports/'));
 
 const LocationProbe: React.FC = () => {
   const location = useLocation();
@@ -203,6 +211,59 @@ describe('Relatórios', () => {
     processosResponse = { processos: [], total: 0 };
     renderPage('/relatorios?area=Penal');
     expect(await screen.findByText('Nenhum processo encontrado para os filtros informados.')).toBeInTheDocument();
+  });
+
+  test('Gerar PDF pede /reports/processos com os mesmos filtros da tabela e mostra "Gerando..."', async () => {
+    const filtros = 'area=Civel&rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31';
+    renderPage(`/relatorios?${filtros}&page=2`);
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    const botao = await screen.findByRole('button', { name: 'Gerando...' });
+    expect(botao).toBeDisabled();
+    expect(reportRequests()).toEqual([`/reports/processos?${filtros}`]);
+    expect(processosRequests()).toEqual([`/processos?${filtros}&limit=20&offset=20`]);
+  });
+
+  test('Gerar PDF leva o Cliente e o Reclamado escolhidos', async () => {
+    renderPage('/relatorios?id_cliente=c1&id_reclamado=r1&area=Trabalhista');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(reportRequests()).toEqual([
+      '/reports/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista',
+    ]));
+  });
+
+  test('Gerar PDF sem filtros pede o relatório de todos os Processos', async () => {
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(reportRequests()).toEqual(['/reports/processos']));
+  });
+
+  test('falha ao gerar o PDF aparece num aviso em português e libera o botão', async () => {
+    reportResponse = () => Promise.resolve(
+      okJson({ detail: 'Nenhum processo encontrado para os filtros informados' }, 404),
+    );
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled();
+  });
+
+  test('Gerar PDF fica desabilitado sem resultado', async () => {
+    processosResponse = { processos: [], total: 0 };
+    renderPage('/relatorios?area=Penal');
+    await screen.findByText('Nenhum processo encontrado para os filtros informados.');
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
   });
 
   test('digitar no Cliente busca no servidor e escolher grava id_cliente na URL', async () => {

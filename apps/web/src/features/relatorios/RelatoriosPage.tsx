@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FormProvider, useForm } from 'react-hook-form';
 import { Field, SelectField } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
+import { useReportDownload } from '../../hooks/useReportDownload';
 import { listLoadError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import {
@@ -12,6 +13,8 @@ import { processoStatusLabel, processoStatusTone } from '../processos/processoSt
 import { Badge } from '../../ui/Badge';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
+import { Button } from '../../ui/Button';
+import { useToast } from '../../ui/Toast';
 import { ClientePicker, ReclamadoPicker } from './PartyPickers';
 
 const ENDPOINT = '/processos';
@@ -21,6 +24,16 @@ type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const AREA_OPTIONS = Object.entries(AREA_LABELS).map(([value, label]) => ({ value, label }));
 const RITO_OPTIONS = Object.entries(RITO_LABELS).map(([value, label]) => ({ value, label }));
+
+const REPORT_ENDPOINT = '/reports/processos';
+
+/** URL do PDF com os mesmos filtros da tabela (sem paginação: o PDF traz todas as páginas). */
+const reportPath = (filtros: Filtros) => {
+  const params = new URLSearchParams();
+  for (const name of FILTERS) if (filtros[name]) params.set(name, filtros[name]);
+  const qs = params.toString();
+  return qs ? `${REPORT_ENDPOINT}?${qs}` : REPORT_ENDPOINT;
+};
 
 const INTERVALO_INVALIDO = 'A data "De" não pode ser posterior à data "Até".';
 
@@ -58,6 +71,16 @@ export const RelatoriosPage: React.FC = () => {
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectProcessos });
   const { filters, setFilters } = list;
   const form = useForm<Filtros>({ defaultValues: filters });
+  const toast = useToast();
+  const report = useReportDownload();
+  const gerando = report.downloading !== null;
+
+  useEffect(() => {
+    if (report.error) toast.error(report.error);
+  }, [report.error, toast]);
+
+  const gerarPdf = () =>
+    report.download('pdf', reportPath(filters), 'relatorio_processos.pdf', 'Erro ao gerar o relatório de processos.');
 
   // URL → formulário (recarregar, voltar, link compartilhado).
   useEffect(() => form.reset(filters), [form, filters]);
@@ -79,7 +102,17 @@ export const RelatoriosPage: React.FC = () => {
 
   return (
     <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-semibold text-primary">Relatórios</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-primary">Relatórios</h1>
+        <Button
+          type="button"
+          onClick={gerarPdf}
+          disabled={gerando || list.isLoading || list.total === 0}
+          aria-busy={gerando}
+        >
+          {gerando ? 'Gerando...' : 'Gerar PDF'}
+        </Button>
+      </div>
 
       <FormProvider {...form}>
         <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
