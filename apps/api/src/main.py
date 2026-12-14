@@ -77,7 +77,7 @@ from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cli
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
     TITLE_POR_CLIENTE,
-    generate_processos_por_reclamado,
+    generate_relatorio_processos,
 )
 from apps.api.src.services.relatorio_processos_filtrados import gerar_relatorio_processos
 from apps.api.src.domain.filtros_processos import FiltrosProcessos
@@ -952,8 +952,8 @@ def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, fi
         )
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
-    pdf_bytes = generate_processos_por_reclamado(
-        _timbre_do_escritorio(escritorio), dados_reclamado, dados_processos,
+    pdf_bytes = generate_relatorio_processos(
+        _timbre_do_escritorio(escritorio), [(dados_reclamado, d) for d in dados_processos],
         _agora_fortaleza(), titulo=titulo,
     )
     return _pdf_attachment(pdf_bytes, filename)

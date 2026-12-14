@@ -17,7 +17,7 @@ from apps.api.src.models.reclamado import Reclamado
 from apps.api.src.services.access_report import TimbreEscritorio, build_processos_por_reclamado
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
-    TITLE_CLIENTE_AGRUPADO,
+    TITLE_POR_CLIENTE_AGRUPADO,
     TITLE_POR_CLIENTE,
     TITLE_SEM_PARTE,
     GrupoRelatorio,
@@ -46,7 +46,7 @@ _VARIANTES: Mapping[tuple[bool, bool], _Variante] = {
         TITLE_POR_CLIENTE, "processos_por_cliente_{id_cliente}_{id_reclamado}.pdf", agrupado=False,
     ),
     (True, False): _Variante(
-        TITLE_CLIENTE_AGRUPADO, "processos_por_cliente_{id_cliente}.pdf", agrupado=True,
+        TITLE_POR_CLIENTE_AGRUPADO, "processos_por_cliente_{id_cliente}.pdf", agrupado=True,
     ),
     (False, False): _Variante(TITLE_SEM_PARTE, "relatorio_processos.pdf", agrupado=False),
 }
