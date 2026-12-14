@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../App';
 import { RelatoriosPage } from './RelatoriosPage';
@@ -17,14 +17,23 @@ const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
 const PROCESSOS = [
-  { processo_id: 'p1', numero_processo: '0001234-56.2026.8.06.0001', id_area: 'Trabalhista', id_rito: 'Ordinario', status: 'Em Andamento', data_autuacao: '2026-01-10', valor_causa: '15000.50' },
+  {
+    processo_id: 'p1', id_cliente: 'c1', id_reclamado: 'r1', numero_processo: '0001234-56.2026.8.06.0001',
+    nome_cliente: 'Maria da Silva', nome_reclamado: 'CONSTRUTORA ALFA LTDA',
+    data_autua: '2026-01-10', valor_causa: '15000.50', id_area: 'Trabalhista', id_rito: 'Ordinario', status: 'Em Andamento',
+  },
+  {
+    // Assistente: a API omite valor_causa.
+    processo_id: 'p2', id_cliente: 'c2', id_reclamado: 'r2', numero_processo: '0009999-99.2026.8.06.0001',
+    nome_cliente: 'José Pereira', nome_reclamado: 'João Empregador',
+    data_autua: '2026-02-20', id_area: 'Civel', id_rito: 'Sumario', status: 'Cadastrado',
+  },
 ];
-const MOVIMENTOS = [{ movimento_id: 'm1', processo_id: 'p1', descricao: 'Andamento inicial', data_movimento: '2026-01-15', tipo: 'andamento' }];
 
-let failPath: string | null = null;
+let processosResponse: { processos: unknown[]; total: number };
 
 beforeEach(() => {
-  failPath = null;
+  processosResponse = { processos: PROCESSOS, total: 45 };
   appQueryClient.clear();
   vi.mocked(useAuth).mockReturnValue({
     user: { user_id: 'u1', nome: 'Dra Ana', role: 'user' },
@@ -33,37 +42,44 @@ beforeEach(() => {
   } as any);
   global.fetch = vi.fn((input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost');
-    if (url.pathname === failPath) return Promise.resolve(okJson({ detail: 'falha no servidor' }, 500));
     if (url.pathname === '/vinculos/me') {
       return Promise.resolve(okJson({ status: 'listado', vinculos: [{ vinculo_id: 'v1', user_id: 'u1', escritorio_id: 'esc-1', role: 'advogado' }] }));
     }
     if (url.pathname.startsWith('/escritorios/')) {
       return Promise.resolve(okJson({ status: 'consultado', escritorio: { id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } }));
     }
-    if (url.pathname === '/processos') return Promise.resolve(okJson({ status: 'listado', processos: PROCESSOS }));
-    if (url.pathname === '/movimentos') return Promise.resolve(okJson({ status: 'listado', movimentos: MOVIMENTOS }));
-    if (url.pathname === '/clientes') return Promise.resolve(okJson({ status: 'listado', clientes: [] }));
-    if (url.pathname === '/reclamados') return Promise.resolve(okJson({ status: 'listado', reclamados: [] }));
+    if (url.pathname === '/processos') return Promise.resolve(okJson({ status: 'listado', ...processosResponse }));
     return Promise.resolve(okJson({ status: 'listado' }));
   }) as any;
-  URL.createObjectURL = vi.fn(() => 'blob:mock');
-  URL.revokeObjectURL = vi.fn();
 });
 
-function renderPage() {
+const processosRequests = (): string[] =>
+  vi.mocked(global.fetch).mock.calls
+    .map(([u]) => decodeURIComponent(String(u)))
+    .filter((u) => u.startsWith('/processos'));
+
+const LocationProbe: React.FC = () => {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+};
+
+function renderPage(url = '/relatorios') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ToastProvider>
-        <MemoryRouter>
-          <RelatoriosPage />
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/relatorios" element={<><RelatoriosPage /><LocationProbe /></>} />
+            <Route path="/processos/:id" element={<div>detalhe-page</div>} />
+          </Routes>
         </MemoryRouter>
       </ToastProvider>
     </QueryClientProvider>,
   );
 }
 
-const notices = () => within(screen.getByRole('region', { name: /Notificações/ }));
+const location = () => screen.getByTestId('location').textContent ?? '';
 
 describe('Relatórios', () => {
   test('advogado abre Relatórios pelo link da barra lateral', async () => {
@@ -74,38 +90,77 @@ describe('Relatórios', () => {
     );
     fireEvent.click(await screen.findByRole('link', { name: 'Relatórios' }));
     expect(await screen.findByRole('heading', { name: 'Relatórios' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Entidade')).toBeInTheDocument();
+    expect(await screen.findByText('0001234-56.2026.8.06.0001')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Entidade')).not.toBeInTheDocument();
   });
 
-  test('mostra os controles de entidade, período e o botão Gerar Relatório', () => {
+  test('sem filtros lista os Processos do escritório com nomes das partes e o total', async () => {
     renderPage();
-    expect(screen.getByLabelText('Entidade')).toBeInTheDocument();
-    expect(screen.getByLabelText('Data inicial')).toBeInTheDocument();
-    expect(screen.getByLabelText('Data final')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Gerar Relatório' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Processos' });
+    expect(await within(table).findByText('0001234-56.2026.8.06.0001')).toBeInTheDocument();
+    expect(processosRequests()).toEqual(['/processos?limit=20&offset=0']);
+
+    for (const header of ['Número CNJ', 'Cliente', 'Reclamado', 'Área', 'Rito', 'Data de autuação', 'Valor da causa', 'Status']) {
+      expect(within(table).getByRole('columnheader', { name: header })).toBeInTheDocument();
+    }
+    const linhas = within(table).getAllByRole('row').slice(1);
+    expect(linhas[0]).toHaveTextContent('Maria da Silva');
+    expect(linhas[0]).toHaveTextContent('CONSTRUTORA ALFA LTDA');
+    expect(linhas[1]).toHaveTextContent('José Pereira');
+    expect(linhas[1]).toHaveTextContent('João Empregador');
+    expect(linhas[1]).toHaveTextContent('—');
+    expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('45 registros');
   });
 
-  test('avisa por toast quando o relatório CSV é gerado', async () => {
-    renderPage();
-    const btn = await screen.findByRole('button', { name: 'Gerar Relatório' });
-    await waitFor(() => expect(btn).not.toBeDisabled());
-    fireEvent.click(btn);
-    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
-    expect(await notices().findByText('Relatório gerado.')).toBeInTheDocument();
+  test('a URL restaura os filtros e a página da tabela', async () => {
+    renderPage('/relatorios?area=Civel&rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31&page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    expect(screen.getByLabelText('Área')).toHaveValue('Civel');
+    expect(screen.getByLabelText('Rito')).toHaveValue('Sumario');
+    expect(screen.getByLabelText('De')).toHaveValue('2025-01-01');
+    expect(screen.getByLabelText('Até')).toHaveValue('2025-12-31');
+    expect(processosRequests()).toEqual([
+      '/processos?area=Civel&rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31&limit=20&offset=20',
+    ]);
   });
 
-  test('avisa por toast quando os dados não carregam', async () => {
-    failPath = '/processos';
-    renderPage();
-    expect(await notices().findByText(/Erro ao carregar dados/)).toBeInTheDocument();
+  test('mudar um filtro grava na URL, volta à página 1 e refaz a consulta', async () => {
+    renderPage('/relatorios?page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.change(screen.getByLabelText('Área'), { target: { value: 'Trabalhista' } });
+
+    await waitFor(() => expect(location()).toBe('/relatorios?area=Trabalhista'));
+    await waitFor(() => expect(processosRequests()).toContain('/processos?area=Trabalhista&limit=20&offset=0'));
+
+    fireEvent.change(screen.getByLabelText('Área'), { target: { value: '' } });
+    await waitFor(() => expect(location()).toBe('/relatorios'));
   });
 
-  test('Movimentações busca os movimentos do escritório', async () => {
+  test('De depois de Até mostra erro no campo e não consulta', async () => {
     renderPage();
-    fireEvent.change(screen.getByLabelText('Entidade'), { target: { value: 'movimentacoes' } });
-    const btn = screen.getByRole('button', { name: 'Gerar Relatório' });
-    await waitFor(() => expect(btn).not.toBeDisabled());
-    const paths = vi.mocked(global.fetch).mock.calls.map(([u]) => new URL(String(u), 'http://localhost').pathname);
-    expect(paths).toContain('/movimentos');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-12-31' } });
+    await waitFor(() => expect(location()).toBe('/relatorios?data_autuacao_de=2025-12-31'));
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-01-01' } });
+
+    expect(await screen.findByText(/não pode ser posterior/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Até')).toHaveAttribute('aria-invalid', 'true');
+    expect(location()).toBe('/relatorios?data_autuacao_de=2025-12-31');
+    expect(processosRequests().some((u) => u.includes('data_autuacao_ate'))).toBe(false);
+  });
+
+  test('clicar numa linha abre o detalhe do Processo', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText('0001234-56.2026.8.06.0001'));
+    expect(await screen.findByText('detalhe-page')).toBeInTheDocument();
+  });
+
+  test('sem resultado mostra o estado vazio', async () => {
+    processosResponse = { processos: [], total: 0 };
+    renderPage('/relatorios?area=Penal');
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados.')).toBeInTheDocument();
   });
 });
