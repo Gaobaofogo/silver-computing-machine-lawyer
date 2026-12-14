@@ -656,6 +656,46 @@ def test_cada_texto_do_escritorio_sai_so_na_sua_secao(pdf_referencia, campo):
         assert texto.count(paragrafo) == 1, paragrafo[:40]
 
 
+@pytest.mark.parametrize("campo", TEXTOS_DO_CONTRATO)
+def test_campo_nulo_deixa_so_o_titulo_da_secao(client_diniz, campo):
+    _define_textos(ESCRITORIO_A, **{campo: None})
+    cid = _cliente_referencia(client_diniz)
+    r = _contrato(client_diniz, cid, _processo_referencia(cid))
+
+    assert r.status_code == 200, r.text
+    titulo, texto_do_campo = TEXTOS_DO_CONTRATO[campo]
+    trechos = _trechos(r.content)
+    assert _trechos_da_secao(trechos, titulo) == []
+    primeira_linha = texto_do_campo.splitlines()[0]
+    assert _sem_espacos(primeira_linha) not in _sem_espacos(_texto(r.content))
+    for outro, (_, texto_do_outro) in TEXTOS_DO_CONTRATO.items():
+        if outro != campo:
+            assert _sem_espacos(texto_do_outro.splitlines()[0]) in _sem_espacos(_texto(r.content))
+
+
+def test_sem_honorarios_tambem_nao_ha_tabela(client_diniz):
+    _define_textos(ESCRITORIO_A, honorarios=None)
+    cid = _cliente_referencia(client_diniz)
+    r = _contrato(client_diniz, cid, _processo_referencia(cid))
+
+    assert r.status_code == 200, r.text
+    _sem_tabela_de_honorarios(r.content)
+    assert "Disposição das obrigações" not in _texto(r.content)
+
+
+def test_escritorio_sem_nenhum_texto_imprime_todos_os_titulos(client_diniz):
+    _define_textos(ESCRITORIO_A, **{campo: None for campo in TEXTOS_DO_CONTRATO})
+    cid = _cliente_referencia(client_diniz)
+    r = _contrato(client_diniz, cid, _processo_referencia(cid))
+
+    assert r.status_code == 200, r.text
+    texto = _texto(r.content)
+    for titulo in TITULOS_DE_SECAO:
+        assert titulo in texto, titulo
+    assert _normaliza(ACORDO) in _normaliza(texto)
+    assert "Joel Martins de Macedo Filho\nOAB/RN - 1.851" in texto
+
+
 def test_assinatura_e_do_advogado_logado(pdf_referencia):
     texto = _texto(pdf_referencia.content)
     assert "Joel Martins de Macedo Filho\nOAB/RN - 1.851" in texto
