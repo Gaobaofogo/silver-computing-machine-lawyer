@@ -34,6 +34,7 @@ from apps.api.tests.test_api_processos_por_reclamado import (
     _seed_usuario,
     _paginas,
     _posicao,
+    _separadores,
     _texto,
     _trechos,
 )
@@ -303,6 +304,16 @@ def test_varias_paginas_com_titulo_de_continuacao_sem_timbre(client):
     sem_espacos = ["".join(t.split()) for t in paginas]
     for numero in numeros:
         assert sum(numero in t for t in sem_espacos) == 1, numero
+
+
+def test_sem_regua_entre_fichas(client):
+    # O separador é só do "Gerar PDF" (/reports/processos); esta réplica do Access não o tem.
+    cid = _criar_cliente(client)
+    rid = _seed_reclamado()
+    for i in range(3):
+        _seed_processo(cid, rid, numero=f"P-{i}", data_autua=date(2026, 1, 1) + timedelta(days=i))
+
+    assert _separadores(_relatorio(client, cid, rid).content, "Processo por Cliente") == []
 
 
 # --- Erros ----------------------------------------------------------------------

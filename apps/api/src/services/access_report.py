@@ -190,8 +190,8 @@ class Page:
             self.text(x, y + i * leading, line, font, size, color)
         return y + max(len(lines) - 1, 0) * leading
 
-    def rule(self, x1, x2, y, width):
-        self.c.setStrokeColor(black)
+    def rule(self, x1, x2, y, width, color: Color = black):
+        self.c.setStrokeColor(color)
         self.c.setLineWidth(width)
         self.c.line(x1, PAGE_H - y, x2, PAGE_H - y)
 
