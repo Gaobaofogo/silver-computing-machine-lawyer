@@ -35,14 +35,16 @@ from apps.api.src.services.access_report import (
 from apps.api.src.services.report_format import format_data_extenso
 
 __all__ = [
-    "CARLITO_FONT_DIR", "TITLE", "TITLE_POR_CLIENTE", "TITLE_SEM_PARTE",
+    "CARLITO_FONT_DIR", "TITLE", "TITLE_CLIENTE_AGRUPADO", "TITLE_POR_CLIENTE", "TITLE_SEM_PARTE",
     "generate_processos_por_reclamado", "generate_relatorio_processos",
+    "generate_relatorio_processos_agrupado",
 ]
 
 # --- Textos fixos (como no Access) ---------------------------------------------
 TITLE = "Processo por Reclamado"
 TITLE_POR_CLIENTE = "Processo por Cliente"
 TITLE_SEM_PARTE = "Relatório de Processos"
+TITLE_CLIENTE_AGRUPADO = "Processos por Cliente"
 LABEL_NUMERO = "Identificação do Processo"
 LABEL_RITO_DESCRICAO = "Rito"
 LABEL_RECLAMADO = "Informações do Réu (Reclamado)"
@@ -81,6 +83,8 @@ _OBS_LABEL_TO_VALUE = 14.8
 _OBS_X, _OBS_WIDTH = 54, 405
 _OBS_LEADING = 12.1
 _BLOCK_GAP = 29.9  # última linha das Observações → 1º rótulo do próximo bloco
+_GROUP_SIZE = 11  # subtítulo de Reclamado (relatório agrupado)
+_GROUP_TO_BLOCK = 22  # linha base do subtítulo → 1º rótulo da 1ª ficha do grupo
 
 # Rodapé e paginação.
 _FOOTER_RULE_Y = 804.7
@@ -133,11 +137,16 @@ def _title(p: Page, y: float, titulo: str) -> None:
 
 
 ItemRelatorio = tuple[DadosReclamadoRelatorio, DadosProcessoReclamado]
+GrupoRelatorio = tuple[DadosReclamadoRelatorio, Sequence[DadosProcessoReclamado]]
+
+
+def _group_heading(reclamado: DadosReclamadoRelatorio) -> str:
+    return " — ".join(t for t in (reclamado.nome, reclamado.documento) if t)
 
 
 def _draw(
-    p: Page, timbre: TimbreEscritorio, itens: Sequence[ItemRelatorio],
-    generated_at: datetime, total: int, titulo: str, filtros: str,
+    p: Page, timbre: TimbreEscritorio, grupos: Sequence[GrupoRelatorio],
+    generated_at: datetime, total: int, titulo: str, filtros: str, subtitulos: bool,
 ) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
@@ -157,9 +166,21 @@ def _draw(
         content_limit_y=_CONTENT_LIMIT_Y, continuation_top_y=_CONTINUATION_TOP_Y,
         draw_title=lambda page: _title(page, _CONTINUATION_TITLE_Y, titulo), draw_footer=footer,
     )
-    for reclamado, processo in itens:
-        block = _Block(p, reclamado, processo)
-        flow.block(_BLOCK_GAP, block.height, block.draw)
+    for reclamado, processos in grupos:
+        blocks = [_Block(p, reclamado, d) for d in processos]
+        if subtitulos and blocks:
+            first, blocks = blocks[0], blocks[1:]
+            heading = fit_text(_group_heading(reclamado), p.bold, _GROUP_SIZE, RIGHT_MARGIN - _COL_1)
+
+            def draw_heading(y: float, first=first, heading=heading) -> None:
+                p.text(_COL_1, y, heading, p.bold, _GROUP_SIZE, LABEL_GREY)
+                first.draw(y + _GROUP_TO_BLOCK)
+
+            # Subtítulo + 1ª ficha formam um só bloco: o subtítulo nunca fica
+            # sozinho no pé da página (keep-with-next).
+            flow.block(_BLOCK_GAP, _GROUP_TO_BLOCK + first.height, draw_heading)
+        for block in blocks:
+            flow.block(_BLOCK_GAP, block.height, block.draw)
     flow.close_page()
     return flow.page
 
@@ -188,9 +209,29 @@ def generate_relatorio_processos(
     Uma ficha por item, cada uma com o próprio Reclamado (o relatório sem parte
     mistura Reclamados). `filtros`, quando não vazio, sai numa linha sob o título.
     """
+    grupos = [(reclamado, [processo]) for reclamado, processo in itens]
+    return _render(timbre, grupos, generated_at, titulo, filtros, subtitulos=False)
+
+
+def generate_relatorio_processos_agrupado(
+    timbre: TimbreEscritorio, grupos: Sequence[GrupoRelatorio], generated_at: datetime,
+    *, titulo: str = TITLE_CLIENTE_AGRUPADO, filtros: str = "",
+) -> bytes:
+    """Timbre + [(Reclamado, [Processos])] + data/hora → bytes do PDF.
+
+    Cada grupo abre com um subtítulo (nome e documento do Reclamado) seguido das
+    fichas dos seus Processos. Grupos e fichas saem na ordem recebida.
+    """
+    return _render(timbre, grupos, generated_at, titulo, filtros, subtitulos=True)
+
+
+def _render(
+    timbre: TimbreEscritorio, grupos: Sequence[GrupoRelatorio], generated_at: datetime,
+    titulo: str, filtros: str, *, subtitulos: bool,
+) -> bytes:
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
         titulo, fonts,
-        lambda p, total: _draw(p, timbre, itens, generated_at, total, titulo, filtros),
+        lambda p, total: _draw(p, timbre, grupos, generated_at, total, titulo, filtros, subtitulos),
     )

@@ -76,10 +76,12 @@ from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por
 from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
+    TITLE_CLIENTE_AGRUPADO,
     TITLE_POR_CLIENTE,
     TITLE_SEM_PARTE,
     generate_processos_por_reclamado,
     generate_relatorio_processos,
+    generate_relatorio_processos_agrupado,
 )
 from apps.api.src.services.relatorio_processo import generate_relatorio_processo
 from apps.api.src.services.report_format import format_area, format_filtros_processos, format_rito
@@ -1089,8 +1091,7 @@ def relatorio_processos(
     elif id_reclamado:
         titulo, filename = TITLE_POR_RECLAMADO, f"processos_por_reclamado_{id_reclamado}.pdf"
     elif id_cliente:
-        # Layout agrupado por Reclamado chega no ticket 04; até lá, o sem parte.
-        titulo, filename = TITLE_SEM_PARTE, f"processos_por_cliente_{id_cliente}.pdf"
+        titulo, filename = TITLE_CLIENTE_AGRUPADO, f"processos_por_cliente_{id_cliente}.pdf"
     else:
         titulo, filename = TITLE_SEM_PARTE, "relatorio_processos.pdf"
 
@@ -1108,11 +1109,30 @@ def relatorio_processos(
             itens.append((dados_reclamado, dados_processo))
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
-    pdf_bytes = generate_relatorio_processos(
-        _timbre_do_escritorio(escritorio), itens, _agora_fortaleza(), titulo=titulo,
-        filtros=format_filtros_processos(filtros.area, filtros.rito, filtros.de, filtros.ate),
-    )
+    linha_filtros = format_filtros_processos(filtros.area, filtros.rito, filtros.de, filtros.ate)
+    if id_cliente and not id_reclamado:
+        pdf_bytes = generate_relatorio_processos_agrupado(
+            _timbre_do_escritorio(escritorio), _agrupar_por_reclamado(processos, itens),
+            _agora_fortaleza(), titulo=titulo, filtros=linha_filtros,
+        )
+    else:
+        pdf_bytes = generate_relatorio_processos(
+            _timbre_do_escritorio(escritorio), itens, _agora_fortaleza(), titulo=titulo,
+            filtros=linha_filtros,
+        )
     return _pdf_attachment(pdf_bytes, filename)
+
+
+def _agrupar_por_reclamado(processos, itens):
+    """Fichas agrupadas por Reclamado; grupos em ordem alfabética do nome de exibição.
+
+    Dentro do grupo, as fichas mantêm a ordem recebida (a usual dos relatórios).
+    """
+    grupos = {}
+    for processo, (dados_reclamado, dados_processo) in zip(processos, itens):
+        grupo = grupos.setdefault(processo.id_reclamado, (dados_reclamado, []))
+        grupo[1].append(dados_processo)
+    return sorted(grupos.values(), key=lambda g: g[0].nome.casefold())
 
 
 @app.get("/reports/processo/{id_processo}", dependencies=[Depends(require_vinculo())])
