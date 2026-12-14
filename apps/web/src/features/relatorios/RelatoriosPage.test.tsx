@@ -220,4 +220,82 @@ describe('Relatórios', () => {
     await waitFor(() => expect(processosRequests()).toContain('/processos?id_cliente=c1&limit=20&offset=0'));
     expect(cliente).toHaveValue('Maria da Silva — ***.***.***-25');
   });
+
+  test('Reclamado busca por documento em CPF e CNPJ e combina com Cliente e Área', async () => {
+    renderPage('/relatorios?id_cliente=c1&area=Trabalhista');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const reclamado = screen.getByRole('combobox', { name: 'Reclamado' });
+    fireEvent.focus(reclamado);
+    fireEvent.change(reclamado, { target: { value: '11.222' } });
+
+    await waitFor(() => {
+      expect(requests('/reclamados')).toContain('/reclamados?cpf=11222&limit=20');
+      expect(requests('/reclamados')).toContain('/reclamados?cnpj=11222&limit=20');
+    });
+    fireEvent.click(await screen.findByRole('option', { name: 'CONSTRUTORA ALFA LTDA — **.***.***/****-81' }));
+
+    await waitFor(() => expect(location()).toBe('/relatorios?id_cliente=c1&area=Trabalhista&id_reclamado=r1'));
+    await waitFor(() => expect(processosRequests())
+      .toContain('/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista&limit=20&offset=0'));
+  });
+
+  test('Reclamado busca o texto em nome e razão social', async () => {
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const reclamado = screen.getByRole('combobox', { name: 'Reclamado' });
+    fireEvent.focus(reclamado);
+    fireEvent.change(reclamado, { target: { value: 'joão' } });
+
+    await waitFor(() => {
+      expect(requests('/reclamados')).toContain('/reclamados?nome=joão&limit=20');
+      expect(requests('/reclamados')).toContain('/reclamados?razao=joão&limit=20');
+    });
+    expect(await screen.findByRole('option', { name: 'João Empregador — ***.***.***-09' })).toBeInTheDocument();
+  });
+
+  test('Cliente busca por CPF', async () => {
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    fireEvent.focus(cliente);
+    fireEvent.change(cliente, { target: { value: '111.444' } });
+
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes?cpf=111444&limit=20'));
+    expect(await screen.findByRole('option', { name: 'José Pereira — ***.***.***-35' })).toBeInTheDocument();
+  });
+
+  test('a URL com ids mostra o rótulo das partes nos seletores', async () => {
+    renderPage('/relatorios?id_cliente=c2&id_reclamado=r1');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Cliente' }))
+      .toHaveValue('José Pereira — ***.***.***-35'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Reclamado' }))
+      .toHaveValue('CONSTRUTORA ALFA LTDA — **.***.***/****-81'));
+    expect(processosRequests()).toEqual(['/processos?id_cliente=c2&id_reclamado=r1&limit=20&offset=0']);
+  });
+
+  test('apagar o texto do Cliente tira o filtro e amplia o resultado', async () => {
+    renderPage('/relatorios?id_cliente=c1&area=Civel');
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    await waitFor(() => expect(cliente).toHaveValue('Maria da Silva — ***.***.***-25'));
+
+    fireEvent.change(cliente, { target: { value: '' } });
+
+    await waitFor(() => expect(location()).toBe('/relatorios?area=Civel'));
+    await waitFor(() => expect(processosRequests()).toContain('/processos?area=Civel&limit=20&offset=0'));
+  });
+
+  test('id de parte de outro Escritório não mostra rótulo nem dados', async () => {
+    processosResponse = { processos: [], total: 0 };
+    renderPage('/relatorios?id_cliente=outro-escritorio');
+
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados.')).toBeInTheDocument();
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes/outro-escritorio'));
+    expect(screen.getByRole('combobox', { name: 'Cliente' })).toHaveValue('');
+    expect(processosRequests()).toEqual(['/processos?id_cliente=outro-escritorio&limit=20&offset=0']);
+  });
 });
