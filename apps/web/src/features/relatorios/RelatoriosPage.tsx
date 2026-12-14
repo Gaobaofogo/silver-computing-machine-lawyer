@@ -15,10 +15,11 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Toast';
+import { ClientePicker, ReclamadoPicker } from './PartyPickers';
 
 const ENDPOINT = '/processos';
 /** Filtros na URL; cada nome é também o parâmetro de `GET /processos`. */
-const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
+const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const AREA_OPTIONS = Object.entries(AREA_LABELS).map(([value, label]) => ({ value, label }));
@@ -61,8 +62,8 @@ const columns: DataTableColumn<ProcessoListItem>[] = [
 ];
 
 /**
- * Relatórios — Processos do Escritório filtrados por Área, Rito e período de
- * autuação. Os filtros vivem na URL (recarregar e voltar restauram o resultado)
+ * Relatórios — Processos do Escritório filtrados por Cliente, Reclamado, Área,
+ * Rito e período de autuação. Os filtros vivem na URL (recarregar e voltar restauram o resultado)
  * e cada mudança válida refaz a consulta.
  */
 export const RelatoriosPage: React.FC = () => {
@@ -116,6 +117,12 @@ export const RelatoriosPage: React.FC = () => {
       <FormProvider {...form}>
         <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
               className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="col-span-2">
+            <ClientePicker value={filters.id_cliente} onChange={(id) => setFilters({ id_cliente: id })} />
+          </div>
+          <div className="col-span-2">
+            <ReclamadoPicker value={filters.id_reclamado} onChange={(id) => setFilters({ id_reclamado: id })} />
+          </div>
           <SelectField name="area" id="relatorio-area" label="Área" options={AREA_OPTIONS} placeholder="Todas" />
           <SelectField name="rito" id="relatorio-rito" label="Rito" options={RITO_OPTIONS} placeholder="Todos" />
           <Field name="data_autuacao_de" id="relatorio-de" label="De" type="date" />
