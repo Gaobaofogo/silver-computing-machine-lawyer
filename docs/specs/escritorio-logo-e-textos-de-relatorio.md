@@ -26,7 +26,7 @@ The Escritório gets one new image field, **logo**, and nine new free-text field
 | Duração e Rescisão | `duracao_e_rescisao` | Contrato por Cliente: body of "7 - DURAÇÃO E RESCISÃO" |
 | Foro | `foro` | Contrato por Cliente: body of "8 - FORO" |
 
-An admin edits these texts in the Escritório form and uploads, replaces or removes the logo there. Every report reads its text and its logo from the issuing user's Escritório. The text is printed exactly as written, and an empty field prints its section heading with nothing under it. The logo is stored in a **SeaweedFS** service that runs in Docker Compose. The API stores and serves it, so the storage service is never exposed to the browser.
+An admin edits these texts in the Escritório form and uploads, replaces or removes the logo there. Every report reads its text and its logo from the issuing user's Escritório. Each line of the text becomes a paragraph: lines are trimmed and blank lines are dropped, and an empty field prints its section heading with nothing under it. The logo is stored in a **SeaweedFS** service that runs in Docker Compose. The API stores and serves it, so the storage service is never exposed to the browser.
 
 On deploy, a migration fills the existing Escritórios with today's hardcoded texts, so their documents do not change until an admin edits them.
 
@@ -59,7 +59,7 @@ On deploy, a migration fills the existing Escritórios with today's hardcoded te
 25. As an admin of an Escritório that existed before this change, I want its texts pre-filled with today's report wording, so that documents keep looking the same until I decide to edit them.
 26. As an admin creating a new Escritório, I want the texts to start empty, so that I write the new office's own wording.
 27. As an admin, I want editing the texts to keep the logo unchanged, and uploading a logo to keep the texts unchanged, so that the two operations never overwrite each other.
-28. As an advogado, I want the Procuração and Contrato signature captions (my name and OAB) to stay generated from my user, so that the person signing is still identified correctly even when Outorgado/Contratado text is customised.
+28. As an advogado, I want the Contrato signature caption (my name and OAB) to stay generated from my user, so that the person signing is still identified correctly even when the Contratado text is customised. (The Procuração's only signature caption is the client's name; it no longer prints the advogado anywhere unless the admin writes them into Outorgado.)
 29. As an assistente, I want to keep being refused when I try to issue Procuração or Contrato, so that the existing emission rules do not change.
 30. As a developer, I want `docker compose up` to start SeaweedFS with a persistent volume and the API already configured for it, so that logo upload works locally with no manual setup.
 31. As a developer, I want the API to create the logo bucket on its own if it is missing, so that a fresh environment needs no manual setup.
@@ -73,7 +73,7 @@ On deploy, a migration fills the existing Escritórios with today's hardcoded te
 
 - **Escritório** gains `logo` (optional reference to an image in object storage) and nine optional free-text attributes: `declaracao_hipossuficiencia`, `outorgado`, `contratado`, `atividade`, `das_despesas`, `atos_processuais`, `honorarios`, `duracao_e_rescisao`, `foro`.
 - **"Objetivo do Contrato" is intentionally not added.** Section "2 - O OBJETO DO CONTRATO" of the Contrato por Cliente keeps its four labelled rows filled from the Processo, unchanged.
-- `judis-advocacia/GLOSSARY.md` gains an attribute table for the Escritório: the existing attributes plus the new ones, each with the report section it feeds. Section 6.1 updates the **Procuração por Cliente** and **Contrato por Cliente** entries: the **outorgado**/**Contratado** *qualification text* now comes from the Escritório, while the emission rule (only an `advogado` link with **Oab**) and the signature captions (name + OAB of the issuing advogado) stay tied to the issuing user.
+- `judis-advocacia/GLOSSARY.md` gains an attribute table for the Escritório: the existing attributes plus the new ones, each with the report section it feeds. Section 6.1 updates the **Procuração por Cliente** and **Contrato por Cliente** entries: the **outorgado**/**Contratado** *qualification text* now comes from the Escritório, while the emission rule (only an `advogado` link with **Oab**) stays tied to the issuing user, and so does the Contrato's advogado signature caption (name + OAB). The Procuração's signature caption is the client's name.
 - A new ADR, **0013 — Armazenamento de objetos (SeaweedFS via S3)**, records: binary files (starting with the logo) live in object storage, not in Postgres or on the API's filesystem. Access goes through the S3 API, so the backend can move to another S3 provider (MinIO, AWS S3) with configuration only. The browser never talks to storage: the API proxies every file after its own auth and tenant checks.
 
 ### Schema and migration
@@ -84,7 +84,8 @@ On deploy, a migration fills the existing Escritórios with today's hardcoded te
   - `declaracao_hipossuficiencia` ← the current declaration sentence.
   - `atividade`, `das_despesas`, `atos_processuais`, `duracao_e_rescisao`, `foro` ← the current paragraphs of those clauses, joined with line breaks.
   - `honorarios` ← the current intro sentence followed by one line per table row, written `<left cell>: <right cell>`.
-  - `outorgado`, `contratado` and `logo` stay null: they used to be generated per advogado or come from the environment, so there is nothing per office to copy.
+  - `outorgado`, `contratado` and `logo` stay null: they used to be generated per advogado or come from the environment, so there is nothing per office to copy. Consequence on deploy: the Procuração's "2 - OUTORGADO" and the Contrato's "CONTRATADO" print with an empty body (heading only) until an admin fills them in.
+  - The backfill does not depend on deploy order: the migration adds only the columns that are missing (`init_db()`'s `create_all` may have created them first) and fills every row whose nine texts are all null.
 - New Escritórios start with every new field null. The hardcoded constants leave the report modules and live only in the migration.
 
 ### Storage port
@@ -116,11 +117,11 @@ On deploy, a migration fills the existing Escritórios with today's hardcoded te
 ### Reports
 
 - The report input builders read text and logo from the issuing user's Escritório: the letterhead's `TimbreEscritorio.logo` comes from the storage port (key in `Escritorio.logo`), never from the environment.
-- Text rule shared by every section: the field is split on line breaks into paragraphs, blank lines are dropped, each paragraph is escaped and drawn with that section's existing body style and justification, and the existing block/pagination flow is kept. A null field draws the section heading with an empty body: the heading and its spacing stay, and no paragraph is drawn.
+- Text rule shared by every section: the field is split on line breaks into paragraphs, each line is trimmed, blank lines are dropped, each paragraph is escaped and drawn with that section's existing body style and justification, and the existing block/pagination flow is kept. A null field draws the section heading with an empty body: the heading and its spacing stay, and no paragraph is drawn.
 - **Declaração de Hipossuficiência**: the declaration body comes from `declaracao_hipossuficiencia`. The title, client ficha, date line and signature are unchanged.
-- **Procuração por Cliente**: the body of "2 - OUTORGADO" is `outorgado`, printed as-is with no generated qualification. The powers paragraphs, date and signature are unchanged. Emission rules (advogado with Oab) are unchanged.
+- **Procuração por Cliente**: the body of "2 - OUTORGADO" is `outorgado` (text rule above), with no generated qualification. The powers paragraphs, date and signature are unchanged; the signature caption is the client's (outorgante) name, so the Procuração no longer prints the issuing advogado's name or OAB unless the admin writes them into Outorgado. Emission rules (advogado with Oab) are unchanged.
 - **Contrato por Cliente**:
-  - The body of "CONTRATADO" is `contratado`, printed as-is. The fixed agreement paragraph after it is unchanged.
+  - The body of "CONTRATADO" is `contratado` (text rule above). The generated qualification goes away together with its closing clause ("…, na forma e condição abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros e sucessores:"); an office that wants that wording writes it into Contratado. The fixed agreement paragraph after it is unchanged.
   - Clauses 3, 4, 5, 7 and 8 take their bodies from the corresponding fields.
   - "6 - HONORÁRIOS": `honorarios` **replaces both** the intro sentence and the bordered table. The table is no longer drawn.
   - Section 2 (Objeto), the date line, the witnesses and the signature captions (client name + CPF; advogado name + OAB from the issuing user) are unchanged.
@@ -145,7 +146,7 @@ On deploy, a migration fills the existing Escritórios with today's hardcoded te
   - Prior art: `test_api_cliente.py` and the existing `/escritorios` and `/vinculos` API tests.
 - **Seam 2 — object storage port**: an in-memory fake injected through `app.dependency_overrides` in every API/report test, so no SeaweedFS is needed. The real S3 adapter has no unit tests (it is a thin `boto3` wrapper) and is covered by running the stack.
 - **Seam 3 — report PDFs (pypdf text extraction)**, through the existing report endpoints:
-  - Each of the nine fields shows up in its section and in no other. Line breaks become separate paragraphs. A null field leaves the heading with no body. The Honorários table is gone when `honorarios` is set and when it is null. Outorgado/Contratado text replaces the generated qualification, while the signature captions still show the issuing advogado's name and OAB.
+  - Each of the nine fields shows up in its section and in no other. Line breaks become separate paragraphs. A null field leaves the heading with no body. The Honorários table is gone when `honorarios` is set and when it is null. Outorgado/Contratado text replaces the generated qualification, while the Contrato's advogado signature caption still shows the issuing advogado's name and OAB (the Procuração's caption is the client's name).
   - A logo from the fake store is embedded in the letterhead (image present on page 1), and without a logo none is.
   - Prior art: the existing tests for Declaração de Hipossuficiência, Procuração por Cliente and Contrato por Cliente, which already extract text and positions with pypdf and generate PNG logos with Pillow. Their fixtures switch from `REPORT_LOGO_PATH` to the fake store, and their expected texts now come from the Escritório fixture.
 - **Migration**: one test that runs the new Alembic revision on a row created before it and checks the backfilled texts match the previous report constants. Prior art: any existing migration test; otherwise a small one modelled on `0003_add_cliente_campos_opcionais`.
@@ -166,6 +167,6 @@ On deploy, a migration fills the existing Escritórios with today's hardcoded te
 ## Further Notes
 
 - Removing the hardcoded fallback is deliberate (user decision): an Escritório's documents show exactly its configured text. The backfill is what keeps existing offices' documents unchanged after deploy, and new Escritórios must be filled in by an admin before their documents are useful.
-- Outorgado and Contratado no longer qualify the issuing advogado automatically. An office that wants the advogado's OAB in those sections writes it into the text. The signature lines still identify the person who issued the document.
+- Outorgado and Contratado no longer qualify the issuing advogado automatically. An office that wants the advogado's OAB in those sections writes it into the text. The Contrato's signature lines still identify the advogado who issued it; the Procuração's only signature line is the client's.
 - `/escritorios` is not in the LGPD audit middleware's path list, and the logo is not personal data, so no audit change is needed.
 - Branch per AGENTS.md gitflow: `feature/escritorio-logo-e-textos-de-relatorio` from `develop`, tickets from it, via `/to-tickets`.
