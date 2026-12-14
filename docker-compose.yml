@@ -58,7 +58,7 @@ services:
   # gateway S3 num só container. A porta S3 NÃO é publicada no host: só a api a
   # alcança pela rede do compose (o navegador recebe os arquivos via API).
   seaweedfs:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.47
     environment:
       # Mesma identidade S3 que a api usa (padrão SÓ para desenvolvimento local).
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-judis-dev}
