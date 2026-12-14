@@ -102,7 +102,7 @@ describe('NoVinculoRedirect', () => {
 
   test('ACR-6: usuário com vínculo válido renderiza children', () => {
     mockAuth({ user_id: 'u1', nome: 'User', role: 'advogado' }, false, true);
-    mockOffice([{ id: 'e1', razao_social: 'Escritório X', nome_fantasia: 'Escritório X', cnpj: '00.000.000/0000/0000-00' }], false);
+    mockOffice([{ escritorio_id: 'e1', razao_social: 'Escritório X', nome_fantasia: 'Escritório X', cnpj: '00.000.000/0000/0000-00' }], false);
 
     renderWithRoute(<div data-testid="welcome-child">Conteúdo do welcome</div>);
 

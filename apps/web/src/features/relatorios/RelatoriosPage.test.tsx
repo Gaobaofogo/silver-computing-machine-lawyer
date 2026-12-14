@@ -38,7 +38,7 @@ beforeEach(() => {
       return Promise.resolve(okJson({ status: 'listado', vinculos: [{ vinculo_id: 'v1', user_id: 'u1', escritorio_id: 'esc-1', role: 'advogado' }] }));
     }
     if (url.pathname.startsWith('/escritorios/')) {
-      return Promise.resolve(okJson({ status: 'consultado', escritorio: { id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } }));
+      return Promise.resolve(okJson({ status: 'consultado', escritorio: { escritorio_id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } }));
     }
     if (url.pathname === '/processos') return Promise.resolve(okJson({ status: 'listado', processos: PROCESSOS }));
     if (url.pathname === '/movimentos') return Promise.resolve(okJson({ status: 'listado', movimentos: MOVIMENTOS }));

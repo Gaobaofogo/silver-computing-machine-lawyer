@@ -17,7 +17,7 @@ import { queryClient } from '../lib/queryClient';
 import { useAuth } from '../features/auth/useAuth';
 
 export interface Office {
-  id: string;
+  escritorio_id: string;
   razao_social: string;
   nome_fantasia: string;
   cnpj: string;
@@ -141,7 +141,7 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (a.created_at ?? '').localeCompare(b.created_at ?? '')
       )[0];
     }
-    const office = target ? offices.find((o) => o.id === target!.escritorio_id) ?? null : null;
+    const office = target ? offices.find((o) => o.escritorio_id === target!.escritorio_id) ?? null : null;
     return { currentOffice: office, currentVinculo: target };
   }, [offices, vinculos]);
 

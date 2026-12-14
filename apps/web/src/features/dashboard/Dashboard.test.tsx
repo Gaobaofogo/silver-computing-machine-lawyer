@@ -37,7 +37,7 @@ const mockApi = (totals: Record<string, number>, recentes: unknown[]) => {
 beforeEach(() => {
   vi.mocked(useCurrentOffice).mockReturnValue({
     offices: [],
-    currentOffice: { id: 'o1', razao_social: 'Escritório 1', nome_fantasia: 'Escritório A', cnpj: '12.345.678/0001-12', endereco: 'Av. 1', telefone: '(11) 1111-1111', email: 'contato@escritorioa.com', responsavel_id: 'u1' },
+    currentOffice: { escritorio_id: 'o1', razao_social: 'Escritório 1', nome_fantasia: 'Escritório A', cnpj: '12.345.678/0001-12', endereco: 'Av. 1', telefone: '(11) 1111-1111', email: 'contato@escritorioa.com', responsavel_id: 'u1' },
     currentVinculo: { vinculo_id: 'v1', user_id: 'u1', escritorio_id: 'o1', role: 'advogado', created_at: null },
     loading: false,
     error: null,

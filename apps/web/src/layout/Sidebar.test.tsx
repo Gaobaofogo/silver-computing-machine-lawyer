@@ -15,7 +15,7 @@ const fakeBackend = async (path: string) => {
   if (path === '/vinculos/me') {
     return { status: 'listado', vinculos: [{ vinculo_id: 'v1', user_id: 'u1', escritorio_id: 'esc-1', role: 'advogado' }] };
   }
-  return { status: 'ok', escritorio: { id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } };
+  return { status: 'ok', escritorio: { escritorio_id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } };
 };
 
 const authWith = (user: { user_id: string; nome: string; role: string } | null) =>
