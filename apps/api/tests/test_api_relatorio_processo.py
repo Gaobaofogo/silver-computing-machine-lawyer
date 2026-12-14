@@ -599,18 +599,21 @@ def test_pdf_embute_a_familia_carlito(referencia):
     assert fontes and all("Carlito" in f for f in fontes), fontes
 
 
-def test_com_e_sem_logotipo(client, tmp_path, monkeypatch):
-    from PIL import Image
-
+def test_com_e_sem_logotipo(client, com_logo):
     pid = _um_processo(client)
-    monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
     sem = _relatorio(client, pid)
     assert sem.status_code == 200, sem.text
     assert len(PdfReader(io.BytesIO(sem.content)).pages[0].images) == 0
 
-    logo = tmp_path / "logo.png"
-    Image.new("RGB", (40, 25), (90, 90, 90)).save(logo)
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo))
+    com_logo(ESCRITORIO_A)
     com = _relatorio(client, pid)
     assert com.status_code == 200, com.text
     assert len(PdfReader(io.BytesIO(com.content)).pages[0].images) == 1
+
+
+def test_storage_fora_do_ar_gera_sem_logotipo(client, com_logo, storage_fora_do_ar):
+    pid = _um_processo(client)
+    com_logo(ESCRITORIO_A)
+    r = _relatorio(client, pid)
+    assert r.status_code == 200, r.text
+    assert len(PdfReader(io.BytesIO(r.content)).pages[0].images) == 0

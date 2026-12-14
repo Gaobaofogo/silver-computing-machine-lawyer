@@ -19,11 +19,19 @@ from sqlmodel import Session, SQLModel, create_engine
 from apps.api.src.infra import database
 from apps.api.src.main import app
 from apps.api.src.auth.dependencies import current_user
-from apps.api.src.services.object_storage import InMemoryObjectStore, get_object_store
+from apps.api.src.services.object_storage import (
+    InMemoryObjectStore, StorageUnavailable, escritorio_logo_key, get_object_store,
+)
+
+
+@pytest.fixture
+def object_store():
+    """Fake em memória do armazenamento de objetos (ADR-0013), um por teste."""
+    return InMemoryObjectStore()
 
 
 @pytest.fixture(autouse=True)
-def _isolated_db():
+def _isolated_db(object_store):
     test_engine = create_engine(
         "sqlite://",
         poolclass=StaticPool,
@@ -40,11 +48,55 @@ def _isolated_db():
 
     app.dependency_overrides[database.get_db] = _override_db
     # Armazenamento de objetos (ADR-0013): fake em memória, nenhum SeaweedFS nos testes.
-    fake_store = InMemoryObjectStore()
-    app.dependency_overrides[get_object_store] = lambda: fake_store
+    app.dependency_overrides[get_object_store] = lambda: object_store
     try:
         yield test_engine
     finally:
         app.dependency_overrides.pop(current_user, None)
         app.dependency_overrides.clear()
         database.engine = original
+
+
+def _png_de_logo() -> bytes:
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 25), (90, 90, 90)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def com_logo(object_store, _isolated_db):
+    """`com_logo(escritorio_id, data=None)`: grava o logo do Escritório no fake
+    store e a chave em `escritorios.logo`, como o upload de logo faria."""
+    from uuid import UUID
+
+    from apps.api.src.models.escritorio import Escritorio
+
+    def _gravar(escritorio_id, data: bytes | None = None):
+        key = escritorio_logo_key(escritorio_id)
+        object_store.put(key, data if data is not None else _png_de_logo(), "image/png")
+        with Session(_isolated_db) as s:
+            row = s.get(Escritorio, UUID(str(escritorio_id)))
+            database.set_escritorio_logo(s, row, key)
+
+    return _gravar
+
+
+class _StoreForaDoAr:
+    def put(self, key, data, content_type):
+        raise StorageUnavailable("fora do ar")
+
+    def get(self, key):
+        raise StorageUnavailable("fora do ar")
+
+    def delete(self, key):
+        raise StorageUnavailable("fora do ar")
+
+
+@pytest.fixture
+def storage_fora_do_ar():
+    """Troca o store por um que sempre levanta StorageUnavailable."""
+    app.dependency_overrides[get_object_store] = lambda: _StoreForaDoAr()

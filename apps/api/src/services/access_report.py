@@ -11,7 +11,6 @@ Cliente + Escritório nos DTOs: os layouts nunca veem o modelo ORM nem texto
 cifrado. Spec: `docs/specs/procuracao-por-cliente-access.md`.
 """
 import logging
-import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
@@ -43,6 +42,7 @@ from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.processo import Processo
 from apps.api.src.models.reclamado import Reclamado
 from apps.api.src.services.report import ensure_fonts
+from apps.api.src.services.object_storage import ObjectStore, StorageUnavailable
 from apps.api.src.services.report_format import (
     format_area,
     format_cnpj,
@@ -455,20 +455,22 @@ def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], in
 
 
 # --- Entrada: Cliente/User + Escritório → DTOs -------------------------------
-def read_report_logo() -> bytes | None:
-    """Bytes do logotipo em REPORT_LOGO_PATH; None se não configurado ou ilegível."""
-    path = os.getenv("REPORT_LOGO_PATH")
-    if not path:
+def read_escritorio_logo(store: ObjectStore, escritorio: Escritorio) -> bytes | None:
+    """Bytes do logo do Escritório no armazenamento de objetos (ADR-0013).
+
+    None sem logo, com o objeto ausente ou com o storage fora do ar (registra
+    um aviso): o relatório sai sem logo e o texto do timbre sobe.
+    """
+    if not escritorio.logo:
         return None
     try:
-        with open(path, "rb") as f:
-            return f.read()
-    except OSError as exc:
+        stored = store.get(escritorio.logo)
+    except StorageUnavailable:
         logger.warning(
-            "REPORT_LOGO_PATH configurado, mas o arquivo não pôde ser lido (%s): %s",
-            type(exc).__name__, path,
+            "logo %s fora do relatorio: armazenamento indisponivel", escritorio.logo,
         )
         return None
+    return stored.data if stored is not None else None
 
 
 def build_timbre(escritorio: Escritorio, logo: bytes | None) -> TimbreEscritorio:
