@@ -15,7 +15,10 @@ Estes textos vivem só aqui: os módulos de relatório deixam de tê-los.
 
 Downgrade(): remove as colunas.
 
-Idempotente: só cria as colunas que não existirem.
+Idempotente e independente da ordem do deploy: só cria as colunas que não
+existirem (o `create_all` de `init_db()` pode tê-las criado antes) e preenche
+toda linha em que os nove textos estão nulos, quem quer que tenha criado as
+colunas. Linha com algum texto já preenchido não é tocada.
 """
 from typing import Optional, Sequence, Union
 
@@ -115,14 +118,16 @@ def _existing_columns() -> set[str]:
 
 def upgrade() -> None:
     existing = _existing_columns()
-    added = [name for name in _BACKFILL if name not in existing]
-    for name in added:
-        op.add_column("escritorios", sa.Column(name, sa.Text(), nullable=True))
+    for name in _BACKFILL:
+        if name not in existing:
+            op.add_column("escritorios", sa.Column(name, sa.Text(), nullable=True))
 
-    valores = {name: _BACKFILL[name] for name in added if _BACKFILL[name] is not None}
-    if valores:
-        escritorios = sa.table("escritorios", *(sa.column(name, sa.Text()) for name in valores))
-        op.execute(escritorios.update().values(**valores))
+    # Independe de quem criou as colunas: `init_db()` (create_all) pode tê-las criado
+    # antes do `alembic upgrade`. Só recebem o backfill as linhas sem nenhum texto.
+    escritorios = sa.table("escritorios", *(sa.column(name, sa.Text()) for name in _BACKFILL))
+    sem_textos = sa.and_(*(escritorios.c[name].is_(None) for name in _BACKFILL))
+    valores = {name: texto for name, texto in _BACKFILL.items() if texto is not None}
+    op.execute(escritorios.update().where(sem_textos).values(**valores))
 
 
 def downgrade() -> None:

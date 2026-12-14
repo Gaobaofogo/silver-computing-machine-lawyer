@@ -96,6 +96,25 @@ def _escritorios_antes_da_0004(conn):
     conn.execute(tabela.insert().values(escritorio_id="e1", razao_social="Escritório Antigo"))
 
 
+_TEXTOS = (
+    "declaracao_hipossuficiencia", "outorgado", "contratado", "atividade", "das_despesas",
+    "atos_processuais", "honorarios", "duracao_e_rescisao", "foro",
+)
+
+
+def _escritorios_com_colunas_ja_criadas(conn, **textos):
+    """Estado de um deploy em que `init_db()` (create_all) criou as colunas antes do Alembic."""
+    meta = sa.MetaData()
+    tabela = sa.Table(
+        "escritorios", meta,
+        sa.Column("escritorio_id", sa.String, primary_key=True),
+        sa.Column("razao_social", sa.String(100), nullable=False),
+        *(sa.Column(nome, sa.Text, nullable=True) for nome in _TEXTOS),
+    )
+    meta.create_all(conn)
+    conn.execute(tabela.insert().values(escritorio_id="e1", razao_social="Escritório Antigo", **textos))
+
+
 def _upgrade(conn, migracao):
     with Operations.context(MigrationContext.configure(conn)):
         migracao.upgrade()
@@ -124,6 +143,31 @@ def test_upgrade_preenche_escritorio_existente_com_os_textos_de_hoje():
     assert linha["foro"] == FORO
     assert linha["outorgado"] is None
     assert linha["contratado"] is None
+
+
+def test_upgrade_preenche_mesmo_quando_as_colunas_ja_existem_vazias():
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        _escritorios_com_colunas_ja_criadas(conn)
+        _upgrade(conn, _load_migration())
+        linha = conn.execute(sa.text("SELECT * FROM escritorios")).mappings().one()
+
+    assert linha["declaracao_hipossuficiencia"] == DECLARACAO
+    assert linha["honorarios"] == HONORARIOS
+    assert linha["foro"] == FORO
+    assert linha["outorgado"] is None
+    assert linha["contratado"] is None
+
+
+def test_upgrade_nao_sobrescreve_escritorio_que_ja_tem_algum_texto():
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        _escritorios_com_colunas_ja_criadas(conn, foro="Comarca de Natal.")
+        _upgrade(conn, _load_migration())
+        linha = conn.execute(sa.text("SELECT * FROM escritorios")).mappings().one()
+
+    assert linha["foro"] == "Comarca de Natal."
+    assert linha["declaracao_hipossuficiencia"] is None
 
 
 def test_downgrade_remove_as_colunas():
