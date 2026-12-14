@@ -29,6 +29,7 @@ from apps.api.tests.test_api_processos_por_reclamado import (
     _seed_reclamado,
     _seed_usuario,
     _posicao,
+    _separadores,
     _texto,
     _trechos,
 )
@@ -186,6 +187,86 @@ def test_so_cliente_subtitulo_nunca_fica_sozinho_no_fim_da_pagina(client):
     paginas = _paginas(r.content)
     assert len(paginas) == 2
     assert "Página 1 de 2" in paginas[0] and "Página 2 de 2" in paginas[1]
+
+
+# --- Separador entre fichas -----------------------------------------------------
+
+
+def _ys(trechos, texto, pagina=1):
+    return sorted(y for n, y, _, t in trechos if n == pagina and t == texto)
+
+
+def test_regua_entre_cada_duas_fichas_da_mesma_pagina(client):
+    cid = _criar_cliente(client)
+    rid = _seed_reclamado()
+    for n in range(3):
+        _seed_processo(cid, rid, numero=f"P-{n}", data_autua=date(2025, 1, 1 + n))
+
+    r = _relatorio(client, id_reclamado=rid)
+
+    assert r.status_code == 200, r.text
+    assert len(_paginas(r.content)) == 1
+    separadores = _separadores(r.content, "Processo por Reclamado")
+    assert len(separadores) == 2, separadores
+    trechos = _trechos(r.content)
+    observacoes = _ys(trechos, "Observações")
+    identificacoes = _ys(trechos, "Identificação do Processo")
+    for i, (_, y) in enumerate(sorted(separadores)):
+        assert observacoes[i] < y < identificacoes[i + 1], (i, y)
+
+
+def test_um_unico_processo_nao_tem_regua(client):
+    cid = _criar_cliente(client)
+    rid = _seed_reclamado()
+    _seed_processo(cid, rid, numero="P-0")
+
+    r = _relatorio(client, id_reclamado=rid)
+
+    assert r.status_code == 200, r.text
+    assert _separadores(r.content, "Processo por Reclamado") == []
+
+
+def test_ficha_que_abre_pagina_de_continuacao_nao_tem_regua_acima(client):
+    cid = _criar_cliente(client)
+    for n in range(5):
+        rid = _seed_reclamado(razao=f"RECLAMADO {n} LTDA")
+        _seed_processo(cid, rid, numero=f"P-{n}", data_autua=date(2025, 1, 1 + n))
+
+    r = _relatorio(client)
+
+    assert r.status_code == 200, r.text
+    paginas = _paginas(r.content)
+    assert len(paginas) == 2
+    separadores = _separadores(r.content, "Relatório de Processos")
+    assert len(separadores) == 5 - 2, separadores
+    trechos = _trechos(r.content)
+    primeiro_rotulo_p2 = _ys(trechos, "Identificação do Processo", pagina=2)[0]
+    assert all(y > primeiro_rotulo_p2 for n, y in separadores if n == 2), separadores
+
+
+def test_so_cliente_regua_entre_fichas_do_grupo_e_acima_do_subtitulo_seguinte(client):
+    cid = _criar_cliente(client)
+    primeiro = _seed_reclamado(razao="AAA PRIMEIRO LTDA")
+    segundo = _seed_reclamado(razao="BBB SEGUNDO LTDA", cnpj="33000167000101")
+    _seed_processo(cid, primeiro, numero="P-0", data_autua=date(2025, 1, 2))
+    _seed_processo(cid, primeiro, numero="P-1", data_autua=date(2025, 1, 1))
+    _seed_processo(cid, segundo, numero="S-0")
+
+    r = _relatorio(client, id_cliente=cid)
+
+    assert r.status_code == 200, r.text
+    assert len(_paginas(r.content)) == 1
+    trechos = _trechos(r.content)
+    _, sub_1 = _posicao(trechos, "AAA PRIMEIRO LTDA — 83.693.366/0012-73")
+    _, sub_2 = _posicao(trechos, "BBB SEGUNDO LTDA — 33.000.167/0001-01")
+    _, p1 = _posicao(trechos, "P-1")
+    observacoes = _ys(trechos, "Observações")
+    identificacoes = _ys(trechos, "Identificação do Processo")
+    separadores = sorted(y for _, y in _separadores(r.content, "Processos por Cliente"))
+    assert len(separadores) == 2, separadores
+    # Nenhuma acima do 1º subtítulo; uma entre P-0 e P-1; uma acima do 2º subtítulo.
+    assert sub_1 < observacoes[0] < separadores[0] < identificacoes[1] < p1
+    assert observacoes[1] < separadores[1] < sub_2
 
 
 def test_so_cliente_filtros_extras_estreitam_e_reclamado_sem_processo_nao_tem_subtitulo(client):

@@ -108,11 +108,12 @@ def gerar_relatorio_processos(
     if variante.agrupado:
         pdf = generate_relatorio_processos_agrupado(
             timbre, _agrupar_por_reclamado(processos, itens), generated_at,
-            titulo=variante.titulo, filtros=linha_filtros,
+            titulo=variante.titulo, filtros=linha_filtros, separar_fichas=True,
         )
     else:
         pdf = generate_relatorio_processos(
             timbre, itens, generated_at, titulo=variante.titulo, filtros=linha_filtros,
+            separar_fichas=True,
         )
     filename = variante.filename.format(
         id_cliente=filtros.id_cliente, id_reclamado=filtros.id_reclamado,
