@@ -95,6 +95,18 @@ class DadosObjetoContrato:
 
 
 @dataclass(frozen=True)
+class TextosContrato:
+    """Textos do Escritório que o contrato imprime, como cadastrados (nulo = seção vazia)."""
+    contratado: str | None = None
+    atividade: str | None = None
+    das_despesas: str | None = None
+    atos_processuais: str | None = None
+    honorarios: str | None = None
+    duracao_e_rescisao: str | None = None
+    foro: str | None = None
+
+
+@dataclass(frozen=True)
 class DadosReclamadoRelatorio:
     """Reclamado do relatório Processos por Reclamado: strings prontas para exibição."""
     nome: str
@@ -530,6 +542,19 @@ def build_advogado_emissor(user: User) -> DadosAdvogadoEmissor:
         nome=user.nome or "",
         oab_uf=user.oab_uf or "",
         oab_numero=user.oab_numero or "",
+    )
+
+
+def build_textos_contrato(escritorio: Escritorio) -> TextosContrato:
+    """Escritório → textos que o Contrato imprime, como cadastrados."""
+    return TextosContrato(
+        contratado=escritorio.contratado,
+        atividade=escritorio.atividade,
+        das_despesas=escritorio.das_despesas,
+        atos_processuais=escritorio.atos_processuais,
+        honorarios=escritorio.honorarios,
+        duracao_e_rescisao=escritorio.duracao_e_rescisao,
+        foro=escritorio.foro,
     )
 
 

@@ -11,7 +11,6 @@ O advogado emissor só aparece na legenda da assinatura. As peças comuns
 vê o modelo ORM nem texto cifrado.
 """
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from xml.sax.saxutils import escape
@@ -35,6 +34,7 @@ from apps.api.src.services.access_report import (
     FieldStyle,
     Flow,
     Page,
+    TextosContrato,
     TimbreEscritorio,
     draw_cliente_block,
     draw_footer,
@@ -46,17 +46,6 @@ from apps.api.src.services.access_report import (
 
 __all__ = ["CARLITO_FONT_DIR", "TextosContrato", "generate_contrato_por_cliente"]
 
-
-@dataclass(frozen=True)
-class TextosContrato:
-    """Textos do Escritório que o contrato imprime, como cadastrados (nulo = seção vazia)."""
-    contratado: str | None = None
-    atividade: str | None = None
-    das_despesas: str | None = None
-    atos_processuais: str | None = None
-    honorarios: str | None = None
-    duracao_e_rescisao: str | None = None
-    foro: str | None = None
 
 # --- Textos fixos (palavra por palavra do Access; erros mantidos de propósito) --
 TITLE = "CONTRATO DE PRESTAÇÃO DE SERVIÇOS ADVOCATÍCIOS"

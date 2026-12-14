@@ -74,16 +74,14 @@ from apps.api.src.services.access_report import (
     build_processos_por_reclamado,
     build_relatorio_processo,
     build_report_inputs,
+    build_textos_contrato,
     build_timbre,
     read_escritorio_logo,
     reclamado_display_name,
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
-from apps.api.src.services.contrato_por_cliente import (
-    TextosContrato,
-    generate_contrato_por_cliente,
-)
+from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
     TITLE_POR_CLIENTE,
@@ -990,8 +988,7 @@ def relatorio_contrato(
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
         timbre, contratante, build_advogado_emissor(advogado), objeto,
-        TextosContrato(**{f.name: getattr(escritorio, f.name)
-                          for f in dataclasses.fields(TextosContrato)}),
+        build_textos_contrato(escritorio),
         _agora_fortaleza(),
     )
 
