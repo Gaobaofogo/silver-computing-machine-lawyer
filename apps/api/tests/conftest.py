@@ -19,6 +19,7 @@ from sqlmodel import Session, SQLModel, create_engine
 from apps.api.src.infra import database
 from apps.api.src.main import app
 from apps.api.src.auth.dependencies import current_user
+from apps.api.src.services.object_storage import InMemoryObjectStore, get_object_store
 
 
 @pytest.fixture(autouse=True)
@@ -38,6 +39,9 @@ def _isolated_db():
             yield session
 
     app.dependency_overrides[database.get_db] = _override_db
+    # Armazenamento de objetos (ADR-0013): fake em memória, nenhum SeaweedFS nos testes.
+    fake_store = InMemoryObjectStore()
+    app.dependency_overrides[get_object_store] = lambda: fake_store
     try:
         yield test_engine
     finally:
