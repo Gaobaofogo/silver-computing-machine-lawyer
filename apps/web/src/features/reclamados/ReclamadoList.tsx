@@ -4,7 +4,6 @@ import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
-import { ExportButtons } from '../../ui/ExportButtons';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -35,16 +34,6 @@ const selectReclamados = (body: ReclamadosListResponse) => body.reclamados;
 /** Nome exibido: razão social da PJ, nome da PF (mesma regra da ordem no backend). */
 const nomeExibido = (r: ReclamadoListItem) => (r.tipo === 'pj' ? r.razao ?? r.nome : r.nome) ?? '';
 const documento = (r: ReclamadoListItem) => (r.tipo === 'pj' ? r.cnpj : r.cpf) ?? '';
-
-const EXPORT_COLUMNS = ['tipo', 'nome', 'razao', 'cpf', 'cnpj'];
-const toExportRow = (r: ReclamadoListItem) => ({
-  tipo: r.tipo,
-  nome: r.nome ?? '',
-  razao: r.razao ?? '',
-  cpf: r.cpf ?? '',
-  cnpj: r.cnpj ?? '',
-});
-
 
 export const ReclamadoList: React.FC = () => {
   const navigate = useNavigate();
@@ -121,16 +110,6 @@ export const ReclamadoList: React.FC = () => {
         <Input id="cnpj" label="CNPJ" placeholder="Buscar por CNPJ..." value={form.cnpj} onChange={(e) => setForm({ ...form, cnpj: e.target.value })} />
         <Button type="submit" variant="primary">Filtrar</Button>
       </form>
-
-      <div className="flex justify-end">
-        <ExportButtons
-          title="Reclamados"
-          fileSlug="reclamados"
-          loadRows={async () => (await list.fetchAll()).map(toExportRow)}
-          columns={EXPORT_COLUMNS}
-          disabled={list.isLoading || list.total === 0}
-        />
-      </div>
 
       {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}
 

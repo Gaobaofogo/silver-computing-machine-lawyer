@@ -119,17 +119,6 @@ describe('ProcessoList', () => {
     ]);
   });
 
-  test('exportar CSV busca todas as linhas filtradas, sem limit', async () => {
-    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
-    (URL as any).revokeObjectURL = vi.fn();
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    renderList('/processos?area=Trabalhista&page=2');
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
-    await waitFor(() => expect(fetchedUrls()).toContain('/processos?area=Trabalhista'));
-    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
-  });
-
   test('quando não há processos exibe o estado vazio', async () => {
     global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', processos: [], total: 0 }))) as any;
     renderList();
@@ -195,17 +184,6 @@ describe('ProcessoList', () => {
     expect(fetchedUrls()).toContain('/processos?cliente=Maria+da+Silva&reclamado=Construtora&limit=20&offset=0');
   });
 
-  test('exportar CSV inclui os filtros por nome', async () => {
-    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
-    (URL as any).revokeObjectURL = vi.fn();
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    renderList('/processos?cliente=silva&reclamado=constru&page=2');
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
-    await waitFor(() => expect(fetchedUrls()).toContain('/processos?cliente=silva&reclamado=constru'));
-    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
-  });
-
   test('erro 400 exibe alert', async () => {
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
@@ -215,11 +193,11 @@ describe('ProcessoList', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('intervalo inválido');
   });
 
-  test('toolbar tem "Novo Processo" e "Exportar CSV", sem "Exportar PDF"; cada linha tem o seu', async () => {
+  test('toolbar tem só "Novo Processo", sem exportação; cada linha tem o seu "Exportar PDF"', async () => {
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
     expect(screen.getByRole('button', { name: 'Novo Processo' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Processos' });
     const rowButtons = within(table).getAllByRole('button', { name: /^Exportar PDF do processo / });

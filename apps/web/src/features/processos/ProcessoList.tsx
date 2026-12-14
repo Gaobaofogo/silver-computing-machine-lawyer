@@ -6,7 +6,6 @@ import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
 import { Area, Rito } from '../../types/api';
-import { ExportButtons } from '../../ui/ExportButtons';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
@@ -34,16 +33,6 @@ const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'clien
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectProcessos = (body: ProcessosListResponse) => body.processos;
-
-const EXPORT_COLUMNS = ['numero_processo', 'id_area', 'id_rito', 'data_autuacao', 'valor_causa', 'status'];
-const toExportRow = (p: ProcessoListItem) => ({
-  numero_processo: p.numero_processo,
-  id_area: p.id_area,
-  id_rito: p.id_rito,
-  data_autuacao: p.data_autua ?? '',
-  valor_causa: p.valor_causa ?? '',
-  status: p.status,
-});
 
 const labelClass = 'text-xs font-semibold text-secondary flex flex-col';
 
@@ -164,14 +153,6 @@ export const ProcessoList: React.FC = () => {
 
       <div className="flex justify-end gap-2">
         <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
-        <ExportButtons
-          title="Processos"
-          fileSlug="processos"
-          loadRows={async () => (await list.fetchAll()).map(toExportRow)}
-          columns={EXPORT_COLUMNS}
-          disabled={list.isLoading || list.total === 0}
-          showPdf={false}
-        />
       </div>
 
       {downloadError && <p role="alert" className="text-sm text-error">{downloadError}</p>}

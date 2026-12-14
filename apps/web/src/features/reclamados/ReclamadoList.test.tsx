@@ -120,15 +120,11 @@ describe('ReclamadoList', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('falha no servidor');
   });
 
-  test('exportar CSV busca todas as linhas filtradas, sem limit', async () => {
-    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
-    (URL as any).revokeObjectURL = vi.fn();
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    renderList('/reclamados?tipo=pf&page=2');
+  test('não mostra botões de exportação da lista', async () => {
+    renderList();
     await screen.findByText('João da Silva');
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
-    await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?tipo=pf'));
-    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
   });
 
   test('clique na linha navega para /reclamados/:reclamado_id', async () => {

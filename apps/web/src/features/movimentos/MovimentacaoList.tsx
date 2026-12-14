@@ -4,7 +4,6 @@ import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import type { Movimento } from '../../types/api';
-import { ExportButtons } from '../../ui/ExportButtons';
 import { Button } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
@@ -32,14 +31,6 @@ const FILTER_LABELS: Record<FilterName, string> = {
 };
 
 const selectMovimentos = (body: MovimentosListResponse) => body.movimentos;
-
-const EXPORT_COLUMNS = ['data_movimento', 'numero_processo', 'tipo', 'descricao'];
-const toExportRow = (m: Movimento) => ({
-  data_movimento: formatDate(m.data_movimento),
-  numero_processo: m.numero_processo ?? '',
-  tipo: m.tipo,
-  descricao: m.descricao ?? '',
-});
 
 const columns: DataTableColumn<Movimento>[] = [
   { header: 'Data', cell: (m) => formatDate(m.data_movimento) },
@@ -92,16 +83,6 @@ export const MovimentacaoList: React.FC = () => {
           <Button type="submit" variant="primary">Filtrar</Button>
         </div>
       </form>
-
-      <div className="flex justify-end">
-        <ExportButtons
-          title="Movimentações"
-          fileSlug="movimentacoes"
-          loadRows={async () => (await list.fetchAll()).map(toExportRow)}
-          columns={EXPORT_COLUMNS}
-          disabled={list.isLoading || list.total === 0}
-        />
-      </div>
 
       <DataTable
         ariaLabel="Movimentações"

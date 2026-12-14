@@ -89,11 +89,11 @@ describe('MovimentacaoList', () => {
     expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 1 de 3');
   });
 
-  test('mostra os botões Exportar CSV e Exportar PDF', async () => {
+  test('não mostra botões de exportação', async () => {
     renderList();
     await screen.findByText('Sentença');
-    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Exportar PDF' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
   });
 
   test('a busca é enviada à API, grava na URL e aparece como filtro ativo', async () => {

@@ -8,7 +8,6 @@ import { clienteStatusTone } from './clienteStatus';
 import type { ClienteRef } from './ClienteReportDialog';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
 import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
-import { ExportButtons } from '../../ui/ExportButtons';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
@@ -35,15 +34,6 @@ const FILTERS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'] as co
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectClientes = (body: ClientesListResponse) => body.clientes;
-
-const EXPORT_COLUMNS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'];
-const toExportRow = (c: ClienteListItem) => ({
-  nome_completo: c.nome_completo,
-  cpf: c.cpf,
-  estado_civil: c.estado_civil,
-  status: c.status,
-  area: c.area ?? '',
-});
 
 type ReportKind = 'hipossuficiencia' | 'procuracao';
 
@@ -198,16 +188,6 @@ export const ClienteList: React.FC = () => {
         </label>
         <Button type="submit" variant="primary">Filtrar</Button>
       </form>
-
-      <div className="flex justify-end">
-        <ExportButtons
-          title="Clientes"
-          fileSlug="clientes"
-          loadRows={async () => (await list.fetchAll()).map(toExportRow)}
-          columns={EXPORT_COLUMNS}
-          disabled={list.isLoading || list.total === 0}
-        />
-      </div>
 
       {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
 
