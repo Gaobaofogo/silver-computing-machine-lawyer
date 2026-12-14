@@ -360,9 +360,52 @@ def _contrato(client, cliente_id, processo_id):
     return client.get(f"/reports/contrato/{cliente_id}", params={"id_processo": processo_id})
 
 
+CONTRATADO_TEXTO = (
+    "DINIZ MACEDO ADVOGADOS, sociedade de advogados inscrita na OAB/RN sob o nº 123, "
+    "com sede na Avenida Professor Antônio Campos, 400 - Mossoró - RN."
+)
+ATIVIDADE_TEXTO = "O escritório atuará com zelo em todas as fases do processo."
+DAS_DESPESAS_TEXTO = "As custas e despesas do processo ficam a cargo do contratante."
+ATOS_PROCESSUAIS_TEXTO = "Os atos processuais poderão ser substabelecidos a outro advogado."
+HONORARIOS_TEXTO = (
+    "Honorários de 30% sobre o proveito econômico obtido.\n"
+    "\n"
+    "  Pagamento em até 10 dias após o recebimento.  \n"
+    "Multa de 10% em caso de desistência."
+)
+HONORARIOS_PARAGRAFOS = [
+    "Honorários de 30% sobre o proveito econômico obtido.",
+    "Pagamento em até 10 dias após o recebimento.",
+    "Multa de 10% em caso de desistência.",
+]
+DURACAO_E_RESCISAO_TEXTO = "O contrato vale até o trânsito em julgado da ação."
+FORO_TEXTO = "Fica eleito o foro da Comarca de Mossoró."
+
+# Campo do Escritório → (título da seção, texto). Ordem = ordem no contrato.
+TEXTOS_DO_CONTRATO = {
+    "contratado": ("CONTRATADO", CONTRATADO_TEXTO),
+    "atividade": ("3 - ATIVIDADE", ATIVIDADE_TEXTO),
+    "das_despesas": ("4 - DAS DESPESAS", DAS_DESPESAS_TEXTO),
+    "atos_processuais": ("5 - ATOS PROCESSUAIS", ATOS_PROCESSUAIS_TEXTO),
+    "honorarios": ("6 - HONORÁRIOS", HONORARIOS_TEXTO),
+    "duracao_e_rescisao": ("7 - DURAÇÃO E RESCISÃO", DURACAO_E_RESCISAO_TEXTO),
+    "foro": ("8 - FORO", FORO_TEXTO),
+}
+
+
+def _define_textos(escritorio_id, **textos):
+    with Session(database.engine) as s:
+        e = s.get(Escritorio, UUID(escritorio_id))
+        for campo, texto in textos.items():
+            setattr(e, campo, texto)
+        s.add(e)
+        s.commit()
+
+
 @pytest.fixture
 def client_diniz():
     _seed_escritorio(ESCRITORIO_A, "Diniz Macedo Advogados")
+    _define_textos(ESCRITORIO_A, **{c: t for c, (_, t) in TEXTOS_DO_CONTRATO.items()})
     with Session(database.engine) as s:
         e = s.get(Escritorio, UUID(ESCRITORIO_A))
         e.endereco = ENDERECO_DINIZ
@@ -449,7 +492,8 @@ ACORDO = (
     "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
     "e sucessores:"
 )
-CLAUSULAS = [
+# Textos que o contrato imprimia fixos antes dos textos do Escritório.
+TEXTOS_FIXOS_ANTIGOS = [
     "O advogado realizará todas as ações relacionadas a profissão, que são obrigações de meio, "
     "e não de fim, de acordo com as normas da OAB e procuração concedida pelo cliente.",
     "O (A) contratante arcará com o pagamento de todas as despesas processuais, além pagamento "
@@ -468,6 +512,7 @@ CLAUSULAS = [
     "Grande do Norte",
     "As partes assinam este contrato em duas vias de igual teor.",
 ]
+# Rótulos da antiga tabela de honorários.
 TABELA_ESQUERDA = [
     "Valor do serviço da consultoria", "Valor do Serviço de Advocacia",
     "Valor do Serviço da advocacia no êxito", "Valor mínimo a título de prolabore",
@@ -475,21 +520,6 @@ TABELA_ESQUERDA = [
     "Atraso superior à 30 (trinta) dias", "Se necessário ação judicial para cobrança de honorários",
     "Negócio jurídico processual", "Da faculdade de retenção de honorários",
     "Do Título Executivo Extrajudicial",
-]
-TABELA_DIREITA = [
-    "Seus sucessores honorários proporcionais ao trabalho realizados",
-    "Multa de 10%, acrescidos de juros de mora de 5% ao mês, calculadas sobre o valor da causa "
-    "e atualizados pelo Indice IGPM",
-    "Possibilidade de rescisão contratual, e cobrança das obrigações pendentes.",
-    "Acrescimento de juros, multas e honorários advocatícios (20% do valor cobrado)",
-    "Com base no art. 190 do Código de Processo Civil, a parte contratante concorda e autoriza, "
-    "a realização arresto cautelar e penhora de 30% do salário vencimento que estiver "
-    "recebendo, aí incluso o próprio provento do BPC/LOAS. Portanto, a partir do ajustado, o "
-    "contratante, renuncia a impenhorabilidade de seu salário/vencimento até o limite de 30%.",
-    "Os honorários pactuados, poderá ficar retido nos autos do processo, mediante simples "
-    "requerimento das partes acordantes",
-    "O contrato assim formalizado valerá como título extrajudicial e dará direito à execução "
-    "por quantia certa.",
 ]
 
 
@@ -500,16 +530,12 @@ def test_referencia_em_duas_paginas_com_rodape(pdf_referencia):
     assert "Página 2 de 2" in paginas[1]
 
 
-def test_pagina_2_comeca_na_tabela_sem_timbre_nem_titulo(pdf_referencia):
+def test_pagina_2_comeca_no_topo_sem_timbre_nem_titulo(pdf_referencia):
     paginas = _paginas(pdf_referencia.content)
     assert "Setor Jurídico" not in paginas[1]
     assert TITULO not in paginas[1]
     trechos = _trechos(pdf_referencia.content)
-    assert _posicao(trechos, "Disposição das obrigações")[0] == 1
-    pagina, y = _posicao(trechos, "Valor do serviço da consultoria")
-    assert pagina == 2
-    assert y == min(y for n, y, _, _ in trechos if n == 2)
-    assert y < 50
+    assert min(y for n, y, _, _ in trechos if n == 2) < 50
 
 
 def test_timbre_do_escritorio(pdf_referencia):
@@ -528,31 +554,22 @@ def test_titulo_secoes_e_rotulos_do_objeto(pdf_referencia):
         assert rotulo in texto, rotulo
 
 
-def test_clausulas_fixas_e_paragrafo_de_acordo_uma_vez_cada(pdf_referencia):
+def test_paragrafo_de_acordo_uma_vez_e_textos_fixos_antigos_nunca(pdf_referencia):
     texto = _normaliza(_texto(pdf_referencia.content))
     assert texto.count(ACORDO) == 1
-    for clausula in CLAUSULAS:
-        assert texto.count(clausula) == 1, clausula[:40]
+    for antigo in TEXTOS_FIXOS_ANTIGOS:
+        assert antigo not in texto, antigo[:40]
 
 
-def test_tabela_de_honorarios_com_todos_os_textos(pdf_referencia):
-    texto = _normaliza(_texto(pdf_referencia.content))
-    for celula in TABELA_ESQUERDA + TABELA_DIREITA:
-        assert celula in texto, celula[:40]
-    for celula in ("Percentual sobre o valor da condenação:", "Fixado da tabela da OAB – 30 URV",
-                   "Cartão de crédito no ato da contratação"):
-        assert celula in texto, celula
+def _sem_tabela_de_honorarios(pdf_bytes):
+    texto = _normaliza(_texto(pdf_bytes))
+    for rotulo in TABELA_ESQUERDA:
+        assert rotulo not in texto, rotulo
+    assert "R$" not in texto
 
 
-def test_celulas_de_valor_saem_em_branco(pdf_referencia):
-    trechos = _trechos(pdf_referencia.content)
-    for rotulo in TABELA_ESQUERDA[:5]:
-        pagina, y = _posicao(trechos, rotulo)
-        mesma_linha = " ".join(t for n, yy, _, t in trechos if n == pagina and abs(yy - y) < 3)
-        assert not re.search(r"\d", mesma_linha.replace("30 URV", "")), mesma_linha
-    texto = _texto(pdf_referencia.content)
-    assert re.search(r"R\$\s*\d", texto) is None
-    assert "5000" not in texto
+def test_honorarios_do_escritorio_sem_tabela(pdf_referencia):
+    _sem_tabela_de_honorarios(pdf_referencia.content)
 
 
 # --- Contratante, objeto e contratado -------------------------------------------------
@@ -597,17 +614,94 @@ def test_objeto_com_reclamado_pessoa_fisica(client_diniz):
     assert "Direito Civil" in texto
 
 
-def test_contratado_e_o_advogado_logado(pdf_referencia):
+def test_contratado_vem_do_escritorio_sem_qualificacao_gerada(pdf_referencia):
     texto = _normaliza(_texto(pdf_referencia.content))
-    assert (
-        "JOEL MARTINS DE MACEDO FILHO, advogado(a), inscrito(a) na OAB/RN sob o nº 1.851, "
-        f"com escritório profissional situado à {ENDERECO_DINIZ}, Fone: (84) 3321-4225, "
-        "e-mail jmacedoadvogados@hotmail.com, na forma e condição abaixo que, mutualmente, "
-        "aceitam, ratificam, e outorgam, por si, herdeiros e sucessores:"
-    ) in texto
+    assert texto.count(_normaliza(CONTRATADO_TEXTO)) == 1
+    assert "advogado(a), inscrito(a)" not in texto
+    assert "JOEL MARTINS DE MACEDO FILHO" not in texto
+    trechos = _trechos(pdf_referencia.content)
+    assert (_posicao(trechos, "CONTRATADO") < _posicao(trechos, "DINIZ MACEDO ADVOGADOS,")
+            < _posicao(trechos, "As partes concordam"))
 
 
-def test_dois_advogados_do_mesmo_escritorio_geram_contratados_diferentes(client_diniz):
+# Título de cada seção de texto → o que vem logo depois dela no contrato.
+_FIM_DA_SECAO = {
+    "CONTRATADO": "As partes concordam",
+    "3 - ATIVIDADE": "4 - DAS DESPESAS",
+    "4 - DAS DESPESAS": "5 - ATOS PROCESSUAIS",
+    "5 - ATOS PROCESSUAIS": "6 - HONORÁRIOS",
+    "6 - HONORÁRIOS": "7 - DURAÇÃO E RESCISÃO",
+    "7 - DURAÇÃO E RESCISÃO": "8 - FORO",
+    "8 - FORO": "Mossoró - RN,",
+}
+
+
+def _trechos_da_secao(trechos, titulo):
+    """Textos desenhados entre o título da seção e o que vem depois dela (sem rodapé)."""
+    inicio, fim = _posicao(trechos, titulo), _posicao(trechos, _FIM_DA_SECAO[titulo])
+    return [t for n, y, _, t in trechos
+            if inicio < (n, y) < fim and not t.startswith("Página")]
+
+
+@pytest.mark.parametrize("campo", TEXTOS_DO_CONTRATO)
+def test_cada_texto_do_escritorio_sai_so_na_sua_secao(pdf_referencia, campo):
+    titulo, texto_do_campo = TEXTOS_DO_CONTRATO[campo]
+    paragrafos = [_sem_espacos(p) for p in texto_do_campo.splitlines() if p.strip()]
+    trechos = _trechos(pdf_referencia.content)
+
+    secao = _sem_espacos("".join(_trechos_da_secao(trechos, titulo)))
+    assert secao == "".join(paragrafos)
+    texto = _sem_espacos(_texto(pdf_referencia.content))
+    for paragrafo in paragrafos:
+        assert texto.count(paragrafo) == 1, paragrafo[:40]
+
+
+@pytest.mark.parametrize("campo", TEXTOS_DO_CONTRATO)
+def test_campo_nulo_deixa_so_o_titulo_da_secao(client_diniz, campo):
+    _define_textos(ESCRITORIO_A, **{campo: None})
+    cid = _cliente_referencia(client_diniz)
+    r = _contrato(client_diniz, cid, _processo_referencia(cid))
+
+    assert r.status_code == 200, r.text
+    titulo, texto_do_campo = TEXTOS_DO_CONTRATO[campo]
+    trechos = _trechos(r.content)
+    assert _trechos_da_secao(trechos, titulo) == []
+    primeira_linha = texto_do_campo.splitlines()[0]
+    assert _sem_espacos(primeira_linha) not in _sem_espacos(_texto(r.content))
+    for outro, (_, texto_do_outro) in TEXTOS_DO_CONTRATO.items():
+        if outro != campo:
+            assert _sem_espacos(texto_do_outro.splitlines()[0]) in _sem_espacos(_texto(r.content))
+
+
+def test_sem_honorarios_tambem_nao_ha_tabela(client_diniz):
+    _define_textos(ESCRITORIO_A, honorarios=None)
+    cid = _cliente_referencia(client_diniz)
+    r = _contrato(client_diniz, cid, _processo_referencia(cid))
+
+    assert r.status_code == 200, r.text
+    _sem_tabela_de_honorarios(r.content)
+    assert "Disposição das obrigações" not in _texto(r.content)
+
+
+def test_escritorio_sem_nenhum_texto_imprime_todos_os_titulos(client_diniz):
+    _define_textos(ESCRITORIO_A, **{campo: None for campo in TEXTOS_DO_CONTRATO})
+    cid = _cliente_referencia(client_diniz)
+    r = _contrato(client_diniz, cid, _processo_referencia(cid))
+
+    assert r.status_code == 200, r.text
+    texto = _texto(r.content)
+    for titulo in TITULOS_DE_SECAO:
+        assert titulo in texto, titulo
+    assert _normaliza(ACORDO) in _normaliza(texto)
+    assert "Joel Martins de Macedo Filho\nOAB/RN - 1.851" in texto
+
+
+def test_assinatura_e_do_advogado_logado(pdf_referencia):
+    texto = _texto(pdf_referencia.content)
+    assert "Joel Martins de Macedo Filho\nOAB/RN - 1.851" in texto
+
+
+def test_dois_advogados_do_mesmo_escritorio_assinam_o_mesmo_texto_do_contratado(client_diniz):
     cid = _cliente_referencia(client_diniz)
     pid = _processo_referencia(cid)
     _seed_usuario(USUARIO_A2, ESCRITORIO_A, "Lucy Diniz Macedo")
@@ -616,9 +710,11 @@ def test_dois_advogados_do_mesmo_escritorio_geram_contratados_diferentes(client_
 
     texto_lucy = _normaliza(_texto(_contrato(client_diniz, cid, pid).content))
 
-    assert "LUCY DINIZ MACEDO, advogado(a)" in texto_lucy
-    assert "JOEL MARTINS" not in texto_lucy
-    assert "LUCY DINIZ" not in texto_joel
+    assert _normaliza(CONTRATADO_TEXTO) in texto_lucy
+    assert _normaliza(CONTRATADO_TEXTO) in texto_joel
+    assert "Lucy Diniz Macedo" in texto_lucy
+    assert "Joel Martins" not in texto_lucy
+    assert "Lucy Diniz" not in texto_joel
 
 
 def _seed_escritorio_b_sem_contatos():
@@ -630,8 +726,10 @@ def _seed_escritorio_b_sem_contatos():
         s.commit()
 
 
-def test_segundo_escritorio_sem_telefone_e_email(client_diniz):
+def test_cada_escritorio_imprime_os_seus_textos(client_diniz):
     _seed_escritorio_b_sem_contatos()
+    _define_textos(ESCRITORIO_B, contratado="SILVA & SOUZA ADVOGADOS, com sede em Natal.",
+                   foro="Fica eleito o foro de Natal.")
     _seed_usuario(ADVOGADO_B, ESCRITORIO_B, "Ana Souza")
     _login_como(ADVOGADO_B, ESCRITORIO_B)
     cid = _cliente_referencia(client_diniz)
@@ -641,17 +739,16 @@ def test_segundo_escritorio_sem_telefone_e_email(client_diniz):
 
     assert r.status_code == 200, r.text
     texto = _normaliza(_texto(r.content))
-    assert (
-        "ANA SOUZA, advogado(a), inscrito(a) na OAB/RN sob o nº 1.851, com escritório "
-        "profissional situado à Rua Outra, 10 - Natal - RN, na forma e condição abaixo"
-    ) in texto
-    assert "Fone:" not in texto
-    assert "e-mail" not in texto
+    assert "SILVA & SOUZA ADVOGADOS, com sede em Natal." in texto
+    assert "Fica eleito o foro de Natal." in texto
     assert "Setor Jurídico - Silva & Souza" in texto
     assert "Diniz Macedo" not in texto
+    assert "DINIZ MACEDO" not in texto
+    assert "Ana Souza" in texto
 
 
-def test_nome_com_marcacao_sai_literal(client_diniz):
+def test_texto_e_nome_com_marcacao_saem_literais(client_diniz):
+    _define_textos(ESCRITORIO_A, contratado="Ana <b>&amp; Cia</b> & Associados")
     _seed_usuario(USUARIO_A2, ESCRITORIO_A, "Ana <b>&amp; Cia")
     _login_como(USUARIO_A2, ESCRITORIO_A)
     cid = _cliente_referencia(client_diniz)
@@ -661,8 +758,8 @@ def test_nome_com_marcacao_sai_literal(client_diniz):
 
     assert r.status_code == 200, r.text
     texto = _normaliza(_texto(r.content))
-    assert "ANA <B>&AMP; CIA, advogado(a)" in texto
-    assert "Ana <b>&amp; Cia" in texto  # assinatura, com o nome como cadastrado
+    assert "Ana <b>&amp; Cia</b> & Associados" in texto
+    assert "Ana <b>&amp; Cia OAB/RN" in texto  # assinatura, com o nome como cadastrado
 
 
 # --- Data, assinaturas e ordem de leitura ---------------------------------------------
@@ -688,10 +785,10 @@ def test_ordem_de_leitura(pdf_referencia):
     trechos = _trechos(pdf_referencia.content)
     fragmentos = [
         "Setor Jurídico - Diniz Macedo Advogados", TITULO, "1- DAS PARTES", "CONTRATANTE",
-        "Informações do Autor", "CONTRATADO", "JOEL MARTINS DE MACEDO FILHO",
+        "Informações do Autor", "CONTRATADO", "DINIZ MACEDO ADVOGADOS,",
         "2 - O OBJETO DO CONTRATO", "3 - ATIVIDADE", "4 - DAS DESPESAS",
-        "5 - ATOS PROCESSUAIS", "6 - HONORÁRIOS", "Valor do serviço da consultoria",
-        "Do Título Executivo Extrajudicial", "7 - DURAÇÃO E RESCISÃO", "8 - FORO",
+        "5 - ATOS PROCESSUAIS", "6 - HONORÁRIOS", *HONORARIOS_PARAGRAFOS,
+        "7 - DURAÇÃO E RESCISÃO", "8 - FORO",
         "Mossoró - RN,", "Carlos Drumond de Andrade - CPF:", "OAB/RN - 1.851",
         "Testemunha 1:", "Testemunha 2:",
     ]
@@ -757,7 +854,7 @@ def test_pdf_admin_global_auto_vinculado_como_advogado_gera(client_diniz, ids_re
     r = _contrato(client_diniz, *ids_referencia)
 
     assert r.status_code == 200, r.text
-    assert "ADMIN ADVOGADO, advogado(a)" in _normaliza(_texto(r.content))
+    assert "Admin Advogado OAB/RN - 1.851" in _normaliza(_texto(r.content))
 
 
 @pytest.mark.parametrize("campo", ["oab_numero", "oab_uf"])
@@ -926,11 +1023,9 @@ LEGENDAS_DE_ASSINATURA = [
     f"{NOME_CLIENTE} - CPF: 123.456.789-00", "Joel Martins de Macedo Filho", "OAB/RN - 1.851",
     "Testemunha 1:", "Testemunha 2:",
 ]
-# Começo do texto da coluna direita de cada linha da tabela, na ordem das linhas.
-INICIO_DA_COLUNA_DIREITA = [
-    "R$", "R$", "Percentual sobre o valor da condenação:", "Fixado da tabela da OAB – 30 URV",
-    "Cartão de crédito no ato da contratação",
-    *(celula[:30] for celula in TABELA_DIREITA),
+# Cada parágrafo dos textos do Escritório no contrato de referência.
+PARAGRAFOS_DO_ESCRITORIO = [
+    p.strip() for _, t in TEXTOS_DO_CONTRATO.values() for p in t.splitlines() if p.strip()
 ]
 
 
@@ -946,7 +1041,7 @@ def _contrato_com_observacoes(client, observacao):
     return r.content
 
 
-def _verifica_paginacao(pdf):
+def _verifica_paginacao(pdf, paragrafos=PARAGRAFOS_DO_ESCRITORIO):
     paginas = _paginas(pdf)
     total = len(paginas)
     for i, texto in enumerate(paginas, start=1):
@@ -965,14 +1060,9 @@ def _verifica_paginacao(pdf):
         assert len(onde) == 1, (trecho[:40], onde)
         return onde[0]
 
-    # Nenhuma linha da tabela se divide: rótulo e célula da direita, inteiros, na mesma página.
-    trechos = _trechos(pdf)
-    for rotulo, direita in zip(TABELA_ESQUERDA, INICIO_DA_COLUNA_DIREITA):
-        pagina = pagina_unica(rotulo)
-        assert any(n == pagina and t.startswith(direita) and x > 280
-                   for n, _, x, t in trechos), (rotulo, direita)
-    for celula in TABELA_DIREITA:
-        pagina_unica(celula)
+    # Nenhum parágrafo se divide entre páginas, e eles saem na ordem.
+    paginas_dos_paragrafos = [pagina_unica(p) for p in paragrafos]
+    assert paginas_dos_paragrafos == sorted(paginas_dos_paragrafos)
 
     # Legendas de assinatura exatamente uma vez.
     for legenda in LEGENDAS_DE_ASSINATURA:
@@ -980,34 +1070,35 @@ def _verifica_paginacao(pdf):
     assert sum(t.count("CPF:") for t in paginas) == 3
 
     # Nada invade o rodapé.
-    for n, y, _, t in trechos:
+    for n, y, _, t in _trechos(pdf):
         if not t.startswith("Página"):
             assert y < 780, (n, y, t)
     return paginas
 
 
-def test_observacoes_de_2000_caracteres_geram_3_paginas(client_diniz):
+def test_observacoes_de_2000_caracteres_levam_as_clausulas_para_a_pagina_2(client_diniz):
     pdf = _contrato_com_observacoes(client_diniz, _observacoes_longas(2000))
 
     paginas = _verifica_paginacao(pdf)
 
-    assert len(paginas) == 3
-    assert "Página 3 de 3" in paginas[2]
+    assert len(paginas) == 2
+    assert "4 - DAS DESPESAS" in paginas[1]
 
 
-def test_sem_observacoes_a_tabela_se_divide_entre_linhas(client_diniz):
+def test_secao_longa_quebra_pagina_entre_paragrafos(client_diniz):
+    paragrafos = [f"Cláusula {n:02d} dos honorários: " + "condição pactuada entre as partes. " * 4
+                  for n in range(1, 41)]
+    _define_textos(ESCRITORIO_A, honorarios="\n".join(paragrafos))
+
     pdf = _contrato_com_observacoes(client_diniz, None)
 
-    _verifica_paginacao(pdf)
-
-    trechos = _trechos(pdf)
-    paginas_da_tabela = {_posicao(trechos, rotulo)[0] for rotulo in TABELA_ESQUERDA}
-    assert paginas_da_tabela == {1, 2}
+    paginas = _verifica_paginacao(pdf, [p.strip() for p in paragrafos])
+    assert len(paginas) >= 3
 
 
 # Observações (até 2000 caracteres) com tamanhos e quebras de linha variados para a
-# quebra de página cair em cada bloco, inclusive entre as linhas da tabela. A ficha
-# do autor não é dividida (como na Procuração); até 40 linhas ela cabe na página 1.
+# quebra de página cair em cada bloco. A ficha do autor não é dividida (como na
+# Procuração); até 40 linhas ela cabe na página 1.
 _OBSERVACOES_VARIADAS = {
     "sem-observacoes": None,
     **{f"texto-{n}": _observacoes_longas(n) for n in range(100, 2001, 100)},
@@ -1017,5 +1108,5 @@ _OBSERVACOES_VARIADAS = {
 
 @pytest.mark.parametrize("observacao", _OBSERVACOES_VARIADAS.values(),
                          ids=_OBSERVACOES_VARIADAS.keys())
-def test_quebra_de_pagina_nunca_divide_linha_da_tabela(client_diniz, observacao):
+def test_quebra_de_pagina_nunca_divide_paragrafo(client_diniz, observacao):
     _verifica_paginacao(_contrato_com_observacoes(client_diniz, observacao))
