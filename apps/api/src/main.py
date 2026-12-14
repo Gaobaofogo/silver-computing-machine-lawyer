@@ -76,15 +76,13 @@ from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por
 from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
-    TITLE_CLIENTE_AGRUPADO,
     TITLE_POR_CLIENTE,
-    TITLE_SEM_PARTE,
     generate_processos_por_reclamado,
-    generate_relatorio_processos,
-    generate_relatorio_processos_agrupado,
 )
+from apps.api.src.services.relatorio_processos_filtrados import gerar_relatorio_processos
+from apps.api.src.domain.filtros_processos import FiltrosProcessos
 from apps.api.src.services.relatorio_processo import generate_relatorio_processo
-from apps.api.src.services.report_format import format_area, format_filtros_processos, format_rito
+from apps.api.src.services.report_format import format_area, format_rito
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -342,24 +340,6 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
-@dataclasses.dataclass(frozen=True)
-class _FiltrosProcessos:
-    """Filtros de Processos já validados (comuns a `GET /processos` e `GET /reports/processos`)."""
-    area: object = None
-    rito: object = None
-    de: date | None = None
-    ate: date | None = None
-    id_cliente: str | None = None
-    id_reclamado: str | None = None
-
-    def como_kwargs(self) -> dict:
-        return {
-            "area": self.area, "rito": self.rito, "data_autuacao_de": self.de,
-            "data_autuacao_ate": self.ate, "id_cliente": self.id_cliente,
-            "id_reclamado": self.id_reclamado,
-        }
-
-
 def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado):
     """Valida os filtros de Processos; 400 com mensagem em português se algum for inválido."""
     from apps.api.src.models.processo import Area, Rito
@@ -394,7 +374,7 @@ def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cl
                 UUID(valor)
             except ValueError:
                 raise HTTPException(status_code=400, detail=f"{nome} em formato inválido")
-    return _FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente, id_reclamado)
+    return FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente, id_reclamado)
 
 
 @app.get("/processos", dependencies=[Depends(require_vinculo())])
@@ -1051,12 +1031,6 @@ def relatorio_processos_por_cliente(
     )
 
 
-def _ordem_dos_relatorios(processo):
-    """Ordem dos relatórios de Processos: autuação decrescente (sem data por último), criação crescente."""
-    data = processo.data_autua
-    return (data is None, -data.toordinal() if data else 0, processo.created_at)
-
-
 @app.get("/reports/processos", dependencies=[Depends(require_vinculo())])
 def relatorio_processos(
     id_cliente: str | None = None,
@@ -1085,55 +1059,17 @@ def relatorio_processos(
     processos, _ = list_processos(db, user["escritorio_id"], **filtros.como_kwargs())
     if not processos:
         raise HTTPException(status_code=404, detail="Nenhum processo encontrado para os filtros informados")
-    processos = sorted(processos, key=_ordem_dos_relatorios)
-
-    if id_reclamado and id_cliente:
-        titulo, filename = TITLE_POR_CLIENTE, f"processos_por_cliente_{id_cliente}_{id_reclamado}.pdf"
-    elif id_reclamado:
-        titulo, filename = TITLE_POR_RECLAMADO, f"processos_por_reclamado_{id_reclamado}.pdf"
-    elif id_cliente:
-        titulo, filename = TITLE_CLIENTE_AGRUPADO, f"processos_por_cliente_{id_cliente}.pdf"
-    else:
-        titulo, filename = TITLE_SEM_PARTE, "relatorio_processos.pdf"
 
     escritorio = _get_escritorio_do_usuario(db, user)
     clientes, reclamados = partes_dos_processos(db, user["escritorio_id"], processos)
-    mostrar_valor = user["role"] != "assistente"
-    itens = []
     try:
-        for processo in processos:
-            dados_reclamado, [dados_processo] = build_processos_por_reclamado(
-                reclamados.get(processo.id_reclamado),
-                [(processo, clientes.get(processo.id_cliente))],
-                mostrar_valor_causa=mostrar_valor,
-            )
-            itens.append((dados_reclamado, dados_processo))
+        relatorio = gerar_relatorio_processos(
+            _timbre_do_escritorio(escritorio), processos, clientes, reclamados, filtros,
+            _agora_fortaleza(), mostrar_valor_causa=user["role"] != "assistente",
+        )
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
-    linha_filtros = format_filtros_processos(filtros.area, filtros.rito, filtros.de, filtros.ate)
-    if id_cliente and not id_reclamado:
-        pdf_bytes = generate_relatorio_processos_agrupado(
-            _timbre_do_escritorio(escritorio), _agrupar_por_reclamado(processos, itens),
-            _agora_fortaleza(), titulo=titulo, filtros=linha_filtros,
-        )
-    else:
-        pdf_bytes = generate_relatorio_processos(
-            _timbre_do_escritorio(escritorio), itens, _agora_fortaleza(), titulo=titulo,
-            filtros=linha_filtros,
-        )
-    return _pdf_attachment(pdf_bytes, filename)
-
-
-def _agrupar_por_reclamado(processos, itens):
-    """Fichas agrupadas por Reclamado; grupos em ordem alfabética do nome de exibição.
-
-    Dentro do grupo, as fichas mantêm a ordem recebida (a usual dos relatórios).
-    """
-    grupos = {}
-    for processo, (dados_reclamado, dados_processo) in zip(processos, itens):
-        grupo = grupos.setdefault(processo.id_reclamado, (dados_reclamado, []))
-        grupo[1].append(dados_processo)
-    return sorted(grupos.values(), key=lambda g: g[0].nome.casefold())
+    return _pdf_attachment(relatorio.pdf, relatorio.filename)
 
 
 @app.get("/reports/processo/{id_processo}", dependencies=[Depends(require_vinculo())])
