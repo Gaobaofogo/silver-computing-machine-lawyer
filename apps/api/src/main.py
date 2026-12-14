@@ -64,7 +64,7 @@ from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_recl
 from apps.api.src.services.object_storage import (
     ObjectStore, StorageUnavailable, escritorio_logo_key, get_object_store,
 )
-from apps.api.src.services.escritorio_logo import LOGO_MAX_BYTES, logo_content_type
+from apps.api.src.services.escritorio_logo import LogoNotImage, LogoTooLarge, read_logo
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
@@ -577,15 +577,15 @@ async def enviar_logo_escritorio(
     row = get_escritorio(db, id)
     if row is None:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
-    data = await arquivo.read(LOGO_MAX_BYTES + 1)
-    if len(data) > LOGO_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="logo excede 2 MB")
-    content_type = logo_content_type(data)
-    if content_type is None:
-        raise HTTPException(status_code=422, detail="logo deve ser PNG ou JPEG")
+    try:
+        logo = await read_logo(arquivo)
+    except LogoTooLarge as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except LogoNotImage as e:
+        raise HTTPException(status_code=422, detail=str(e))
     key = escritorio_logo_key(row.escritorio_id)
     try:
-        store.put(key, data, content_type)
+        store.put(key, logo.data, logo.content_type)
     except StorageUnavailable:
         raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
     row = set_escritorio_logo(db, row, key)
