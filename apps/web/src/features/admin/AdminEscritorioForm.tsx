@@ -6,6 +6,7 @@ import { apiFetch, ApiError } from '../../lib/api';
 import { useUsers } from './useUsers';
 import { Field, SelectField, masks, minLength, type SelectOption } from '../../fields';
 import { useToast } from '../../ui/Toast';
+import { EscritorioLogo } from './EscritorioLogo';
 
 interface FormData {
   razao_social: string;
@@ -29,6 +30,9 @@ interface EscritorioResponse {
     telefone: string | null;
     email: string | null;
     responsavel_id: string;
+    /** Caminho da API para o logo (`/escritorios/{id}/logo`) ou null sem logo. */
+    logo_url?: string | null;
+    updated_at?: string | null;
   };
 }
 
@@ -151,6 +155,12 @@ export const AdminEscritorioForm: React.FC = () => {
           required
           options={responsaveis}
           placeholder={usersLoading ? 'Carregando usuários...' : 'Selecione'}
+        />
+
+        <EscritorioLogo
+          escritorioId={id}
+          logoUrl={existing?.escritorio?.logo_url}
+          updatedAt={existing?.escritorio?.updated_at}
         />
 
         <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
