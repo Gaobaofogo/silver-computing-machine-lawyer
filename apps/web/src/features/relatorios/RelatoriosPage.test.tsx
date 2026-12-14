@@ -201,6 +201,20 @@ describe('Relatórios', () => {
     expect(processosRequests().some((u) => u.includes('data_autuacao_ate'))).toBe(false);
   });
 
+  test('com o erro De depois de Até, Gerar PDF fica desabilitado até o intervalo ser corrigido', async () => {
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-12-31' } });
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-01-01' } });
+    await screen.findByText(/não pode ser posterior/);
+
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2026-01-01' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+  });
+
   test('clicar numa linha abre o detalhe do Processo', async () => {
     renderPage();
     fireEvent.click(await screen.findByText('0001234-56.2026.8.06.0001'));

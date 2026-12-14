@@ -74,6 +74,9 @@ export const RelatoriosPage: React.FC = () => {
   const toast = useToast();
   const report = useReportDownload();
   const gerando = report.downloading !== null;
+  // Com o erro De > Até a URL guarda o último intervalo válido: o PDF sairia
+  // com filtros diferentes dos que estão na tela.
+  const intervaloInvalido = form.formState.errors.data_autuacao_ate !== undefined;
 
   useEffect(() => {
     if (report.error) toast.error(report.error);
@@ -107,7 +110,7 @@ export const RelatoriosPage: React.FC = () => {
         <Button
           type="button"
           onClick={gerarPdf}
-          disabled={gerando || list.isLoading || list.total === 0}
+          disabled={gerando || intervaloInvalido || list.isLoading || list.total === 0}
           aria-busy={gerando}
         >
           {gerando ? 'Gerando...' : 'Gerar PDF'}
