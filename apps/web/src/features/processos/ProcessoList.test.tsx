@@ -328,10 +328,12 @@ describe('ProcessoList', () => {
     expect(linhas[1]).toHaveTextContent('—');
   });
 
-  test('toolbar tem só "Novo Processo", sem exportação; cada linha tem o seu "Exportar PDF"', async () => {
+  test('cabeçalho tem "Gerar PDF" ao lado do título, "Novo Processo" segue na toolbar e cada linha tem o seu "Exportar PDF"', async () => {
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
     expect(screen.getByRole('button', { name: 'Novo Processo' })).toBeInTheDocument();
+    const titulo = screen.getByRole('heading', { name: 'Processos' });
+    expect(titulo.parentElement).toContainElement(screen.getByRole('button', { name: 'Gerar PDF' }));
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Processos' });
@@ -399,6 +401,154 @@ describe('ProcessoList', () => {
     await screen.findByText('0001234-56.2026.8.06.0001');
     fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Erro ao gerar o relatório do processo');
+  });
+
+  test('Gerar PDF pede /reports/processos com os mesmos filtros da tabela e mostra "Gerando..."', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    const filtros = 'area=Civel&rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31';
+    renderList(`/processos?${filtros}&page=2`);
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    const botao = await screen.findByRole('button', { name: 'Gerando...' });
+    expect(botao).toBeDisabled();
+    expect(botao).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(botao);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledWith(`/reports/processos?${filtros}`, 'relatorio_processos.pdf');
+    expect(processosRequests()).toEqual([`/processos?${filtros}&limit=20&offset=20`]);
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+  });
+
+  test('Gerar PDF leva o Cliente e o Reclamado escolhidos', async () => {
+    download.mockResolvedValue(undefined);
+    renderList('/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(download).toHaveBeenCalledWith(
+      '/reports/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista', 'relatorio_processos.pdf'));
+  });
+
+  test('Gerar PDF só com o Cliente leva só o Cliente', async () => {
+    download.mockResolvedValue(undefined);
+    renderList('/processos?id_cliente=c2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/reports/processos?id_cliente=c2', 'relatorio_processos.pdf'));
+  });
+
+  test('Gerar PDF sem filtros pede o relatório de todos os Processos', async () => {
+    download.mockResolvedValue(undefined);
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/reports/processos', 'relatorio_processos.pdf'));
+  });
+
+  test('falha ao gerar o PDF aparece num aviso em português e libera o botão', async () => {
+    download.mockRejectedValueOnce(new ApiError(404, { detail: 'Nenhum processo encontrado para os filtros informados' }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+    // O erro da lista é toast, não o alert das linhas.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('falha sem detail mostra a mensagem padrão do relatório de processos', async () => {
+    download.mockRejectedValueOnce(new ApiError(500, null));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    expect(await screen.findByText('Erro ao gerar o relatório de processos.')).toBeInTheDocument();
+  });
+
+  test('Gerar PDF fica desabilitado sem resultado', async () => {
+    processosResponse = { processos: [], total: 0 };
+    renderList('/processos?area=Penal');
+    await screen.findByText('Nenhum processo encontrado para os filtros informados.');
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+  });
+
+  test('Gerar PDF fica desabilitado enquanto a tabela carrega', async () => {
+    let responder!: () => void;
+    const fetchBase = global.fetch;
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).startsWith('/processos')) {
+        return new Promise<Response>((r) => { responder = () => r(fetchBase(input) as unknown as Response); });
+      }
+      return fetchBase(input);
+    }) as any;
+    renderList();
+    await waitFor(() => expect(responder).toBeDefined());
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+    responder();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled();
+  });
+
+  test('com o erro De depois de Até, Gerar PDF fica desabilitado até o intervalo ser corrigido', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-12-31' } });
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-01-01' } });
+    await screen.findByText(/não pode ser posterior/);
+
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2026-01-01' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+  });
+
+  test('enquanto "Gerar PDF" roda, os "Exportar PDF" das linhas ficam bloqueados', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    const table = screen.getByRole('table', { name: 'Processos' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+    await screen.findByRole('button', { name: 'Gerando...' });
+
+    const rowButtons = within(table).getAllByRole('button', { name: /^Exportar PDF do processo / });
+    rowButtons.forEach((b) => {
+      expect(b).toBeDisabled();
+      expect(b).toHaveTextContent('Exportar PDF');
+    });
+    release();
+    await waitFor(() => rowButtons.forEach((b) => expect(b).toBeEnabled()));
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
+  test('enquanto uma linha exporta, "Gerar PDF" fica bloqueado', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' }));
+
+    const gerar = screen.getByRole('button', { name: 'Gerar PDF' });
+    await waitFor(() => expect(gerar).toBeDisabled());
+    expect(gerar).toHaveAttribute('aria-busy', 'false');
+    release();
+    await waitFor(() => expect(gerar).toBeEnabled());
+    expect(download).toHaveBeenCalledTimes(1);
   });
 
   test('clique na linha navega para /processos/:id', async () => {
