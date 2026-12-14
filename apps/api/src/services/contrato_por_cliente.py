@@ -1,20 +1,18 @@
 """Layout do Contrato por Cliente — réplica do relatório `RptContratoPorCliente` do Access.
 
 Só os textos fixos, a geometria (spec `docs/specs/contrato-por-cliente.md`; y
-medido a partir do TOPO da página, linhas base), a linha da tabela de
-honorários e a função pública. As peças comuns (timbre, ficha, rodapé,
+medido a partir do TOPO da página, linhas base) e a função pública. Os corpos
+de CONTRATADO e das seções 3 a 8 são os textos do Escritório (`TextosContrato`). As peças comuns (timbre, ficha, rodapé,
 paginação, fontes, qualificação do advogado, DTOs) vêm de `access_report`.
 
 `generate_contrato_por_cliente` recebe dados já formatados e decifrados: nunca
 vê o modelo ORM nem texto cifrado.
 """
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from xml.sax.saxutils import escape
-
-from reportlab.lib.colors import HexColor
-from reportlab.lib.enums import TA_JUSTIFY, TA_LEFT
 
 from apps.api.src.services.access_report import (
     AGREEMENT_TEXT,
@@ -39,22 +37,30 @@ from apps.api.src.services.access_report import (
     draw_cliente_block,
     draw_footer,
     draw_letterhead,
-    qualification_markup,
     render_pdf,
     select_fonts,
+    text_paragraphs,
 )
 
-__all__ = ["CARLITO_FONT_DIR", "generate_contrato_por_cliente"]
+__all__ = ["CARLITO_FONT_DIR", "TextosContrato", "generate_contrato_por_cliente"]
+
+
+@dataclass(frozen=True)
+class TextosContrato:
+    """Textos do Escritório que o contrato imprime, como cadastrados (nulo = seção vazia)."""
+    contratado: str | None = None
+    atividade: str | None = None
+    das_despesas: str | None = None
+    atos_processuais: str | None = None
+    honorarios: str | None = None
+    duracao_e_rescisao: str | None = None
+    foro: str | None = None
 
 # --- Textos fixos (palavra por palavra do Access; erros mantidos de propósito) --
 TITLE = "CONTRATO DE PRESTAÇÃO DE SERVIÇOS ADVOCATÍCIOS"
 PARTES_HEADING = "1- DAS PARTES"
 CONTRATANTE_HEADING = "CONTRATANTE"
 CONTRATADO_HEADING = "CONTRATADO"
-QUALIFICATION_ENDING = (
-    ", na forma e condição abaixo que, mutualmente, aceitam, ratificam, e outorgam, "
-    "por si, herdeiros e sucessores:"
-)
 OBJETO_HEADING = "2 - O OBJETO DO CONTRATO"
 OBJETO_LABELS = (
     "O advogado prestará serviço para propor ação judicial de:",
@@ -62,67 +68,14 @@ OBJETO_LABELS = (
     "CPF ou CNPJ:",
     "Cujo objeto consiste em:",
 )
+# Seções 3 a 8: (título, campo de `TextosContrato` com o corpo).
 CLAUSES = (
-    ("3 - ATIVIDADE", (
-        "O advogado realizará todas as ações relacionadas a profissão, que são obrigações "
-        "de meio, e não de fim, de acordo com as normas da OAB e procuração concedida pelo "
-        "cliente.",
-    )),
-    ("4 - DAS DESPESAS", (
-        "O (A) contratante arcará com o pagamento de todas as despesas processuais, além "
-        "pagamento de eventuais ônus sucumbenciais em caso de indeferimento do pedido de "
-        "gratuidade bem com, em caso de improcedência de cada pedido.",
-    )),
-    ("5 - ATOS PROCESSUAIS", (
-        "O advogado será responsável pela gestão do processo e poderá repassar os poderes, "
-        "aqui conferidos, a outro advogado, se necessário.",
-    )),
-    ("6 - HONORÁRIOS", ("Disposição das obrigações a respeito dos honorários:",)),
-)
-# (célula esquerda, célula direita). As células de valor saem em branco: o
-# advogado preenche à mão (spec, Out of Scope).
-HONORARIOS = (
-    ("Valor do serviço da consultoria", "R$"),
-    ("Valor do Serviço de Advocacia", "R$"),
-    ("Valor do Serviço da advocacia no êxito", "Percentual sobre o valor da condenação:"),
-    ("Valor mínimo a título de prolabore", "Fixado da tabela da OAB – 30 URV"),
-    ("Formas de Pagamento", "Cartão de crédito no ato da contratação"),
-    ("Morte ou incapacidade do advogado",
-     "Seus sucessores honorários proporcionais ao trabalho realizados"),
-    ("Em caso de desistência da ação",
-     "Multa de 10%, acrescidos de juros de mora de 5% ao mês, calculadas sobre o valor da "
-     "causa e atualizados pelo Indice IGPM"),
-    ("Atraso superior à 30 (trinta) dias",
-     "Possibilidade de rescisão contratual, e cobrança das obrigações pendentes."),
-    ("Se necessário ação judicial para cobrança de honorários",
-     "Acrescimento de juros, multas e honorários advocatícios (20% do valor cobrado)"),
-    ("Negócio jurídico processual",
-     "Com base no art. 190 do Código de Processo Civil, a parte contratante concorda e "
-     "autoriza, a realização arresto cautelar e penhora de 30% do salário vencimento que "
-     "estiver recebendo, aí incluso o próprio provento do BPC/LOAS. Portanto, a partir do "
-     "ajustado, o contratante, renuncia a impenhorabilidade de seu salário/vencimento até o "
-     "limite de 30%."),
-    ("Da faculdade de retenção de honorários",
-     "Os honorários pactuados, poderá ficar retido nos autos do processo, mediante simples "
-     "requerimento das partes acordantes"),
-    ("Do Título Executivo Extrajudicial",
-     "O contrato assim formalizado valerá como título extrajudicial e dará direito à "
-     "execução por quantia certa."),
-)
-FINAL_CLAUSES = (
-    ("7 - DURAÇÃO E RESCISÃO", (
-        "O contrato é valido até o cumprimento das obrigações e pode ser rescindido por "
-        "ambas as partes com aviso prévio de 30 dias.",
-        "Se o advogado rescindir antecipadamente, cobrará honorários proporcionais aos "
-        "serviços prestados.",
-        "O cliente, autoriza o advogado a tratar e armazenar seus dados digitais, conforme a "
-        "lei 13.709/2018, podendo ser revogada a qualquer momento.",
-    )),
-    ("8 - FORO", (
-        "Em caso de disputa, as partes resolverão no foro da Comarca de Mossoró – Estado do "
-        "Rio Grande do Norte",
-        "As partes assinam este contrato em duas vias de igual teor.",
-    )),
+    ("3 - ATIVIDADE", "atividade"),
+    ("4 - DAS DESPESAS", "das_despesas"),
+    ("5 - ATOS PROCESSUAIS", "atos_processuais"),
+    ("6 - HONORÁRIOS", "honorarios"),
+    ("7 - DURAÇÃO E RESCISÃO", "duracao_e_rescisao"),
+    ("8 - FORO", "foro"),
 )
 PLACE = "Mossoró - RN"
 WITNESSES = ("Testemunha 1:", "Testemunha 2:")
@@ -165,19 +118,6 @@ _SECTION_HEADING_TO_BODY = 20
 _SECTION_TO_HEADING = 23.5  # última linha do corpo → próximo título
 _SECTION_PARAGRAPH_STEP = 22  # última linha de um parágrafo → 1ª linha do seguinte
 
-# Tabela de honorários (y = borda superior da linha).
-_TABLE_LEFT, _TABLE_SPLIT, _TABLE_RIGHT = 46.5, 285, 555
-_TABLE_PAD = 4
-_TABLE_FILL = HexColor("#E2EFD9")
-_TABLE_BORDER = HexColor("#262626")
-_TABLE_BORDER_WIDTH = 0.5
-_CELL_SIZE = 9.2
-_CELL_LEADING = 11.8
-_CELL_TOP_TO_BASELINE = 12  # borda superior → 1ª linha base
-_CELL_BOTTOM_PAD = 5.2  # última linha base → borda inferior
-_INTRO_TO_TABLE = 14  # "Disposição…" → borda superior da tabela
-_TABLE_TO_HEADING = 22  # borda inferior da tabela → "7 - DURAÇÃO E RESCISÃO"
-
 # Data, assinaturas e testemunhas.
 _SMALL_SIZE = 9
 _BODY_TO_DATE = 33
@@ -215,54 +155,35 @@ def _body(p: Page, markup: str) -> BaselineParagraph:
                  leading=_BODY_LEADING)
 
 
+def _paragraphs(p: Page, texto: str | None) -> list[BaselineParagraph]:
+    """Texto do Escritório → parágrafos do corpo, prontos para desenhar."""
+    return [_body(p, escape(t)) for t in text_paragraphs(texto)]
+
+
 def _heading(p: Page, y: float, text: str) -> None:
     p.text(_HEADING_X, y, text, p.regular, _HEADING_SIZE, LABEL_GREY)
 
 
-class _TableRow:
-    """Linha da tabela de honorários: duas células com borda e fundo verde-claro.
+def _section(flow: Flow, p: Page, gap: float, heading: str, texto: str | None) -> None:
+    """Título + 1º parágrafo num bloco; cada parágrafo seguinte em seu próprio bloco.
 
-    `draw(y)` recebe a borda superior da linha; `height` vai até a borda inferior.
+    Sem texto, só o título.
     """
-
-    def __init__(self, p: Page, left: str, right: str):
-        def cell(text, x0, x1, alignment):
-            return BaselineParagraph(p, escape(text), x=x0 + _TABLE_PAD, width=x1 - x0 - 2 * _TABLE_PAD,
-                         size=_CELL_SIZE, leading=_CELL_LEADING, alignment=alignment)
-
-        self._p = p
-        self._cells = (cell(left, _TABLE_LEFT, _TABLE_SPLIT, TA_LEFT),
-                       cell(right, _TABLE_SPLIT, _TABLE_RIGHT, TA_JUSTIFY))
-        self._lines = max(c.lines for c in self._cells)
-        self.height = _CELL_TOP_TO_BASELINE + (self._lines - 1) * _CELL_LEADING + _CELL_BOTTOM_PAD
-
-    def draw(self, top: float) -> None:
-        c = self._p.c
-        c.setFillColor(_TABLE_FILL)
-        c.setStrokeColor(_TABLE_BORDER)
-        c.setLineWidth(_TABLE_BORDER_WIDTH)
-        for x0, x1 in ((_TABLE_LEFT, _TABLE_SPLIT), (_TABLE_SPLIT, _TABLE_RIGHT)):
-            c.rect(x0, PAGE_H - top - self.height, x1 - x0, self.height, stroke=1, fill=1)
-        # Como no Access, o texto mais curto fica centralizado na altura da linha.
-        for cell in self._cells:
-            offset = (self._lines - cell.lines) * _CELL_LEADING / 2
-            cell.draw(top + _CELL_TOP_TO_BASELINE + offset)
-
-
-def _section(flow: Flow, p: Page, gap: float, heading: str, paragraphs) -> None:
-    """Título + 1º parágrafo num bloco; cada parágrafo seguinte em seu próprio bloco."""
-    first, *rest = (_body(p, escape(t)) for t in paragraphs)
+    first, *rest = _paragraphs(p, texto) or [None]
 
     def heading_block(y):
         _heading(p, y, heading)
-        first.draw(y + _SECTION_HEADING_TO_BODY)
+        if first is not None:
+            first.draw(y + _SECTION_HEADING_TO_BODY)
 
-    flow.block(gap, _SECTION_HEADING_TO_BODY + first.depth, heading_block)
+    flow.block(gap, _SECTION_HEADING_TO_BODY + first.depth if first is not None else 0,
+               heading_block)
     for para in rest:
         flow.block(_SECTION_PARAGRAPH_STEP, para.depth, para.draw)
 
 
-def _draw(p: Page, timbre, contratante, contratado, objeto, generated_at, total) -> int:
+def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at,
+          total) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
     p.text(CENTER_X, _TITLE_Y, TITLE, p.bold, TITLE_SIZE, LABEL_GREY, "center")
@@ -274,16 +195,20 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, generated_at, total)
         draw_title=None, draw_footer=_footer,
     )
 
-    # 1. Régua 2 + "CONTRATADO" + qualificação.
-    qualification = _body(p, qualification_markup(contratado, p.bold, QUALIFICATION_ENDING))
+    # 1. Régua 2 + "CONTRATADO" + texto do Escritório (cada parágrafo num bloco).
+    first, *rest = _paragraphs(p, textos.contratado) or [None]
 
     def contratado_block(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
         _heading(p, y + _RULE_TO_HEADING, CONTRATADO_HEADING)
-        qualification.draw(y + _RULE_TO_HEADING + _HEADING_TO_BODY)
+        if first is not None:
+            first.draw(y + _RULE_TO_HEADING + _HEADING_TO_BODY)
 
-    flow.block(_AUTHOR_TO_RULE, _RULE_TO_HEADING + _HEADING_TO_BODY + qualification.depth,
+    flow.block(_AUTHOR_TO_RULE,
+               _RULE_TO_HEADING + (_HEADING_TO_BODY + first.depth if first is not None else 0),
                contratado_block)
+    for para in rest:
+        flow.block(_BODY_LEADING + _PARAGRAPH_GAP, para.depth, para.draw)
 
     # 2. Parágrafo de acordo + régua 3.
     agreement = _body(p, escape(AGREEMENT_TEXT))
@@ -307,23 +232,10 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, generated_at, total)
     objeto_depth = _OBJETO_HEADING_TO_ROW + (len(OBJETO_LABELS) - 1) * _OBJETO_ROW_STEP
     flow.block(_RULE_TO_OBJETO, objeto_depth, objeto_block)
 
-    # 4-5. Seções 3 a 6.
+    # 4. Seções 3 a 8, com os textos do Escritório.
     gap = _OBJETO_TO_HEADING
-    for heading, paragraphs in CLAUSES:
-        _section(flow, p, gap, heading, paragraphs)
-        gap = _SECTION_TO_HEADING
-
-    # 6. Tabela de honorários: cada linha é um bloco (a tabela só quebra entre linhas).
-    gap = _INTRO_TO_TABLE
-    for left, right in HONORARIOS:
-        row = _TableRow(p, left, right)
-        flow.block(gap, row.height, row.draw)
-        gap = 0
-
-    # 7-8. Seções 7 e 8.
-    gap = _TABLE_TO_HEADING
-    for heading, paragraphs in FINAL_CLAUSES:
-        _section(flow, p, gap, heading, paragraphs)
+    for heading, campo in CLAUSES:
+        _section(flow, p, gap, heading, getattr(textos, campo))
         gap = _SECTION_TO_HEADING
 
     # 9. Data.
@@ -366,12 +278,14 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, generated_at, total)
 
 def generate_contrato_por_cliente(
     timbre: TimbreEscritorio, contratante: DadosCliente, contratado: DadosOutorgado,
-    objeto: DadosObjetoContrato, generated_at: datetime,
+    objeto: DadosObjetoContrato, textos: TextosContrato, generated_at: datetime,
 ) -> bytes:
-    """Timbre + contratante + contratado + objeto + data/hora (com fuso) → bytes do PDF."""
+    """Timbre + contratante + advogado emissor (legenda de assinatura) + objeto + textos
+    do Escritório + data/hora (com fuso) → bytes do PDF."""
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
         "Contrato de Prestação de Serviços Advocatícios", fonts,
-        lambda p, total: _draw(p, timbre, contratante, contratado, objeto, generated_at, total),
+        lambda p, total: _draw(p, timbre, contratante, contratado, objeto, textos, generated_at,
+                               total),
     )

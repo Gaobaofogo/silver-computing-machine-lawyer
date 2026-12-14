@@ -396,6 +396,16 @@ def qualification_markup(o: DadosOutorgado, bold_font: str, ending: str = ".") -
     return ", ".join(clauses) + ending
 
 
+def text_paragraphs(texto: str | None) -> list[str]:
+    """Texto do Escritório → parágrafos: uma linha por parágrafo, sem as linhas em branco.
+
+    Nulo ou só espaços → nenhum parágrafo. O escape fica a cargo de quem desenha.
+    """
+    if not texto:
+        return []
+    return [linha.strip() for linha in texto.splitlines() if linha.strip()]
+
+
 # Paginação: o conteúdo após a ficha flui em blocos indivisíveis. Um bloco que
 # não cabe acima do rodapé vai para uma nova página que começa com
 # `draw_title` (sem timbre), como o cabeçalho de página do Access; com
