@@ -784,7 +784,9 @@ def relatorio_procuracao(
     user=Depends(current_user),
     db: Session = Depends(get_db)
 ):
-    """Gera a Procuração por Cliente em PDF; o outorgado é o advogado logado.
+    """Gera a Procuração por Cliente em PDF; o texto do outorgado vem do Escritório.
+
+    Só advogado vinculado com OAB cadastrada emite.
 
     Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
     """
@@ -805,8 +807,7 @@ def relatorio_procuracao(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_procuracao_por_cliente(
-        timbre, outorgante, build_outorgado(advogado, escritorio),
-        _agora_fortaleza(),
+        timbre, outorgante, escritorio.outorgado, _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"procuracao_por_cliente_{cliente_uuid}.pdf")
