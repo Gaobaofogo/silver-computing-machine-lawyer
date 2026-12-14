@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -24,6 +24,19 @@ const ENDPOINT = '/processos';
 /** Filtros na URL; cada nome é também o parâmetro de `GET /processos`. */
 const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
+
+const REPORT_ENDPOINT = '/reports/processos';
+
+/** URL do PDF com os mesmos filtros da tabela (sem paginação: o PDF traz todas as páginas). */
+const reportPath = (filtros: Filtros) => {
+  const params = new URLSearchParams();
+  for (const name of FILTERS) if (filtros[name]) params.set(name, filtros[name]);
+  const qs = params.toString();
+  return qs ? `${REPORT_ENDPOINT}?${qs}` : REPORT_ENDPOINT;
+};
+
+/** Chave do "Gerar PDF" da lista no download compartilhado; as linhas usam o id do Processo. */
+const LISTA = 'lista';
 
 const INTERVALO_INVALIDO = 'A data "De" não pode ser posterior à data "Até".';
 
@@ -73,14 +86,32 @@ export const ProcessoList: React.FC = () => {
     toast.success('Processo cadastrado com sucesso.');
   };
 
-  // Processo cujo relatório está sendo gerado agora; um por vez.
+  // Um PDF por vez na página: o "Gerar PDF" da lista (chave LISTA) ou o "Exportar PDF" de uma linha (id do Processo).
   const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
+  // Origem do último download: o erro da lista vira toast, o da linha fica no alert acima da tabela.
+  const [ultimoDownload, setUltimoDownload] = useState<string | null>(null);
+  const gerandoLista = downloadingId === LISTA;
+  const rowError = ultimoDownload !== LISTA ? downloadError : null;
+  // Com o erro De > Até a URL guarda o último intervalo válido: o PDF sairia
+  // com filtros diferentes dos que estão na tela.
+  const intervaloInvalido = form.formState.errors.data_autuacao_ate !== undefined;
 
-  const handleExportPdf = (processoId: string) =>
-    download(
+  useEffect(() => {
+    if (downloadError && ultimoDownload === LISTA) toast.error(downloadError);
+  }, [downloadError, ultimoDownload, toast]);
+
+  const gerarPdf = () => {
+    setUltimoDownload(LISTA);
+    void download(LISTA, reportPath(filters), 'relatorio_processos.pdf', 'Erro ao gerar o relatório de processos.');
+  };
+
+  const handleExportPdf = (processoId: string) => {
+    setUltimoDownload(processoId);
+    void download(
       processoId, `/reports/processo/${processoId}`, `processo_${processoId}.pdf`,
       'Erro ao gerar o relatório do processo',
     );
+  };
 
   const columns: DataTableColumn<ProcessoListItem>[] = [
     { header: 'Número CNJ', cell: (p) => p.numero_processo },
@@ -107,7 +138,7 @@ export const ProcessoList: React.FC = () => {
           onClick={(e) => {
             // Keep the click from bubbling up to the row, which would navigate away.
             e.stopPropagation();
-            void handleExportPdf(p.processo_id);
+            handleExportPdf(p.processo_id);
           }}
         >
           {downloadingId === p.processo_id ? 'Gerando...' : 'Exportar PDF'}
@@ -118,7 +149,17 @@ export const ProcessoList: React.FC = () => {
 
   return (
     <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-semibold text-primary">Processos</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-primary">Processos</h1>
+        <Button
+          type="button"
+          onClick={gerarPdf}
+          disabled={downloadingId !== null || intervaloInvalido || list.isLoading || list.total === 0}
+          aria-busy={gerandoLista}
+        >
+          {gerandoLista ? 'Gerando...' : 'Gerar PDF'}
+        </Button>
+      </div>
 
       <FormProvider {...form}>
         <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
@@ -140,7 +181,7 @@ export const ProcessoList: React.FC = () => {
         <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
       </div>
 
-      {downloadError && <p role="alert" className="text-sm text-error">{downloadError}</p>}
+      {rowError && <p role="alert" className="text-sm text-error">{rowError}</p>}
 
       <DataTable
         ariaLabel="Processos"

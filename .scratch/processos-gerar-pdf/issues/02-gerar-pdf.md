@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Filtros e colunas do Relatórios na página Processos)
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -14,10 +14,10 @@ Only one PDF is generated at a time on the page. While "Gerar PDF" runs, the row
 
 ## Acceptance criteria
 
-- [ ] "Gerar PDF" requests `/reports/processos` with exactly the table's filters: none, Cliente and/or Reclamado, Área/Rito/period.
-- [ ] It shows "Gerando..." and `aria-busy` while generating, and can't be clicked twice.
-- [ ] It is disabled while the table loads, when the total is 0, and while De > Até (re-enabled once the range is fixed).
-- [ ] A failure shows the Portuguese error toast and frees the button.
-- [ ] The fallback filename is `relatorio_processos.pdf` when the server sends none.
-- [ ] While "Gerar PDF" runs, the row "Exportar PDF" buttons are disabled, and the other way round.
-- [ ] The `ProcessoList` tests cover the above (adapted from the Relatórios "Gerar PDF" tests).
+- [x] "Gerar PDF" requests `/reports/processos` with exactly the table's filters: none, Cliente and/or Reclamado, Área/Rito/period.
+- [x] It shows "Gerando..." and `aria-busy` while generating, and can't be clicked twice.
+- [x] It is disabled while the table loads, when the total is 0, and while De > Até (re-enabled once the range is fixed).
+- [x] A failure shows the Portuguese error toast and frees the button.
+- [x] The fallback filename is `relatorio_processos.pdf` when the server sends none.
+- [x] While "Gerar PDF" runs, the row "Exportar PDF" buttons are disabled, and the other way round.
+- [x] The `ProcessoList` tests cover the above (adapted from the Relatórios "Gerar PDF" tests).
