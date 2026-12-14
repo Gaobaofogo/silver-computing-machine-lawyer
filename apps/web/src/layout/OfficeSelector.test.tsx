@@ -11,7 +11,7 @@ const baseContext = {
   setCurrentOffice: mockSetCurrentOffice,
 } as any;
 
-const withCurrentOffice = (office: { id: string; nome_fantasia: string }) => ({
+const withCurrentOffice = (office: { escritorio_id: string; nome_fantasia: string }) => ({
   ...baseContext,
   currentOffice: office,
 });
@@ -22,30 +22,30 @@ describe('OfficeSelector', () => {
     mockSetCurrentOffice.mockClear();
   });
 
-  const renderSelector = (offices: { id: string; nome_fantasia: string }[]) => {
+  const renderSelector = (offices: { escritorio_id: string; nome_fantasia: string }[]) => {
     vi.mocked(useCurrentOffice).mockReturnValue(baseContext);
     return render(<OfficeSelector offices={offices} />);
   };
 
   test('renders selector when user has multiple offices', () => {
     const offices = [
-      { id: '1', nome_fantasia: 'Office A' },
-      { id: '2', nome_fantasia: 'Office B' },
+      { escritorio_id: '1', nome_fantasia: 'Office A' },
+      { escritorio_id: '2', nome_fantasia: 'Office B' },
     ];
     renderSelector(offices);
     expect(screen.getByRole('combobox')).toBeInTheDocument();
   });
 
   test('renders selector even when user has only one office (always visible)', () => {
-    const singleOffice = [{ id: '1', nome_fantasia: 'Office A' }];
+    const singleOffice = [{ escritorio_id: '1', nome_fantasia: 'Office A' }];
     renderSelector(singleOffice);
     expect(screen.getByRole('combobox')).toBeInTheDocument();
   });
 
   test('shows current office as selected option', () => {
     const offices = [
-      { id: '1', nome_fantasia: 'Office A' },
-      { id: '2', nome_fantasia: 'Office B' },
+      { escritorio_id: '1', nome_fantasia: 'Office A' },
+      { escritorio_id: '2', nome_fantasia: 'Office B' },
     ];
     vi.mocked(useCurrentOffice).mockReturnValue(withCurrentOffice(offices[0]));
     render(<OfficeSelector offices={offices} />);
@@ -55,8 +55,8 @@ describe('OfficeSelector', () => {
 
   test('updates current office when selecting an existing office', () => {
     const offices = [
-      { id: '1', nome_fantasia: 'Office A' },
-      { id: '2', nome_fantasia: 'Office B' },
+      { escritorio_id: '1', nome_fantasia: 'Office A' },
+      { escritorio_id: '2', nome_fantasia: 'Office B' },
     ];
     renderSelector(offices);
     const selector = screen.getByRole('combobox');
@@ -66,8 +66,8 @@ describe('OfficeSelector', () => {
 
   test('selecting an unknown value does not call setCurrentOffice', () => {
     const offices = [
-      { id: '1', nome_fantasia: 'Office A' },
-      { id: '2', nome_fantasia: 'Office B' },
+      { escritorio_id: '1', nome_fantasia: 'Office A' },
+      { escritorio_id: '2', nome_fantasia: 'Office B' },
     ];
     renderSelector(offices);
     const selector = screen.getByRole('combobox');

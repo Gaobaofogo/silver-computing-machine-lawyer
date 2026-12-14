@@ -15,9 +15,10 @@ const vinculos = [
   { vinculo_id: 'v2', user_id: 'u', escritorio_id: 'office-2', role: 'assistente', created_at: '2024-01-02' },
 ];
 
+// Formato real de GET /escritorios/{id} (escritorio_to_dict): a chave é `escritorio_id`, não `id`.
 const offices: Record<string, unknown> = {
-  'office-1': { id: 'office-1', nome_fantasia: 'Office A' },
-  'office-2': { id: 'office-2', nome_fantasia: 'Office B' },
+  'office-1': { escritorio_id: 'office-1', nome_fantasia: 'Office A' },
+  'office-2': { escritorio_id: 'office-2', nome_fantasia: 'Office B' },
 };
 
 const TestConsumer: React.FC = () => {

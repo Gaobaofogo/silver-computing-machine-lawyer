@@ -42,11 +42,12 @@ describe('NoVinculoRedirect', () => {
       logout: async () => {},
     } as any);
 
-  const mockOffice = (offices: unknown[], loading: boolean) =>
+  const vinculoE1 = { vinculo_id: 'v1', user_id: 'u1', escritorio_id: 'e1', role: 'advogado' };
+  const mockOffice = (offices: unknown[], loading: boolean, currentVinculo: unknown = offices.length ? vinculoE1 : null) =>
     vi.mocked(useCurrentOffice).mockReturnValue({
       offices,
       currentOffice: null,
-      currentVinculo: null,
+      currentVinculo,
       loading,
       error: null,
       setCurrentOffice: async () => {},
@@ -101,11 +102,20 @@ describe('NoVinculoRedirect', () => {
 
   test('ACR-6: usuário com vínculo válido renderiza children', () => {
     mockAuth({ user_id: 'u1', nome: 'User', role: 'advogado' }, false, true);
-    mockOffice([{ id: 'e1', razao_social: 'Escritório X', nome_fantasia: 'Escritório X', cnpj: '00.000.000/0000/0000-00' }], false);
+    mockOffice([{ escritorio_id: 'e1', razao_social: 'Escritório X', nome_fantasia: 'Escritório X', cnpj: '00.000.000/0000/0000-00' }], false);
 
     renderWithRoute(<div data-testid="welcome-child">Conteúdo do welcome</div>);
 
     expect(screen.getByTestId('welcome-child')).toBeInTheDocument();
     expect(screen.queryByTestId('welcome-page')).not.toBeInTheDocument();
+  });
+
+  test('com vínculo cujo escritório não carregou (offices vazio) não redireciona para /welcome', () => {
+    mockAuth({ user_id: 'u1', nome: 'User', role: 'advogado' }, false, true);
+    mockOffice([], false, vinculoE1);
+
+    renderWithRoute(<div data-testid="child">Processos</div>, '/processos');
+
+    expect(screen.getByTestId('child')).toBeInTheDocument();
   });
 });

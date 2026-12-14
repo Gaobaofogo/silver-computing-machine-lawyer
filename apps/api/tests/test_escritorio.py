@@ -52,3 +52,25 @@ class TestEscritorioAPI:
             assert resp.status_code == 404
         finally:
             disable_admin_override()
+
+
+def test_consultar_escritorio_com_schema_desatualizado_nao_responde_404():
+    """Regressão: banco sem as migrações 0004/0005 fazia `get_escritorio` engolir o
+    erro de coluna e responder 404 a um escritório existente e vinculado; o frontend
+    então descartava o escritório e mandava toda a navegação para /welcome. Falha de
+    banco precisa aparecer como erro do servidor, não como "não encontrado"."""
+    from sqlalchemy import text
+
+    from apps.api.src.infra import database
+    from apps.api.tests._auth_stub import (
+        TEST_ESCRITORIO_ID, disable_admin_override, enable_admin_override,
+    )
+
+    enable_admin_override()
+    try:
+        with database.engine.begin() as conn:
+            conn.execute(text("ALTER TABLE escritorios DROP COLUMN logo"))
+        resp = TestClient(app, raise_server_exceptions=False).get(f"/escritorios/{TEST_ESCRITORIO_ID}")
+        assert resp.status_code == 500
+    finally:
+        disable_admin_override()

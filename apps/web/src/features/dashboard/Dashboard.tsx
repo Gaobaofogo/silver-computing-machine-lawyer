@@ -28,7 +28,7 @@ export const Dashboard: React.FC = () => {
   const { currentOffice } = useCurrentOffice();
 
   const { data, isLoading } = useQuery({
-    queryKey: ['dashboard', currentOffice?.id],
+    queryKey: ['dashboard', currentOffice?.escritorio_id],
     queryFn: async () => {
       const [totals, recentRes] = await Promise.all([
         Promise.all(SUMMARY_CARDS.map((c) => fetchTotal(c.endpoint))),

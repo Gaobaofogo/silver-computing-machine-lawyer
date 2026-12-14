@@ -26,7 +26,7 @@ beforeEach(() => {
       return json(200, { status: 'ok', vinculos: [{ vinculo_id: 'v1', user_id: 'u1', escritorio_id: 'e1', role: 'advogado' }] });
     }
     if (url === '/escritorios/e1') {
-      return json(200, { status: 'ok', escritorio: { id: 'e1', razao_social: 'X', nome_fantasia: 'Esc X', cnpj: '' } });
+      return json(200, { status: 'ok', escritorio: { escritorio_id: 'e1', razao_social: 'X', nome_fantasia: 'Esc X', cnpj: '' } });
     }
     const path = url.split('?')[0];
     if (path === '/processos') return json(200, { status: 'ok', processos: [], total: 0 });

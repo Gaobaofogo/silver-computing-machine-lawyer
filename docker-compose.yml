@@ -42,12 +42,16 @@ services:
       - "8000:8000"
     volumes:
       - ./apps/api/src:/app/apps/api/src
+      - ./apps/api/alembic:/app/apps/api/alembic
+      - ./apps/api/alembic.ini:/app/apps/api/alembic.ini
     depends_on:
       db:
         condition: service_healthy
       seaweedfs:
         condition: service_healthy
-    command: uvicorn apps.api.src.main:app --host 0.0.0.0 --port 8000 --reload
+    # Aplica as migrações antes de subir: create_all não adiciona colunas a tabelas
+    # existentes, e um banco atrasado quebra as consultas do modelo atual.
+    command: sh -c "alembic -c apps/api/alembic.ini upgrade head && uvicorn apps.api.src.main:app --host 0.0.0.0 --port 8000 --reload"
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
       interval: 10s

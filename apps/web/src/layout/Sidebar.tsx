@@ -57,7 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             Escritorio
           </div>
           <select
-            value={currentOffice?.id ?? (offices.length > 0 ? offices[0].id : '')}
+            value={currentOffice?.escritorio_id ?? (offices.length > 0 ? offices[0].escritorio_id : '')}
             onChange={(e) => setCurrentOffice(e.target.value)}
             className={controlClass}
           >
@@ -65,8 +65,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
               <option value="">Escolho o escritorio</option>
             ) : null}
             {offices.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.nome_fantasia || o.id}
+              <option key={o.escritorio_id} value={o.escritorio_id}>
+                {o.nome_fantasia || o.escritorio_id}
               </option>
             ))}
           </select>
