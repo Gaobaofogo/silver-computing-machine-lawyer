@@ -78,6 +78,19 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     return params;
   }, [filterNames, filters]);
 
+  /** Busca a página e recusa uma resposta sem a lista (ex.: HTML), que viraria `undefined` nas telas. */
+  const fetchList = async <T extends TBody>(path: string): Promise<T> => {
+    const body = await apiFetch<T>(path);
+    let rows: unknown;
+    try {
+      rows = selectRows(body);
+    } catch {
+      rows = undefined;
+    }
+    if (!Array.isArray(rows)) throw new Error('Resposta inesperada do servidor.');
+    return body;
+  };
+
   const isServer = mode === 'server';
   const serverQuery = useQuery({
     queryKey: ['entity-list', endpoint, filters, page],
@@ -85,14 +98,14 @@ export function useEntityList<TRow, TBody, K extends string = string>(
       const params = new URLSearchParams(apiFilters);
       params.set('limit', String(PAGE_SIZE));
       params.set('offset', String((page - 1) * PAGE_SIZE));
-      return apiFetch<TBody & Envelope>(`${endpoint}${queryString(params)}`);
+      return fetchList<TBody & Envelope>(`${endpoint}${queryString(params)}`);
     },
     placeholderData: keepPreviousData,
     enabled: isServer,
   });
   const clientQuery = useQuery({
     queryKey: ['entity-list', endpoint, 'all'],
-    queryFn: () => apiFetch<TBody>(endpoint),
+    queryFn: () => fetchList<TBody>(endpoint),
     enabled: !isServer,
   });
 

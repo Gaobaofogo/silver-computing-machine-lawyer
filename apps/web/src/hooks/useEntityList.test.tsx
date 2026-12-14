@@ -141,3 +141,24 @@ describe('useEntityList — modo cliente', () => {
     expect(await result.current.list.fetchAll()).toHaveLength(5);
   });
 });
+
+describe('useEntityList — resposta sem lista', () => {
+  const html = () => new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+
+  beforeEach(() => {
+    global.fetch = vi.fn(() => Promise.resolve(html())) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each([
+    ['servidor', SERVER],
+    ['cliente', { ...SERVER, mode: 'client' as const }],
+  ])('modo %s: vira erro da lista em vez de quebrar a tela', async (_modo, options) => {
+    const { result } = setup(options);
+    await waitFor(() => expect(result.current.list.error).toBeInstanceOf(Error));
+    expect(result.current.list.rows).toEqual([]);
+    expect(result.current.list.total).toBe(0);
+  });
+});

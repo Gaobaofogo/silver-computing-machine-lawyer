@@ -24,6 +24,7 @@ import { ClienteList } from './features/clientes/ClienteList';
 import { ReclamadoList } from './features/reclamados/ReclamadoList';
 import { WelcomePage } from './layout/WelcomePage';
 import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
+import { RouteErrorBoundary } from './layout/RouteErrorBoundary';
 import Dashboard from './features/dashboard/Dashboard';
 import { RelatoriosPage } from './features/relatorios/RelatoriosPage';
 import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
@@ -74,6 +75,7 @@ function App() {
         <OfficeProvider>
           <AppLayout>
             <NoVinculoRedirect>
+              <RouteErrorBoundary>
               <Routes>
                 <Route path="/login" element={<LoginForm />} />
                 <Route path="/welcome" element={<WelcomePage />} />
@@ -98,6 +100,7 @@ function App() {
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
+              </RouteErrorBoundary>
             </NoVinculoRedirect>
           </AppLayout>
         </OfficeProvider>
