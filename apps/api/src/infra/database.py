@@ -657,10 +657,9 @@ def get_escritorio(session, escritorio_id):
         eid = UUID(str(escritorio_id))
     except Exception:
         return None
-    try:
-        return session.get(Escritorio, eid)
-    except Exception:
-        return None
+    # Erro de banco (ex.: coluna ausente por migração não aplicada) não é "não
+    # encontrado": deixa propagar, senão a rota responde 404 a um escritório existente.
+    return session.get(Escritorio, eid)
 
 
 def update_escritorio(session, escritorio_id, payload):
