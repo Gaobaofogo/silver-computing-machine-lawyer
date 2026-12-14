@@ -1,6 +1,7 @@
 # Spec: Relatórios: Processos by Cliente and/or Reclamado
 
 > **Status:** `ready-for-agent`
+> **Superseded (frontend) by [`processos-gerar-pdf.md`](processos-gerar-pdf.md):** the Relatórios screen was removed; its filters, table and "Gerar PDF" now live on the Processos page (`/processos`), and `/relatorios` redirects there keeping the query string. The backend part (`GET /reports/processos`, the `GET /processos` party filters and list fields) still applies.
 > **Base:** reuses the Access-report layout of `docs/specs/processos-por-reclamado.md` and `docs/specs/processos-por-cliente.md` (letterhead, Carlito fonts, two-pass pagination, `America/Fortaleza` footer timestamp, the "one block per Processo" grid). Tenant isolation per ADR-0008, LGPD masking per ADR-0009.
 
 ## Problem Statement

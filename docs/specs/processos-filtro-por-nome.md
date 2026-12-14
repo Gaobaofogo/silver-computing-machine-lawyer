@@ -2,6 +2,7 @@
 
 > **Status:** `ready-for-agent`
 > **Area:** the Processos list page (`/processos`) and `GET /processos`.
+> **Filter bar superseded by [`processos-gerar-pdf.md`](processos-gerar-pdf.md):** the free-text Cliente/Reclamado inputs, the hand-rolled controls and the "Filtrar" button were replaced by the Cliente/Reclamado pickers and the instant-apply filters of the former Relatórios screen. The per-row "Exportar PDF" stays.
 
 ## Problem Statement
 

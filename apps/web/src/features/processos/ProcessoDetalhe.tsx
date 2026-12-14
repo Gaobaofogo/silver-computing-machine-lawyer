@@ -17,7 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch, ApiError } from '../../lib/api';
 import { formatBRL } from '../../lib/format';
-import { AREA_LABELS, RITO_LABELS } from '../../types/api';
+import { areaLabel, ritoLabel } from './processoOptions';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -40,8 +40,6 @@ interface Movimento {
 
 const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) =>
   value ? <Badge tone={processoStatusTone(value)}>{processoStatusLabel(value)}</Badge> : null;
-
-const label = <K extends string>(labels: Record<K, string>, v: string) => labels[v as K] ?? v;
 
 const processoKey = (id: string) => ['processo', id] as const;
 const movimentosKey = (id: string) => ['movimentos', { processo_id: id }] as const;
@@ -159,8 +157,8 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
                   <DescriptionList
                     items={[
                       { term: 'Status', value: <StatusBadge value={processo.status} />, testId: 'status' },
-                      { term: 'Área', value: label(AREA_LABELS, processo.id_area), testId: 'area' },
-                      { term: 'Rito', value: label(RITO_LABELS, processo.id_rito), testId: 'rito' },
+                      { term: 'Área', value: areaLabel(processo.id_area), testId: 'area' },
+                      { term: 'Rito', value: ritoLabel(processo.id_rito), testId: 'rito' },
                       { term: 'Data de autuação', value: processo.data_autua, testId: 'data_autua' },
                       ...(podeValorCausa
                         ? [{ term: 'Valor da causa', value: formatBRL(processo.valor_causa), testId: 'valor_causa' }]

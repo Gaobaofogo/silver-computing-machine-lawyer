@@ -18,9 +18,11 @@ const okJson = (o: unknown, status = 200) =>
 
 const PROCESSOS = [
   { processo_id: 'p1', id_cliente: 'c1', id_reclamado: 'r1', numero_processo: '0001234-56.2026.8.06.0001',
+    nome_cliente: 'Maria da Silva', nome_reclamado: 'CONSTRUTORA ALFA LTDA',
     data_autua: '2026-01-10', valor_causa: '15000.50', id_area: 'Trabalhista', id_rito: 'Ordinario',
     status: 'Em Andamento', observacao: null, created_at: '2026-01-10T10:00:00-03:00', updated_at: '2026-01-10T10:00:00-03:00' },
   { processo_id: 'p2', id_cliente: 'c2', id_reclamado: 'r2', numero_processo: '0009999-99.2026.8.06.0001',
+    nome_cliente: 'José Pereira', nome_reclamado: 'João Empregador',
     data_autua: '2026-02-20', valor_causa: null, id_area: 'Civel', id_rito: 'Sumario',
     status: 'Cadastrado', observacao: null, created_at: '2026-02-20T10:00:00-03:00', updated_at: '2026-02-20T10:00:00-03:00' },
   { processo_id: 'p3', id_cliente: 'c3', id_reclamado: 'r3', numero_processo: '0007777-77.2026.8.06.0001',
@@ -31,12 +33,31 @@ const PROCESSOS = [
     status: 'Arquivado', observacao: null, created_at: '2026-03-02T10:00:00-03:00', updated_at: '2026-03-02T10:00:00-03:00' },
 ];
 
+const CLIENTES = [
+  { cliente_id: 'c1', nome_completo: 'Maria da Silva', cpf: '529.982.247-25' },
+  { cliente_id: 'c2', nome_completo: 'José Pereira', cpf: '111.444.777-35' },
+];
+
+const RECLAMADOS = [
+  { reclamado_id: 'r1', tipo: 'pj', razao: 'CONSTRUTORA ALFA LTDA', nome: null, cnpj: '11.222.333/0001-81', cpf: null },
+  { reclamado_id: 'r2', tipo: 'pf', razao: null, nome: 'João Empregador', cnpj: null, cpf: '123.456.789-09' },
+];
+
+let processosResponse: { processos: unknown[]; total: number };
+
 const LocationProbe: React.FC = () => {
   const location = useLocation();
   return <div data-testid="location">{location.pathname + location.search}</div>;
 };
 
 const fetchedUrls = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => decodeURIComponent(String(c[0])));
+
+const requests = (path: string): string[] =>
+  fetchedUrls().filter((u) => u === path || u.startsWith(`${path}?`) || u.startsWith(`${path}/`));
+
+const processosRequests = (): string[] => fetchedUrls().filter((u) => u.startsWith('/processos'));
+
+const location = () => screen.getByTestId('location').textContent ?? '';
 
 const renderList = (url = '/processos') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -56,13 +77,35 @@ const renderList = (url = '/processos') => {
 
 describe('ProcessoList', () => {
   beforeEach(() => {
+    processosResponse = { processos: PROCESSOS, total: 45 };
     global.fetch = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.startsWith('/processos')) {
-        if (url.includes('data_autuacao_de=2026-12-01') && url.includes('data_autuacao_ate=2026-01-01')) {
-          return Promise.resolve(okJson({ detail: 'intervalo inválido' }, 400));
-        }
-        return Promise.resolve(okJson({ status: 'listado', processos: PROCESSOS, total: 45 }));
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/processos') return Promise.resolve(okJson({ status: 'listado', ...processosResponse }));
+      if (url.pathname === '/clientes') {
+        const nome = url.searchParams.get('nome_completo')?.toLowerCase();
+        const cpf = url.searchParams.get('cpf');
+        const clientes = CLIENTES.filter((c) =>
+          (!nome || c.nome_completo.toLowerCase().includes(nome)) && (!cpf || c.cpf.replace(/\D/g, '').includes(cpf)));
+        return Promise.resolve(okJson({ status: 'listado', clientes, total: clientes.length }));
+      }
+      if (url.pathname.startsWith('/clientes/')) {
+        const c = CLIENTES.find((x) => x.cliente_id === url.pathname.split('/')[2]);
+        return Promise.resolve(c ? okJson({ status: 'consultado', cliente: c }) : okJson({ detail: 'cliente nao encontrado' }, 404));
+      }
+      if (url.pathname === '/reclamados') {
+        const nome = url.searchParams.get('nome')?.toLowerCase();
+        const razao = url.searchParams.get('razao')?.toLowerCase();
+        const cpf = url.searchParams.get('cpf');
+        const cnpj = url.searchParams.get('cnpj');
+        const has = (v: string | null, q?: string | null) => !q || (v ?? '').toLowerCase().includes(q);
+        const hasDoc = (v: string | null, q?: string | null) => !q || (!!v && v.replace(/\D/g, '').includes(q));
+        const reclamados = RECLAMADOS.filter((r) =>
+          has(r.nome, nome) && has(r.razao, razao) && hasDoc(r.cpf, cpf) && hasDoc(r.cnpj, cnpj));
+        return Promise.resolve(okJson({ status: 'listado', reclamados, total: reclamados.length }));
+      }
+      if (url.pathname.startsWith('/reclamados/')) {
+        const r = RECLAMADOS.find((x) => x.reclamado_id === url.pathname.split('/')[2]);
+        return Promise.resolve(r ? okJson({ status: 'consultado', reclamado: r }) : okJson({ detail: 'reclamado nao encontrado' }, 404));
       }
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
@@ -90,13 +133,152 @@ describe('ProcessoList', () => {
     expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 2 de 3');
   });
 
-  test('aplicar um filtro volta para a página 1 e grava na URL', async () => {
+  test('a URL restaura as datas e a página da tabela', async () => {
+    renderList('/processos?area=Civel&rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31&page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByLabelText('De')).toHaveValue('2025-01-01');
+    expect(screen.getByLabelText('Até')).toHaveValue('2025-12-31');
+    expect(processosRequests()).toEqual([
+      '/processos?area=Civel&rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31&limit=20&offset=20',
+    ]);
+  });
+
+  test('mudar a Área aplica na hora: grava na URL, volta à página 1 e refaz a consulta', async () => {
     renderList('/processos?page=3');
     await screen.findByText('0001234-56.2026.8.06.0001');
-    fireEvent.change(screen.getByLabelText(/^Área$/i), { target: { value: 'Penal' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos\?area=Penal$/));
-    await waitFor(() => expect(fetchedUrls()).toContain('/processos?area=Penal&limit=20&offset=0'));
+    expect(screen.queryByRole('button', { name: /filtrar/i })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Área'), { target: { value: 'Penal' } });
+
+    await waitFor(() => expect(location()).toBe('/processos?area=Penal'));
+    await waitFor(() => expect(processosRequests()).toContain('/processos?area=Penal&limit=20&offset=0'));
+
+    fireEvent.change(screen.getByLabelText('Área'), { target: { value: '' } });
+    await waitFor(() => expect(location()).toBe('/processos'));
+  });
+
+  test('Rito, De e Até aplicam na hora e vão para a URL', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.change(screen.getByLabelText('Rito'), { target: { value: 'Sumario' } });
+    await waitFor(() => expect(location()).toBe('/processos?rito=Sumario'));
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-01-01' } });
+    await waitFor(() => expect(location()).toBe('/processos?rito=Sumario&data_autuacao_de=2025-01-01'));
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-12-31' } });
+
+    await waitFor(() => expect(location())
+      .toBe('/processos?rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31'));
+    await waitFor(() => expect(processosRequests())
+      .toContain('/processos?rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31&limit=20&offset=0'));
+  });
+
+  test('De depois de Até mostra erro no campo e não consulta', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-12-31' } });
+    await waitFor(() => expect(location()).toBe('/processos?data_autuacao_de=2025-12-31'));
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-01-01' } });
+
+    expect(await screen.findByText('A data "De" não pode ser posterior à data "Até".')).toBeInTheDocument();
+    expect(screen.getByLabelText('Até')).toHaveAttribute('aria-invalid', 'true');
+    expect(location()).toBe('/processos?data_autuacao_de=2025-12-31');
+    expect(processosRequests().some((u) => u.includes('data_autuacao_ate'))).toBe(false);
+  });
+
+  test('digitar no Cliente busca no servidor por nome e escolher grava id_cliente, volta à página 1 e refaz a consulta', async () => {
+    renderList('/processos?page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    fireEvent.focus(cliente);
+    fireEvent.change(cliente, { target: { value: 'mar' } });
+
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes?nome_completo=mar&limit=20'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Maria da Silva — ***.***.***-25' }));
+
+    await waitFor(() => expect(location()).toBe('/processos?id_cliente=c1'));
+    await waitFor(() => expect(processosRequests()).toContain('/processos?id_cliente=c1&limit=20&offset=0'));
+    expect(cliente).toHaveValue('Maria da Silva — ***.***.***-25');
+  });
+
+  test('Cliente busca por CPF', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    fireEvent.focus(cliente);
+    fireEvent.change(cliente, { target: { value: '111.444' } });
+
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes?cpf=111444&limit=20'));
+    expect(await screen.findByRole('option', { name: 'José Pereira — ***.***.***-35' })).toBeInTheDocument();
+  });
+
+  test('Reclamado busca o texto em nome e razão social', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const reclamado = screen.getByRole('combobox', { name: 'Reclamado' });
+    fireEvent.focus(reclamado);
+    fireEvent.change(reclamado, { target: { value: 'joão' } });
+
+    await waitFor(() => {
+      expect(requests('/reclamados')).toContain('/reclamados?nome=joão&limit=20');
+      expect(requests('/reclamados')).toContain('/reclamados?razao=joão&limit=20');
+    });
+    expect(await screen.findByRole('option', { name: 'João Empregador — ***.***.***-09' })).toBeInTheDocument();
+  });
+
+  test('Reclamado busca por documento em CPF e CNPJ e combina com Cliente e Área', async () => {
+    renderList('/processos?id_cliente=c1&area=Trabalhista');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const reclamado = screen.getByRole('combobox', { name: 'Reclamado' });
+    fireEvent.focus(reclamado);
+    fireEvent.change(reclamado, { target: { value: '11.222' } });
+
+    await waitFor(() => {
+      expect(requests('/reclamados')).toContain('/reclamados?cpf=11222&limit=20');
+      expect(requests('/reclamados')).toContain('/reclamados?cnpj=11222&limit=20');
+    });
+    fireEvent.click(await screen.findByRole('option', { name: 'CONSTRUTORA ALFA LTDA — **.***.***/****-81' }));
+
+    await waitFor(() => expect(location()).toBe('/processos?id_cliente=c1&area=Trabalhista&id_reclamado=r1'));
+    await waitFor(() => expect(processosRequests())
+      .toContain('/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista&limit=20&offset=0'));
+  });
+
+  test('a URL com ids mostra o rótulo das partes nos seletores', async () => {
+    renderList('/processos?id_cliente=c2&id_reclamado=r1&page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Cliente' }))
+      .toHaveValue('José Pereira — ***.***.***-35'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Reclamado' }))
+      .toHaveValue('CONSTRUTORA ALFA LTDA — **.***.***/****-81'));
+    expect(processosRequests()).toEqual(['/processos?id_cliente=c2&id_reclamado=r1&limit=20&offset=20']);
+  });
+
+  test('apagar o texto do Cliente tira o filtro e amplia o resultado', async () => {
+    renderList('/processos?id_cliente=c1&area=Civel');
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    await waitFor(() => expect(cliente).toHaveValue('Maria da Silva — ***.***.***-25'));
+
+    fireEvent.change(cliente, { target: { value: '' } });
+
+    await waitFor(() => expect(location()).toBe('/processos?area=Civel'));
+    await waitFor(() => expect(processosRequests()).toContain('/processos?area=Civel&limit=20&offset=0'));
+  });
+
+  test('id de parte de outro Escritório não mostra rótulo nem dados', async () => {
+    processosResponse = { processos: [], total: 0 };
+    renderList('/processos?id_cliente=outro-escritorio');
+
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados.')).toBeInTheDocument();
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes/outro-escritorio'));
+    expect(screen.getByRole('combobox', { name: 'Cliente' })).toHaveValue('');
+    expect(processosRequests()).toEqual(['/processos?id_cliente=outro-escritorio&limit=20&offset=0']);
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {
@@ -120,83 +302,38 @@ describe('ProcessoList', () => {
   });
 
   test('quando não há processos exibe o estado vazio', async () => {
-    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', processos: [], total: 0 }))) as any;
+    processosResponse = { processos: [], total: 0 };
     renderList();
-    expect(await screen.findByText('Nenhum processo encontrado.')).toBeInTheDocument();
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados.')).toBeInTheDocument();
   });
 
-  test('renderiza linhas da resposta', async () => {
+  test('mostra as colunas do relatório com rótulos, nomes das partes, datas e valores formatados', async () => {
     renderList();
-    expect(await screen.findByText('0001234-56.2026.8.06.0001')).toBeInTheDocument();
-    expect(screen.getByText('0009999-99.2026.8.06.0001')).toBeInTheDocument();
-    expect(screen.getByText('15000.5', { exact: false }) || screen.getByText(/15/)).toBeTruthy();
+    const table = await screen.findByRole('table', { name: 'Processos' });
+    await within(table).findByText('0001234-56.2026.8.06.0001');
+    for (const header of ['Número CNJ', 'Cliente', 'Reclamado', 'Área', 'Rito', 'Data de autuação', 'Valor da causa', 'Status']) {
+      expect(within(table).getByRole('columnheader', { name: header })).toBeInTheDocument();
+    }
+    const linhas = within(table).getAllByRole('row').slice(1);
+    expect(linhas[0]).toHaveTextContent('Maria da Silva');
+    expect(linhas[0]).toHaveTextContent('CONSTRUTORA ALFA LTDA');
+    expect(linhas[0]).toHaveTextContent('Ordinário');
+    expect(linhas[0]).toHaveTextContent('10/01/2026');
+    expect(linhas[0]).toHaveTextContent(/R\$\s15\.000,50/);
+    expect(linhas[1]).toHaveTextContent('José Pereira');
+    expect(linhas[1]).toHaveTextContent('João Empregador');
+    expect(linhas[1]).toHaveTextContent('Cível');
+    expect(linhas[1]).toHaveTextContent('20/02/2026');
     // valor ausente → travessão
-    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
+    expect(linhas[1]).toHaveTextContent('—');
   });
 
-  test('aplicar filtros chama apiFetch com query string correta', async () => {
-    renderList();
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    fireEvent.change(screen.getByLabelText(/^Área$/i), { target: { value: 'Trabalhista' } });
-    fireEvent.change(screen.getByLabelText(/^Rito$/i), { target: { value: 'Ordinario' } });
-    fireEvent.change(screen.getByLabelText(/data autuação de/i), { target: { value: '2026-01-01' } });
-    fireEvent.change(screen.getByLabelText(/data autuação até/i), { target: { value: '2026-12-31' } });
-    fireEvent.change(screen.getByLabelText(/^Cliente$/i), { target: { value: 'Maria da Silva' } });
-    fireEvent.change(screen.getByLabelText(/^Reclamado$/i), { target: { value: 'Construtora & Cia' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
-    await waitFor(() => {
-      const calls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
-      const hit = calls.find((u: string) => u.includes('area=Trabalhista'));
-      expect(hit).toBeTruthy();
-      expect(hit).toContain('rito=Ordinario');
-      expect(hit).toContain('data_autuacao_de=2026-01-01');
-      expect(hit).toContain('data_autuacao_ate=2026-12-31');
-      expect(hit).toContain('cliente=Maria+da+Silva');
-      expect(hit).toContain('reclamado=Construtora+%26+Cia');
-      expect(hit).not.toContain('id_reclamado');
-    });
-  });
-
-  test('campos Cliente e Reclamado substituem id_reclamado no filtro', async () => {
-    renderList();
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    expect(screen.getByRole('textbox', { name: 'Cliente' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Reclamado' })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/id_reclamado/i)).not.toBeInTheDocument();
-  });
-
-  test('filtrar por nome volta para a página 1 e grava cliente/reclamado na URL', async () => {
-    renderList('/processos?page=3');
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    fireEvent.change(screen.getByLabelText(/^Cliente$/i), { target: { value: 'silva' } });
-    fireEvent.change(screen.getByLabelText(/^Reclamado$/i), { target: { value: 'constru' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
-    await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos\?cliente=silva&reclamado=constru$/));
-    await waitFor(() => expect(fetchedUrls()).toContain('/processos?cliente=silva&reclamado=constru&limit=20&offset=0'));
-  });
-
-  test('campos Cliente e Reclamado vêm preenchidos da URL', async () => {
-    renderList('/processos?cliente=Maria%20da%20Silva&reclamado=Construtora');
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    expect(screen.getByLabelText(/^Cliente$/i)).toHaveValue('Maria da Silva');
-    expect(screen.getByLabelText(/^Reclamado$/i)).toHaveValue('Construtora');
-    expect(fetchedUrls()).toContain('/processos?cliente=Maria+da+Silva&reclamado=Construtora&limit=20&offset=0');
-  });
-
-  test('erro 400 exibe alert', async () => {
-    renderList();
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    fireEvent.change(screen.getByLabelText(/data autuação de/i), { target: { value: '2026-12-01' } });
-    fireEvent.change(screen.getByLabelText(/data autuação até/i), { target: { value: '2026-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('intervalo inválido');
-  });
-
-  test('toolbar tem só "Novo Processo", sem exportação; cada linha tem o seu "Exportar PDF"', async () => {
+  test('cabeçalho tem "Gerar PDF" ao lado do título, "Novo Processo" segue na toolbar e cada linha tem o seu "Exportar PDF"', async () => {
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
     expect(screen.getByRole('button', { name: 'Novo Processo' })).toBeInTheDocument();
+    const titulo = screen.getByRole('heading', { name: 'Processos' });
+    expect(titulo.parentElement).toContainElement(screen.getByRole('button', { name: 'Gerar PDF' }));
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Processos' });
@@ -263,7 +400,155 @@ describe('ProcessoList', () => {
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
     fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Erro ao gerar o relatório do processo');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Erro ao gerar o relatório do processo\.$/);
+  });
+
+  test('Gerar PDF pede /reports/processos com os mesmos filtros da tabela e mostra "Gerando..."', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    const filtros = 'area=Civel&rito=Sumario&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31';
+    renderList(`/processos?${filtros}&page=2`);
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    const botao = await screen.findByRole('button', { name: 'Gerando...' });
+    expect(botao).toBeDisabled();
+    expect(botao).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(botao);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledWith(`/reports/processos?${filtros}`, 'relatorio_processos.pdf');
+    expect(processosRequests()).toEqual([`/processos?${filtros}&limit=20&offset=20`]);
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+  });
+
+  test('Gerar PDF leva o Cliente e o Reclamado escolhidos', async () => {
+    download.mockResolvedValue(undefined);
+    renderList('/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(download).toHaveBeenCalledWith(
+      '/reports/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista', 'relatorio_processos.pdf'));
+  });
+
+  test('Gerar PDF só com o Cliente leva só o Cliente', async () => {
+    download.mockResolvedValue(undefined);
+    renderList('/processos?id_cliente=c2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/reports/processos?id_cliente=c2', 'relatorio_processos.pdf'));
+  });
+
+  test('Gerar PDF sem filtros pede o relatório de todos os Processos', async () => {
+    download.mockResolvedValue(undefined);
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    await waitFor(() => expect(download).toHaveBeenCalledWith('/reports/processos', 'relatorio_processos.pdf'));
+  });
+
+  test('falha ao gerar o PDF aparece num aviso em português e libera o botão', async () => {
+    download.mockRejectedValueOnce(new ApiError(404, { detail: 'Nenhum processo encontrado para os filtros informados' }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+    // O erro da lista é toast, não o alert das linhas.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('falha sem detail mostra a mensagem padrão do relatório de processos', async () => {
+    download.mockRejectedValueOnce(new ApiError(500, null));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+    expect(await screen.findByText('Erro ao gerar o relatório de processos.')).toBeInTheDocument();
+  });
+
+  test('Gerar PDF fica desabilitado sem resultado', async () => {
+    processosResponse = { processos: [], total: 0 };
+    renderList('/processos?area=Penal');
+    await screen.findByText('Nenhum processo encontrado para os filtros informados.');
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+  });
+
+  test('Gerar PDF fica desabilitado enquanto a tabela carrega', async () => {
+    let responder!: () => void;
+    const fetchBase = global.fetch;
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).startsWith('/processos')) {
+        return new Promise<Response>((r) => { responder = () => r(fetchBase(input) as unknown as Response); });
+      }
+      return fetchBase(input);
+    }) as any;
+    renderList();
+    await waitFor(() => expect(responder).toBeDefined());
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+    responder();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled();
+  });
+
+  test('com o erro De depois de Até, Gerar PDF fica desabilitado até o intervalo ser corrigido', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-12-31' } });
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-01-01' } });
+    await screen.findByText(/não pode ser posterior/);
+
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2026-01-01' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+  });
+
+  test('enquanto "Gerar PDF" roda, os "Exportar PDF" das linhas ficam bloqueados', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    const table = screen.getByRole('table', { name: 'Processos' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+    await screen.findByRole('button', { name: 'Gerando...' });
+
+    const rowButtons = within(table).getAllByRole('button', { name: /^Exportar PDF do processo / });
+    rowButtons.forEach((b) => {
+      expect(b).toBeDisabled();
+      expect(b).toHaveTextContent('Exportar PDF');
+    });
+    release();
+    await waitFor(() => rowButtons.forEach((b) => expect(b).toBeEnabled()));
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
+  test('enquanto uma linha exporta, "Gerar PDF" fica bloqueado', async () => {
+    let release!: () => void;
+    download.mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' }));
+
+    const gerar = screen.getByRole('button', { name: 'Gerar PDF' });
+    await waitFor(() => expect(gerar).toBeDisabled());
+    expect(gerar).toHaveAttribute('aria-busy', 'false');
+    release();
+    await waitFor(() => expect(gerar).toBeEnabled());
+    expect(download).toHaveBeenCalledTimes(1);
   });
 
   test('clique na linha navega para /processos/:id', async () => {

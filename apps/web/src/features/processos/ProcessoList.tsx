@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { controlClass } from '../../fields';
+import { Field, SelectField } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
-import { Area, Rito, type ProcessoListItem, type ProcessosListResponse } from '../../types/api';
+import { formatBRL, formatDate } from '../../lib/format';
+import type { ProcessoListItem, ProcessosListResponse } from '../../types/api';
 import { NovoProcessoModal } from './NovoProcessoModal';
+import { AREA_OPTIONS, RITO_OPTIONS, areaLabel, ritoLabel } from './processoOptions';
+import { ClientePicker, ReclamadoPicker } from './PartyPickers';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -15,23 +19,55 @@ import { EmptyState } from '../../ui/EmptyState';
 import { useToast } from '../../ui/Toast';
 
 const ENDPOINT = '/processos';
-const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'cliente', 'reclamado'] as const;
+/** Filters kept in the URL; each name is also a `GET /processos` parameter. */
+const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
-const selectProcessos = (body: ProcessosListResponse) => body.processos;
+const REPORT_ENDPOINT = '/reports/processos';
 
-const labelClass = 'text-xs font-semibold text-secondary flex flex-col';
+/** PDF URL with the table's filters (no pagination: the PDF has every page). */
+const reportPath = (filtros: Filtros) => {
+  const params = new URLSearchParams();
+  for (const name of FILTERS) if (filtros[name]) params.set(name, filtros[name]);
+  const qs = params.toString();
+  return qs ? `${REPORT_ENDPOINT}?${qs}` : REPORT_ENDPOINT;
+};
+
+/** Key of the shared download: the list's "Gerar PDF" or one row's "Exportar PDF". */
+type DownloadKey = { source: 'list' } | { source: 'row'; processoId: string };
+const LIST_DOWNLOAD: DownloadKey = { source: 'list' };
+
+const INTERVALO_INVALIDO = 'A data "De" não pode ser posterior à data "Até".';
+
+const selectProcessos = (body: ProcessosListResponse) => body.processos;
 
 export const ProcessoList: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectProcessos });
-  // O formulário edita uma cópia dos filtros da URL; "Filtrar" os aplica (e volta à página 1).
-  const [form, setForm] = useState<Filtros>(list.filters);
-  useEffect(() => setForm(list.filters), [list.filters]);
+  const { filters, setFilters } = list;
+  const form = useForm<Filtros>({ defaultValues: filters });
 
-  // O modal "Novo Processo" vive na URL (?novo=1) para que /processos/novo continue funcionando.
+  // URL → form (reload, back navigation, shared link).
+  useEffect(() => form.reset(filters), [form, filters]);
+
+  // Form → URL: every change applies immediately (and resets to page 1); only valid ranges reach the query.
+  useEffect(() => {
+    const subscription = form.watch((values, { name }) => {
+      if (!name) return; // reset coming from the URL
+      const next = values as Filtros;
+      if (next.data_autuacao_de && next.data_autuacao_ate && next.data_autuacao_de > next.data_autuacao_ate) {
+        form.setError('data_autuacao_ate', { type: 'intervalo', message: INTERVALO_INVALIDO });
+        return;
+      }
+      form.clearErrors('data_autuacao_ate');
+      setFilters(next);
+    });
+    return () => subscription.unsubscribe();
+  }, [form, setFilters]);
+
+  // The "Novo Processo" modal lives in the URL (?novo=1) so /processos/novo keeps working.
   const [searchParams, setSearchParams] = useSearchParams();
   const isCreateOpen = searchParams.get('novo') === '1';
   const setCreateOpen = (open: boolean) =>
@@ -44,31 +80,47 @@ export const ProcessoList: React.FC = () => {
 
   const handleCreated = () => {
     setCreateOpen(false);
-    // A lista paginada vive sob ['entity-list', '/processos'] (useEntityList).
+    // The paginated list lives under ['entity-list', '/processos'] (useEntityList).
     queryClient.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
     toast.success('Processo cadastrado com sucesso.');
   };
 
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.setFilters(form);
+  // One PDF at a time on the page: the list's "Gerar PDF" or one row's "Exportar PDF".
+  const { downloading, error: downloadError, download } = useReportDownload<DownloadKey>();
+  // Source of the last download: a list error becomes a toast, a row error stays in the alert above the table.
+  const [lastSource, setLastSource] = useState<DownloadKey['source'] | null>(null);
+  const gerandoLista = downloading?.source === 'list';
+  const isExporting = (processoId: string) => downloading?.source === 'row' && downloading.processoId === processoId;
+  const rowError = lastSource === 'row' ? downloadError : null;
+  // With the De > Até error the URL keeps the last valid range: the PDF would
+  // come out with filters different from the ones on screen.
+  const intervaloInvalido = form.formState.errors.data_autuacao_ate !== undefined;
+
+  useEffect(() => {
+    if (downloadError && lastSource === 'list') toast.error(downloadError);
+  }, [downloadError, lastSource, toast]);
+
+  const gerarPdf = () => {
+    setLastSource('list');
+    void download(LIST_DOWNLOAD, reportPath(filters), 'relatorio_processos.pdf', 'Erro ao gerar o relatório de processos.');
   };
 
-  // Processo cujo relatório está sendo gerado agora; um por vez.
-  const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
-
-  const handleExportPdf = (processoId: string) =>
-    download(
-      processoId, `/reports/processo/${processoId}`, `processo_${processoId}.pdf`,
-      'Erro ao gerar o relatório do processo',
+  const handleExportPdf = (processoId: string) => {
+    setLastSource('row');
+    void download(
+      { source: 'row', processoId }, `/reports/processo/${processoId}`, `processo_${processoId}.pdf`,
+      'Erro ao gerar o relatório do processo.',
     );
+  };
 
   const columns: DataTableColumn<ProcessoListItem>[] = [
     { header: 'Número CNJ', cell: (p) => p.numero_processo },
-    { header: 'Área', cell: (p) => p.id_area },
-    { header: 'Rito', cell: (p) => p.id_rito },
-    { header: 'Data autuação', cell: (p) => p.data_autua ?? '—' },
-    { header: 'Valor', cell: (p) => p.valor_causa ?? '—' },
+    { header: 'Cliente', cell: (p) => p.nome_cliente || '—' },
+    { header: 'Reclamado', cell: (p) => p.nome_reclamado || '—' },
+    { header: 'Área', cell: (p) => areaLabel(p.id_area) },
+    { header: 'Rito', cell: (p) => ritoLabel(p.id_rito) },
+    { header: 'Data de autuação', cell: (p) => formatDate(p.data_autua) },
+    { header: 'Valor da causa', cell: (p) => formatBRL(p.valor_causa) ?? '—' },
     {
       header: 'Status',
       cell: (p) => <Badge tone={processoStatusTone(p.status)} data-testid="status-badge">{processoStatusLabel(p.status)}</Badge>,
@@ -81,15 +133,15 @@ export const ProcessoList: React.FC = () => {
           type="button"
           variant="outline"
           aria-label={`Exportar PDF do processo ${p.numero_processo}`}
-          aria-busy={downloadingId === p.processo_id}
-          disabled={downloadingId !== null}
+          aria-busy={isExporting(p.processo_id)}
+          disabled={downloading !== null}
           onClick={(e) => {
             // Keep the click from bubbling up to the row, which would navigate away.
             e.stopPropagation();
-            void handleExportPdf(p.processo_id);
+            handleExportPdf(p.processo_id);
           }}
         >
-          {downloadingId === p.processo_id ? 'Gerando...' : 'Exportar PDF'}
+          {isExporting(p.processo_id) ? 'Gerando...' : 'Exportar PDF'}
         </Button>
       ),
     },
@@ -97,51 +149,39 @@ export const ProcessoList: React.FC = () => {
 
   return (
     <section className="p-6 space-y-4">
-      <h1 className="text-2xl font-semibold text-primary">Processos</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-primary">Processos</h1>
+        <Button
+          type="button"
+          onClick={gerarPdf}
+          disabled={downloading !== null || intervaloInvalido || list.isLoading || list.total === 0}
+          aria-busy={gerandoLista}
+        >
+          {gerandoLista ? 'Gerando...' : 'Gerar PDF'}
+        </Button>
+      </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="Filtros">
-        <label className={labelClass}>Área
-          <select aria-label="Área" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} className={controlClass}>
-            <option value="">Todas</option>
-            {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </label>
-
-        <label className={labelClass}>Rito
-          <select aria-label="Rito" value={form.rito} onChange={(e) => setForm({ ...form, rito: e.target.value })} className={controlClass}>
-            <option value="">Todas</option>
-            {Object.values(Rito).map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-        </label>
-
-        <label className={labelClass}>De
-          <input aria-label="Data autuação de" type="date" value={form.data_autuacao_de}
-                 onChange={(e) => setForm({ ...form, data_autuacao_de: e.target.value })} className={controlClass} />
-        </label>
-
-        <label className={labelClass}>Até
-          <input aria-label="Data autuação até" type="date" value={form.data_autuacao_ate}
-                 onChange={(e) => setForm({ ...form, data_autuacao_ate: e.target.value })} className={controlClass} />
-        </label>
-
-        <label className={labelClass}>Cliente
-          <input aria-label="Cliente" type="text" value={form.cliente}
-                 onChange={(e) => setForm({ ...form, cliente: e.target.value })} className={controlClass} />
-        </label>
-
-        <label className={labelClass}>Reclamado
-          <input aria-label="Reclamado" type="text" value={form.reclamado}
-                 onChange={(e) => setForm({ ...form, reclamado: e.target.value })} className={controlClass} />
-        </label>
-
-        <Button type="submit" variant="primary">Filtrar</Button>
-      </form>
+      <FormProvider {...form}>
+        <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
+              className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="col-span-2">
+            <ClientePicker value={filters.id_cliente} onChange={(id) => setFilters({ id_cliente: id })} />
+          </div>
+          <div className="col-span-2">
+            <ReclamadoPicker value={filters.id_reclamado} onChange={(id) => setFilters({ id_reclamado: id })} />
+          </div>
+          <SelectField name="area" id="processos-area" label="Área" options={AREA_OPTIONS} placeholder="Todas" />
+          <SelectField name="rito" id="processos-rito" label="Rito" options={RITO_OPTIONS} placeholder="Todos" />
+          <Field name="data_autuacao_de" id="processos-de" label="De" type="date" />
+          <Field name="data_autuacao_ate" id="processos-ate" label="Até" type="date" />
+        </form>
+      </FormProvider>
 
       <div className="flex justify-end gap-2">
         <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
       </div>
 
-      {downloadError && <p role="alert" className="text-sm text-error">{downloadError}</p>}
+      {rowError && <p role="alert" className="text-sm text-error">{rowError}</p>}
 
       <DataTable
         ariaLabel="Processos"
@@ -151,7 +191,7 @@ export const ProcessoList: React.FC = () => {
         onRowClick={(p) => navigate(`/processos/${p.processo_id}`)}
         isLoading={list.isLoading}
         error={list.error ? listLoadError(list.error, 'processos') : null}
-        emptyState={<EmptyState title="Nenhum processo encontrado." />}
+        emptyState={<EmptyState title="Nenhum processo encontrado para os filtros informados." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
 

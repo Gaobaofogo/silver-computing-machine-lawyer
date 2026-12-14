@@ -122,8 +122,8 @@ export interface ProcessoListItem {
   data_autua?: string | null;
   /** Omitido para assistentes. */
   valor_causa?: string | null;
-  id_area: string;
-  id_rito: string;
+  id_area: Area;
+  id_rito: Rito;
   status: string;
 }
 

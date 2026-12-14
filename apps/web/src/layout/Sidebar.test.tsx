@@ -72,4 +72,11 @@ describe('Sidebar', () => {
     expect(await screen.findByRole('link', { name: 'Clientes' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Escritórios' })).not.toBeInTheDocument();
   });
+
+  test('não tem link "Relatórios": Processos gera os relatórios', async () => {
+    vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
+    render(tree());
+    expect(await screen.findByRole('link', { name: 'Processos' })).toHaveAttribute('href', '/processos');
+    expect(screen.queryByRole('link', { name: 'Relatórios' })).not.toBeInTheDocument();
+  });
 });

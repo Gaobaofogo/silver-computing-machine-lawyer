@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './features/auth/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './layout/RequireRole';
@@ -26,7 +26,6 @@ import { WelcomePage } from './layout/WelcomePage';
 import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
 import { RouteErrorBoundary } from './layout/RouteErrorBoundary';
 import Dashboard from './features/dashboard/Dashboard';
-import { RelatoriosPage } from './features/relatorios/RelatoriosPage';
 import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
 import { ToastProvider } from './ui/Toast';
 
@@ -50,6 +49,12 @@ const ReclamadoDetalhePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   if (!id) return <Navigate to="/processos" replace />;
   return <ReclamadoDetalhe id={id} />;
+};
+
+// Relatórios was merged into Processos: old links keep their filters (same URL keys).
+const RelatoriosRedirect: React.FC = () => {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: '/processos', search }} replace />;
 };
 
 const ProcessoDetalhePage: React.FC = () => {
@@ -95,7 +100,7 @@ function App() {
                 <Route path="/admin/escritorios/new" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/escritorios/:id/edit" element={<RequireRole roles={['admin']}><AdminEscritorioForm /></RequireRole>} />
                 <Route path="/admin/vinculos" element={<RequireRole roles={['admin']}><AdminVinculos /></RequireRole>} />
-                <Route path="/relatorios" element={<RelatoriosPage />} />
+                <Route path="/relatorios" element={<RelatoriosRedirect />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
