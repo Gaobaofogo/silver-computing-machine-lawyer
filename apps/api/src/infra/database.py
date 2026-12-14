@@ -633,7 +633,7 @@ def reclamado_to_dict(row) -> dict:
 # Helpers de Escritório e Vínculo (ADR-0008)
 # ------------------------------------------------------------------
 def create_escritorio(session, payload):
-    from apps.api.src.models.escritorio import Escritorio
+    from apps.api.src.models.escritorio import TEXTOS_ESCRITORIO, Escritorio
     row = Escritorio(
         razao_social=payload.razao_social,
         nome_fantasia=payload.nome_fantasia,
@@ -642,6 +642,7 @@ def create_escritorio(session, payload):
         telefone=payload.telefone,
         email=payload.email,
         responsavel_id=payload.responsavel_id,
+        **{campo: getattr(payload, campo) for campo in TEXTOS_ESCRITORIO},
     )
     session.add(row)
     session.commit()
@@ -663,7 +664,7 @@ def get_escritorio(session, escritorio_id):
 
 
 def update_escritorio(session, escritorio_id, payload):
-    from apps.api.src.models.escritorio import Escritorio
+    from apps.api.src.models.escritorio import TEXTOS_ESCRITORIO, Escritorio
     from uuid import UUID
     try:
         eid = UUID(str(escritorio_id))
@@ -679,6 +680,8 @@ def update_escritorio(session, escritorio_id, payload):
     row.telefone = payload.telefone
     row.email = payload.email
     row.responsavel_id = payload.responsavel_id
+    for campo in TEXTOS_ESCRITORIO:
+        setattr(row, campo, getattr(payload, campo))
     row.updated_at = datetime.now().astimezone()
     session.add(row)
     session.commit()
@@ -715,6 +718,7 @@ def list_escritorios(session, ids=None) -> list:
 
 
 def escritorio_to_dict(row) -> dict:
+    from apps.api.src.models.escritorio import TEXTOS_ESCRITORIO
     return {
         "escritorio_id": str(row.escritorio_id),
         "razao_social": row.razao_social,
@@ -724,6 +728,7 @@ def escritorio_to_dict(row) -> dict:
         "telefone": row.telefone,
         "email": row.email,
         "responsavel_id": str(row.responsavel_id),
+        **{campo: getattr(row, campo) for campo in TEXTOS_ESCRITORIO},
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
