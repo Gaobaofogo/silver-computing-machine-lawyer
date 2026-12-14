@@ -1,14 +1,19 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import type { IncomingMessage } from 'node:http';
+import type { ProxyOptions } from 'vite';
 import { apiProxy } from './dev-proxy';
 
 /**
- * Every backend path the app calls must be forwarded by the dev proxy. A path missing
- * here is answered by Vite with index.html (200 text/html), which the screen then
- * renders as data: AdminUsuarios crashed on it and left the whole page blank.
+ * The dev server shares one URL space between the SPA and the API. Two things must hold:
+ * - every backend path the app calls is forwarded to the API; a missing one is answered
+ *   with index.html, which AdminUsuarios rendered as data and blanked the page;
+ * - a browser navigation to any SPA route (hard reload, pasted link) gets index.html,
+ *   even when the route shares a prefix with the API (/processos, /clientes, /admin…).
  */
 
 const SRC = join(__dirname, 'src');
+const proxy = apiProxy('http://api');
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
@@ -17,25 +22,50 @@ const sourceFiles = (dir: string): string[] =>
     return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
   });
 
-/** First segment of each path literal (`'/x'`, `"/x"` or `` `/x` ``) passed to apiFetch or used as ENDPOINT. */
+/** Static part of each path passed to apiFetch or given as a list endpoint. */
 const calledPaths = (): string[] => {
   const found = new Set<string>();
-  const literal = /(?:apiFetch(?:<[^>]*>)?\(\s*|ENDPOINT\s*=\s*)['"`](\/[\w-]+)/g;
+  const literal = /(?:apiFetch(?:<[^>]*>)?\(\s*|ENDPOINT\s*=\s*|endpoint:\s*)['"`](\/[^'"`$?]*)/g;
   for (const file of sourceFiles(SRC)) {
-    for (const m of readFileSync(file, 'utf8').matchAll(literal)) found.add(m[1]);
+    for (const m of Array.from(readFileSync(file, 'utf8').matchAll(literal))) found.add(m[1]);
   }
-  return [...found].sort();
+  return Array.from(found).sort();
 };
 
-const proxied = (path: string): boolean =>
-  Object.keys(apiProxy('http://api')).some((key) =>
-    key.startsWith('^') ? new RegExp(key).test(path) : path === key || path.startsWith(`${key}/`),
-  );
+/** Every <Route path="/..."> in App.tsx, with params filled in. */
+const spaRoutes = (): string[] =>
+  Array.from(readFileSync(join(SRC, 'App.tsx'), 'utf8').matchAll(/<Route path="(\/[^"]*)"/g))
+    .map((m) => m[1].replace(/:\w+/g, '1'))
+    .filter((p) => p !== '/' && !p.includes('*'));
 
-test('finds the backend paths the app calls', () => {
-  expect(calledPaths()).toContain('/users');
+const entryFor = (path: string): ProxyOptions | undefined => {
+  const key = Object.keys(proxy).find((k) =>
+    k.startsWith('^') ? new RegExp(k).test(path) : path === k || path.startsWith(`${k}/`),
+  );
+  return key ? proxy[key] : undefined;
+};
+
+/** Where the dev server sends a request: 'api' or the SPA's 'index'. */
+const routeOf = (path: string, accept: string): 'api' | 'index' => {
+  const entry = entryFor(path);
+  if (!entry) return 'index';
+  const req = { url: path, headers: { accept } } as unknown as IncomingMessage;
+  const bypass = entry.bypass?.(req, undefined as never, entry);
+  return bypass ? 'index' : 'api';
+};
+
+const FETCH_ACCEPT = '*/*';
+const NAVIGATION_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+
+test('finds the backend paths the app calls and the SPA routes', () => {
+  expect(calledPaths()).toEqual(expect.arrayContaining(['/users', '/admin/logs_acesso', '/clientes']));
+  expect(spaRoutes()).toEqual(expect.arrayContaining(['/admin/usuarios', '/processos/1', '/clientes']));
 });
 
-test.each(calledPaths())('dev proxy forwards %s to the API', (path) => {
-  expect(proxied(path)).toBe(true);
+test.each(calledPaths())('fetch of %s goes to the API', (path) => {
+  expect(routeOf(path, FETCH_ACCEPT)).toBe('api');
+});
+
+test.each(spaRoutes())('page navigation to %s serves the SPA', (path) => {
+  expect(routeOf(path, NAVIGATION_ACCEPT)).toBe('index');
 });
