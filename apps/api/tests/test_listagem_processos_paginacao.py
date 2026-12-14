@@ -126,8 +126,8 @@ def test_limit_e_offset_negativos_sao_rejeitados(client):
     assert client.get("/processos?offset=-1").status_code == 422
 
 
-def test_id_reclamado_invalido_nao_casa_com_nada(client):
+def test_id_reclamado_invalido_da_400(client):
     _seed(("A", 1))
-    body = client.get("/processos?id_reclamado=nao-e-uuid").json()
-    assert body["processos"] == []
-    assert body["total"] == 0
+    r = client.get("/processos?id_reclamado=nao-e-uuid")
+    assert r.status_code == 400
+    assert r.json() == {"detail": "id_reclamado em formato inválido"}

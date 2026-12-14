@@ -350,15 +350,17 @@ class _FiltrosProcessos:
     de: date | None = None
     ate: date | None = None
     id_cliente: str | None = None
+    id_reclamado: str | None = None
 
     def como_kwargs(self) -> dict:
         return {
             "area": self.area, "rito": self.rito, "data_autuacao_de": self.de,
             "data_autuacao_ate": self.ate, "id_cliente": self.id_cliente,
+            "id_reclamado": self.id_reclamado,
         }
 
 
-def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente):
+def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado):
     """Valida os filtros de Processos; 400 com mensagem em português se algum for inválido."""
     from apps.api.src.models.processo import Area, Rito
     de = ate = None
@@ -386,12 +388,13 @@ def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cl
             rito_enum = Rito(rito)
         except ValueError:
             raise HTTPException(status_code=400, detail="rito invalida")
-    if id_cliente is not None:
-        try:
-            UUID(id_cliente)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="id_cliente em formato inválido")
-    return _FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente)
+    for nome, valor in (("id_cliente", id_cliente), ("id_reclamado", id_reclamado)):
+        if valor is not None:
+            try:
+                UUID(valor)
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"{nome} em formato inválido")
+    return _FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente, id_reclamado)
 
 
 @app.get("/processos", dependencies=[Depends(require_vinculo())])
@@ -410,10 +413,12 @@ def listar_processos(
 ):
     """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
     primeiro e paginados (`pagination`)."""
-    filtros = _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente)
+    filtros = _filtros_de_processos(
+        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+    )
     rows, total = list_processos(
         db, user["escritorio_id"], **filtros.como_kwargs(),
-        id_reclamado=id_reclamado, cliente=cliente, reclamado=reclamado,
+        cliente=cliente, reclamado=reclamado,
         limit=page.limit, offset=page.offset,
     )
     nomes = nomes_das_partes(db, user["escritorio_id"], rows)
@@ -1069,19 +1074,15 @@ def relatorio_processos(
     tabela de /relatorios e o PDF nunca divergirem. Título e nome do arquivo
     dependem das partes filtradas; Área, Rito e período saem numa linha sob o título.
     """
-    filtros = _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente)
+    filtros = _filtros_de_processos(
+        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+    )
     if id_reclamado is not None:
-        try:
-            reclamado_uuid = UUID(id_reclamado)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="id_reclamado em formato inválido")
-        _get_reclamado_do_escritorio(db, reclamado_uuid, user)
+        _get_reclamado_do_escritorio(db, UUID(id_reclamado), user)
     if id_cliente is not None:
         _get_cliente_do_escritorio(db, UUID(id_cliente), user)
 
-    processos, _ = list_processos(
-        db, user["escritorio_id"], **filtros.como_kwargs(), id_reclamado=id_reclamado,
-    )
+    processos, _ = list_processos(db, user["escritorio_id"], **filtros.como_kwargs())
     if not processos:
         raise HTTPException(status_code=404, detail="Nenhum processo encontrado para os filtros informados")
     processos = sorted(processos, key=_ordem_dos_relatorios)
