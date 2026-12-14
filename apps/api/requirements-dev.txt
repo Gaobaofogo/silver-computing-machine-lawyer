@@ -3,4 +3,3 @@
 -r requirements.txt
 pytest
 pypdf  # inspeção de texto/posições dos PDFs gerados
-Pillow  # testes geram logotipos PNG (from PIL import Image)

@@ -1,14 +1,17 @@
 import dataclasses
+import logging
 from datetime import date, datetime, timezone
 
 import os
 import secrets
 import urllib.parse
 from uuid import UUID
-from fastapi import FastAPI, HTTPException, Depends, Response, Query
+from fastapi import FastAPI, HTTPException, Depends, Response, Query, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 from apps.api.src.models.audit import LogsAcesso
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Judis-Advocacia API")
 
@@ -35,7 +38,7 @@ from apps.api.src.infra.database import (
     movimento_to_dict, processo_to_dict, update_processo,
     get_escritorio, list_vinculos_by_escritorio, list_vinculos_by_user,
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
-    list_escritorios, update_escritorio, delete_escritorio,
+    list_escritorios, update_escritorio, delete_escritorio, set_escritorio_logo,
     create_vinculo, delete_vinculo, get_vinculo, get_user,
     list_logs_acesso, log_acesso_to_dict,
 )
@@ -58,6 +61,10 @@ from decimal import Decimal
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_reclamado
+from apps.api.src.services.object_storage import (
+    ObjectStore, StorageUnavailable, escritorio_logo_key, get_object_store,
+)
+from apps.api.src.services.escritorio_logo import LOGO_MAX_BYTES, logo_content_type
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
@@ -540,11 +547,87 @@ def atualizar_escritorio(id: str, payload: EscritorioSchema, db: Session = Depen
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
 @app.delete("/escritorios/{id}", dependencies=[Depends(require_role("admin"))])
-def deletar_escritorio(id: str, db: Session = Depends(get_db)):
+def deletar_escritorio(id: str, db: Session = Depends(get_db), store: ObjectStore = Depends(get_object_store)):
+    row = get_escritorio(db, id)
+    logo_key = row.logo if row is not None else None
     success = delete_escritorio(db, id)
     if not success:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    if logo_key:
+        try:
+            store.delete(logo_key)
+        except StorageUnavailable:
+            # o Escritório já foi apagado; o objeto órfão fica registrado no log
+            logger.warning("logo %s nao apagado: armazenamento indisponivel", logo_key)
     return {"status": "deletado"}
+
+
+# Logo do Escritório (ADR-0013) — a API faz o proxy do armazenamento de objetos.
+_STORAGE_DOWN = "armazenamento indisponivel"
+
+
+@app.put("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])
+async def enviar_logo_escritorio(
+    id: str,
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
+):
+    row = get_escritorio(db, id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    data = await arquivo.read(LOGO_MAX_BYTES + 1)
+    if len(data) > LOGO_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="logo excede 2 MB")
+    content_type = logo_content_type(data)
+    if content_type is None:
+        raise HTTPException(status_code=422, detail="logo deve ser PNG ou JPEG")
+    key = escritorio_logo_key(row.escritorio_id)
+    try:
+        store.put(key, data, content_type)
+    except StorageUnavailable:
+        raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
+    row = set_escritorio_logo(db, row, key)
+    return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
+
+
+@app.delete("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])
+def remover_logo_escritorio(
+    id: str, db: Session = Depends(get_db), store: ObjectStore = Depends(get_object_store),
+):
+    row = get_escritorio(db, id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    if row.logo:
+        try:
+            store.delete(row.logo)
+        except StorageUnavailable:
+            raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
+        row = set_escritorio_logo(db, row, None)
+    return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
+
+
+@app.get("/escritorios/{id}/logo", dependencies=[Depends(current_user)])
+def obter_logo_escritorio(
+    id: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
+):
+    row = get_escritorio(db, id)
+    if row is None or not _membro_ou_admin(user, id, db) or not row.logo:
+        raise HTTPException(status_code=404, detail="logo nao encontrado")
+    try:
+        obj = store.get(row.logo)
+    except StorageUnavailable:
+        raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
+    if obj is None:
+        raise HTTPException(status_code=404, detail="logo nao encontrado")
+    return Response(
+        content=obj.data,
+        media_type=obj.content_type,
+        headers={"Cache-Control": "private, no-cache"},
+    )
 
 @app.post("/vinculos", status_code=201, dependencies=[Depends(require_role("admin"))])
 def criar_vinculo(payload: VinculoEscritorioSchema, db: Session = Depends(get_db)):

@@ -9,4 +9,6 @@ httpx
 cryptography>=42
 alembic
 reportlab
+Pillow  # valida o conteúdo real do logo (PNG/JPEG) e desenha imagens nos PDFs
+boto3  # armazenamento de objetos via S3 (SeaweedFS; ADR-0013)
 weasyprint  # opcional, para integração com templates HTML
