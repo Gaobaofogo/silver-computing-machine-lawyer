@@ -30,6 +30,16 @@ const PROCESSOS = [
   },
 ];
 
+const CLIENTES = [
+  { cliente_id: 'c1', nome_completo: 'Maria da Silva', cpf: '529.982.247-25' },
+  { cliente_id: 'c2', nome_completo: 'José Pereira', cpf: '111.444.777-35' },
+];
+
+const RECLAMADOS = [
+  { reclamado_id: 'r1', tipo: 'pj', razao: 'CONSTRUTORA ALFA LTDA', nome: null, cnpj: '11.222.333/0001-81', cpf: null },
+  { reclamado_id: 'r2', tipo: 'pf', razao: null, nome: 'João Empregador', cnpj: null, cpf: '123.456.789-09' },
+];
+
 let processosResponse: { processos: unknown[]; total: number };
 
 beforeEach(() => {
@@ -49,9 +59,40 @@ beforeEach(() => {
       return Promise.resolve(okJson({ status: 'consultado', escritorio: { id: 'esc-1', razao_social: 'X', nome_fantasia: 'Escritório Principal', cnpj: '' } }));
     }
     if (url.pathname === '/processos') return Promise.resolve(okJson({ status: 'listado', ...processosResponse }));
+    if (url.pathname === '/clientes') {
+      const nome = url.searchParams.get('nome_completo')?.toLowerCase();
+      const cpf = url.searchParams.get('cpf');
+      const clientes = CLIENTES.filter((c) =>
+        (!nome || c.nome_completo.toLowerCase().includes(nome)) && (!cpf || c.cpf.replace(/\D/g, '').includes(cpf)));
+      return Promise.resolve(okJson({ status: 'listado', clientes, total: clientes.length }));
+    }
+    if (url.pathname.startsWith('/clientes/')) {
+      const c = CLIENTES.find((x) => x.cliente_id === url.pathname.split('/')[2]);
+      return Promise.resolve(c ? okJson({ status: 'consultado', cliente: { ...c, id: c.cliente_id } }) : okJson({ detail: 'cliente nao encontrado' }, 404));
+    }
+    if (url.pathname === '/reclamados') {
+      const nome = url.searchParams.get('nome')?.toLowerCase();
+      const razao = url.searchParams.get('razao')?.toLowerCase();
+      const cpf = url.searchParams.get('cpf');
+      const cnpj = url.searchParams.get('cnpj');
+      const has = (v: string | null | undefined, q?: string | null) => !q || (v ?? '').toLowerCase().includes(q);
+      const hasDoc = (v: string | null | undefined, q?: string | null) => !q || (!!v && v.replace(/\D/g, '').includes(q));
+      const reclamados = RECLAMADOS.filter((r) =>
+        has(r.nome, nome) && has(r.razao, razao) && hasDoc(r.cpf, cpf) && hasDoc(r.cnpj, cnpj));
+      return Promise.resolve(okJson({ status: 'listado', reclamados, total: reclamados.length }));
+    }
+    if (url.pathname.startsWith('/reclamados/')) {
+      const r = RECLAMADOS.find((x) => x.reclamado_id === url.pathname.split('/')[2]);
+      return Promise.resolve(r ? okJson({ status: 'consultado', reclamado: { ...r, id: r.reclamado_id } }) : okJson({ detail: 'reclamado nao encontrado' }, 404));
+    }
     return Promise.resolve(okJson({ status: 'listado' }));
   }) as any;
 });
+
+const requests = (path: string): string[] =>
+  vi.mocked(global.fetch).mock.calls
+    .map(([u]) => decodeURIComponent(String(u)))
+    .filter((u) => u === path || u.startsWith(`${path}?`) || u.startsWith(`${path}/`));
 
 const processosRequests = (): string[] =>
   vi.mocked(global.fetch).mock.calls
@@ -162,5 +203,99 @@ describe('Relatórios', () => {
     processosResponse = { processos: [], total: 0 };
     renderPage('/relatorios?area=Penal');
     expect(await screen.findByText('Nenhum processo encontrado para os filtros informados.')).toBeInTheDocument();
+  });
+
+  test('digitar no Cliente busca no servidor e escolher grava id_cliente na URL', async () => {
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    fireEvent.focus(cliente);
+    fireEvent.change(cliente, { target: { value: 'mar' } });
+
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes?nome_completo=mar&limit=20'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Maria da Silva — ***.***.***-25' }));
+
+    await waitFor(() => expect(location()).toBe('/relatorios?id_cliente=c1'));
+    await waitFor(() => expect(processosRequests()).toContain('/processos?id_cliente=c1&limit=20&offset=0'));
+    expect(cliente).toHaveValue('Maria da Silva — ***.***.***-25');
+  });
+
+  test('Reclamado busca por documento em CPF e CNPJ e combina com Cliente e Área', async () => {
+    renderPage('/relatorios?id_cliente=c1&area=Trabalhista');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const reclamado = screen.getByRole('combobox', { name: 'Reclamado' });
+    fireEvent.focus(reclamado);
+    fireEvent.change(reclamado, { target: { value: '11.222' } });
+
+    await waitFor(() => {
+      expect(requests('/reclamados')).toContain('/reclamados?cpf=11222&limit=20');
+      expect(requests('/reclamados')).toContain('/reclamados?cnpj=11222&limit=20');
+    });
+    fireEvent.click(await screen.findByRole('option', { name: 'CONSTRUTORA ALFA LTDA — **.***.***/****-81' }));
+
+    await waitFor(() => expect(location()).toBe('/relatorios?id_cliente=c1&area=Trabalhista&id_reclamado=r1'));
+    await waitFor(() => expect(processosRequests())
+      .toContain('/processos?id_cliente=c1&id_reclamado=r1&area=Trabalhista&limit=20&offset=0'));
+  });
+
+  test('Reclamado busca o texto em nome e razão social', async () => {
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const reclamado = screen.getByRole('combobox', { name: 'Reclamado' });
+    fireEvent.focus(reclamado);
+    fireEvent.change(reclamado, { target: { value: 'joão' } });
+
+    await waitFor(() => {
+      expect(requests('/reclamados')).toContain('/reclamados?nome=joão&limit=20');
+      expect(requests('/reclamados')).toContain('/reclamados?razao=joão&limit=20');
+    });
+    expect(await screen.findByRole('option', { name: 'João Empregador — ***.***.***-09' })).toBeInTheDocument();
+  });
+
+  test('Cliente busca por CPF', async () => {
+    renderPage();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    fireEvent.focus(cliente);
+    fireEvent.change(cliente, { target: { value: '111.444' } });
+
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes?cpf=111444&limit=20'));
+    expect(await screen.findByRole('option', { name: 'José Pereira — ***.***.***-35' })).toBeInTheDocument();
+  });
+
+  test('a URL com ids mostra o rótulo das partes nos seletores', async () => {
+    renderPage('/relatorios?id_cliente=c2&id_reclamado=r1');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Cliente' }))
+      .toHaveValue('José Pereira — ***.***.***-35'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Reclamado' }))
+      .toHaveValue('CONSTRUTORA ALFA LTDA — **.***.***/****-81'));
+    expect(processosRequests()).toEqual(['/processos?id_cliente=c2&id_reclamado=r1&limit=20&offset=0']);
+  });
+
+  test('apagar o texto do Cliente tira o filtro e amplia o resultado', async () => {
+    renderPage('/relatorios?id_cliente=c1&area=Civel');
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    await waitFor(() => expect(cliente).toHaveValue('Maria da Silva — ***.***.***-25'));
+
+    fireEvent.change(cliente, { target: { value: '' } });
+
+    await waitFor(() => expect(location()).toBe('/relatorios?area=Civel'));
+    await waitFor(() => expect(processosRequests()).toContain('/processos?area=Civel&limit=20&offset=0'));
+  });
+
+  test('id de parte de outro Escritório não mostra rótulo nem dados', async () => {
+    processosResponse = { processos: [], total: 0 };
+    renderPage('/relatorios?id_cliente=outro-escritorio');
+
+    expect(await screen.findByText('Nenhum processo encontrado para os filtros informados.')).toBeInTheDocument();
+    await waitFor(() => expect(requests('/clientes')).toContain('/clientes/outro-escritorio'));
+    expect(screen.getByRole('combobox', { name: 'Cliente' })).toHaveValue('');
+    expect(processosRequests()).toEqual(['/processos?id_cliente=outro-escritorio&limit=20&offset=0']);
   });
 });
