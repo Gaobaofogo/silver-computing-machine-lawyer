@@ -11,9 +11,10 @@
  * Testid: o contexto emite `data-testid="office-context"` enquanto carrega
  * os vínculos, para permitir testes de loading state.
  */
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, ApiError } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
+import { useAuth } from '../features/auth/useAuth';
 
 export interface Office {
   id: string;
@@ -67,10 +68,21 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [vinculos, setVinculos] = useState<Vinculo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Vínculos pertencem a um usuário: recarrega quando a identidade autenticada muda
+  // (login sem refresh, logout, troca de usuário). Enquanto os dados carregados são
+  // de outro usuário, `loading` fica true já no render — senão o NoVinculoRedirect
+  // veria "autenticado sem vínculo" e mandaria para /welcome antes do refetch.
+  const { user } = useAuth();
+  const userKey = user?.user_id ?? null;
+  const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
+  const requestSeq = useRef(0);
 
   const refresh = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    const isStale = () => seq !== requestSeq.current;
     try {
       const body = await apiFetch<{ status: string; vinculos: Vinculo[] }>('/vinculos/me', { redirectOn401: false });
+      if (isStale()) return;
       const vins = body?.vinculos ?? [];
       setVinculos(vins);
       const ids = vins.map((v) => v.escritorio_id);
@@ -83,9 +95,11 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // silencioso: vínculo sem escritório legado
         }
       }
+      if (isStale()) return;
       setOffices(loadedOffices);
       setError(null);
     } catch (e) {
+      if (isStale()) return;
       if (e instanceof ApiError && e.status === 401) {
         setVinculos([]);
         setOffices([]);
@@ -93,11 +107,16 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setError(e instanceof Error ? e.message : 'Erro ao carregar escritórios');
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void refresh().then(() => { if (active) setLoadedFor(userKey); });
+    return () => { active = false; };
+  }, [refresh, userKey]);
 
   const setCurrentOffice = useCallback(async (id: string) => {
     try {
@@ -126,9 +145,11 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return { currentOffice: office, currentVinculo: target };
   }, [offices, vinculos]);
 
+  const effectiveLoading = loading || loadedFor !== userKey;
+
   const value = useMemo(() => ({
-    offices, currentOffice, currentVinculo, loading, error, setCurrentOffice, refresh,
-  }), [offices, currentOffice, currentVinculo, loading, error, setCurrentOffice, refresh]);
+    offices, currentOffice, currentVinculo, loading: effectiveLoading, error, setCurrentOffice, refresh,
+  }), [offices, currentOffice, currentVinculo, effectiveLoading, error, setCurrentOffice, refresh]);
 
   return (
     <OfficeContext.Provider value={value}>

@@ -76,12 +76,27 @@ describe('NoVinculoRedirect', () => {
     mockAuth({ user_id: 'u1', nome: 'User', role: 'advogado' }, false, true);
     mockOffice([], false);
 
-    // Teste unitário direto: sem Routes wrapper, verifica que o componente
-    // retorna elemento Navigate quando offices vazio e loading completo.
-    const { container } = renderWithRoute(<div data-testid="child">child</div>, '/processos');
-    expect(container.querySelector('div[data-testid="child"]')).not.toBeInTheDocument();
-    // Note: Navigate não tem testid direto; o comportamento real é validado
-    // por testes de integração. Aqui garantimos que não bloqueia rendering.
+    render(
+      <MemoryRouter initialEntries={['/processos']}>
+        <NoVinculoRedirect>
+          <Routes>
+            <Route path="/processos" element={<div data-testid="child">child</div>} />
+            <Route path="/welcome" element={<div data-testid="welcome-page">Bem-vindo</div>} />
+          </Routes>
+        </NoVinculoRedirect>
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('child')).not.toBeInTheDocument();
+    expect(screen.getByTestId('welcome-page')).toBeInTheDocument();
+  });
+
+  test('ACR-6: usuário sem vínculo já em /welcome vê a página (não um Navigate em branco)', () => {
+    mockAuth({ user_id: 'u1', nome: 'User', role: 'advogado' }, false, true);
+    mockOffice([], false);
+
+    renderWithRoute(<div data-testid="welcome-child">Bem-vindo ao Judis</div>, '/welcome');
+
+    expect(screen.getByTestId('welcome-child')).toBeInTheDocument();
   });
 
   test('ACR-6: usuário com vínculo válido renderiza children', () => {
