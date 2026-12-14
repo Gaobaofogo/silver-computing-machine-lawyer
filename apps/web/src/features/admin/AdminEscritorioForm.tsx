@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
@@ -128,10 +128,13 @@ export const AdminEscritorioForm: React.FC = () => {
     return options;
   }, [usersData, responsavelAtual]);
 
-  // Reset only after the users list settles, so the Responsável option exists when its value is set.
+  // Fills the form once per Escritório: a later refetch (e.g. after a logo upload/removal)
+  // must not discard unsaved edits. Waits for the users list so the Responsável option exists.
+  const preenchidoPara = useRef<string | null>(null);
   useEffect(() => {
     const e = existing?.escritorio;
-    if (!e || usersLoading) return;
+    if (!e || usersLoading || preenchidoPara.current === id) return;
+    preenchidoPara.current = id ?? null;
     reset({
       razao_social: e.razao_social,
       nome_fantasia: e.nome_fantasia,
@@ -142,7 +145,7 @@ export const AdminEscritorioForm: React.FC = () => {
       responsavel_id: e.responsavel_id ?? '',
       ...(Object.fromEntries(TEXTOS.map((t) => [t, e[t] ?? ''])) as Textos),
     });
-  }, [existing, usersLoading, reset]);
+  }, [existing, usersLoading, reset, id]);
 
   const onSubmit = async (data: FormData) => {
     setCarregando(true);
