@@ -3,7 +3,7 @@
 > **Nota**: Esta documentação complementa o conteúdo da Seção 13 de `docs/backend-patterns.md`, que foi removida e substituída por um ponteiro para o arquivo dedicado `docs/reports-best-practices.md`.
 
 ## Visão geral
-O sistema FastAPI gera PDFs programáticos via **ReportLab**, um endpoint por relatório sob `/reports` (Declaração de Hipossuficiência, Procuração, Contrato, Processos por Reclamado/Cliente e Relatório do Processo). Cada tipo de relatório tem sua própria URL específica com parâmetros definidos.
+O sistema FastAPI gera PDFs programáticos via **ReportLab**, um endpoint por relatório sob `/reports` (Declaração de Hipossuficiência, Procuração, Contrato, Processos por Reclamado/Cliente, Processos filtrados e Relatório do Processo). Cada tipo de relatório tem sua própria URL específica com parâmetros definidos.
 
 ## Formato sugerido de URL e parâmetros por tipo de relatório
 
@@ -120,6 +120,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - **Processos por Reclamado:** a fonte da verdade do layout (título "Processo por Reclamado", uma ficha indivisível por Processo com Rito, Reclamado e CPF/CNPJ, autor e CPF, Área, data de autuação, valor da causa, Nome do rito e Observações do **Processo**, rodapé com a data por extenso e "Página X de Y", páginas de continuação com o título e sem timbre, e coordenadas) é a spec [`docs/specs/processos-por-reclamado.md`](specs/processos-por-reclamado.md), conferida contra `docs/specs/RptProcessosPorReclamadoIndividual.pdf`. Timbre, fontes, rodapé e paginação vêm do módulo compartilhado `access_report`.
 - **Relatório do Processo:** uma página com a ficha de um único Processo (cabeçalho "Ação sobre {Área} - Rito {Rito}", número, autor e réu com documentos, Área, data de autuação, valor da causa, Nome do rito e Observações, rodapé com a data por extenso e "Página 1 de 1"). Spec [`docs/specs/relatorio-processo.md`](specs/relatorio-processo.md), conferida contra `docs/specs/RptProcessoPorCliente.pdf`; layout em `services/relatorio_processo.py`.
 - **Processos por Cliente:** variante do Processos por Reclamado, com o título "Processo por Cliente" (página 1 e continuações) e só os Processos do Reclamado cujo autor é o Cliente escolhido; o resto do layout é idêntico. Spec [`docs/specs/processos-por-cliente.md`](specs/processos-por-cliente.md).
+- **Processos filtrados (`/reports/processos`):** reaproveita as fichas do Processos por Reclamado, com linha opcional de filtros sob o título e, no caso só-Cliente, subtítulo por Reclamado. Ver "Endpoint dos Processos filtrados" abaixo e a spec [`docs/specs/relatorios-processos-por-parte.md`](specs/relatorios-processos-por-parte.md).
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
@@ -136,7 +137,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - [ ] Data/hora `DD/MM/AAAA HH:MM:SS` no fuso `America/Fortaleza`
 - [ ] Botão frontend na lista (`/clientes`), `fetch` GET, download automático via `Content-Disposition: attachment`
 - [ ] Acessibilidade: `aria-label`, loading state, toast de sucesso/erro
-- [ ] Testes: 200 + PDF válido, 422 UUID inválido, 404 cross-tenant, conteúdo PDF validado
+- [ ] Testes: 200 + PDF válido, UUID inválido (422 no path; 400 em filtros de query string, como `GET /reports/processos`), 404 cross-tenant, conteúdo PDF validado
 
 ---
 
@@ -286,9 +287,39 @@ Variante do Processos por Reclamado (spec [`docs/specs/processos-por-cliente.md`
 ### Auditoria LGPD
 As duas rotas ficam sob `/reports`: cada requisição grava uma linha em `logs_acesso` só com metadados.
 
+## Endpoint dos Processos filtrados
+
+Relatório da tela `/relatorios` (spec [`docs/specs/relatorios-processos-por-parte.md`](specs/relatorios-processos-por-parte.md)). Usa a mesma validação e a mesma consulta de `GET /processos` (sem paginação), para que a tabela e o PDF nunca divirjam. As decisões (variante, ordem, agrupamento) ficam em `services/relatorio_processos_filtrados.py`; o desenho, em `services/processos_por_reclamado.py`.
+
+### URL e Parâmetros
+- **GET** `/reports/processos?id_cliente=&id_reclamado=&area=&rito=&data_autuacao_de=&data_autuacao_ate=`, todos opcionais e combinados com E. Datas em `YYYY-MM-DD`; `area`/`rito` são os valores dos enums.
+- **Autorização:** qualquer vínculo (`require_vinculo()`). Para `assistente` o **Valor da causa** sai em branco (o rótulo fica).
+- **Ordem das fichas:** `data_autua` desc (nulas por último), depois `created_at` asc, como nos outros relatórios de Processos.
+
+### Layouts (pelas partes filtradas)
+
+| `id_cliente` | `id_reclamado` | Título | Corpo | Arquivo |
+|---|---|---|---|---|
+| — | sim | "Processo por Reclamado" | uma ficha por Processo | `processos_por_reclamado_{id_reclamado}.pdf` |
+| sim | sim | "Processo por Cliente" | uma ficha por Processo | `processos_por_cliente_{id_cliente}_{id_reclamado}.pdf` |
+| sim | — | "Processos por Cliente" | agrupado por Reclamado: subtítulo (nome e documento) por grupo, grupos em ordem alfabética do nome de exibição; o subtítulo nunca fica sozinho no pé da página | `processos_por_cliente_{id_cliente}.pdf` |
+| — | — | "Relatório de Processos" | uma ficha por Processo, cada uma com o seu Reclamado | `relatorio_processos.pdf` |
+
+**Linha de filtros:** com Área, Rito ou período, sai uma linha sob o título, só com o que foi informado, ex.: "Área: Trabalhista · Rito: Ordinário · Autuação de 01/01/2025 até 31/12/2025" (ou "Autuação a partir de …" / "Autuação até …"). Sem esses filtros não há linha e o PDF fica igual ao do Access.
+
+### Respostas
+- **200** `application/pdf`, `Content-Disposition: attachment; filename=…` (tabela acima).
+- **400** mesmas mensagens de `GET /processos`: "id_cliente em formato inválido"; "id_reclamado em formato inválido"; "area invalida"; "rito invalida"; "data_autuacao_de invalida (YYYY-MM-DD)" (idem `_ate`); "data_autuacao_de nao pode ser maior que data_autuacao_ate". Aqui o UUID malformado é **400**, não 422, porque é filtro de query string, como em `GET /processos`.
+- **403** sem vínculo.
+- **404** "Cliente não encontrado ou não pertence ao seu escritório"; "Reclamado não encontrado ou não pertence ao seu escritório"; "Nenhum processo encontrado para os filtros informados"; "Escritório do usuário não encontrado".
+- **500** "Não foi possível decifrar os dados sensíveis do reclamado" ou "… do cliente".
+
+### Auditoria LGPD
+A rota fica sob `/reports`: cada requisição grava uma linha em `logs_acesso` só com metadados.
+
+
 ### Tarefas Futuras
 - Implementar repositórios reais para busca de clientes, reclamados e movimentos.
-- Adicionar suporte a filtros de data (`data_autuacao_de`, `data_autuacao_ate`).
 - Implementar paginação real no PDF (múltiplas páginas para grandes conjuntos).
 - Adicionar relatórios adicionais: lista de clientes, movimentações processuais individuais.
 - Permitir download via S3 ou armazenamento de arquivos gerados.

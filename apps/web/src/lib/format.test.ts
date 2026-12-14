@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { formatDate } from './format';
+import { clienteLabel, formatBRL, formatDate, reclamadoLabel } from './format';
 
 describe('formatDate', () => {
   test('data ISO sem hora vira dd/mm/aaaa sem deslocar o dia pelo fuso', () => {
@@ -18,5 +18,31 @@ describe('formatDate', () => {
 
   test('texto que não é data volta como veio', () => {
     expect(formatDate('ontem')).toBe('ontem');
+  });
+});
+
+describe('formatBRL', () => {
+  test('valor da API vira reais em pt-BR', () => {
+    expect(formatBRL('15000.50')).toMatch(/^R\$\s15\.000,50$/);
+  });
+
+  test('ausente ou vazio vira null', () => {
+    expect(formatBRL(null)).toBeNull();
+    expect(formatBRL(undefined)).toBeNull();
+    expect(formatBRL('')).toBeNull();
+  });
+});
+
+describe('rótulos das partes', () => {
+  test('Cliente: nome e CPF mascarado', () => {
+    expect(clienteLabel({ nome_completo: 'Maria da Silva', cpf: '529.982.247-25' }))
+      .toBe('Maria da Silva — ***.***.***-25');
+  });
+
+  test('Reclamado PJ usa a razão social e o CNPJ; PF o nome e o CPF', () => {
+    expect(reclamadoLabel({ tipo: 'pj', razao: 'ALFA LTDA', cnpj: '11.222.333/0001-81' }))
+      .toBe('ALFA LTDA — **.***.***/****-81');
+    expect(reclamadoLabel({ tipo: 'pf', nome: 'João', cpf: '123.456.789-09' }))
+      .toBe('João — ***.***.***-09');
   });
 });

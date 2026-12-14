@@ -16,6 +16,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch, ApiError } from '../../lib/api';
+import { formatBRL } from '../../lib/format';
 import { AREA_LABELS, RITO_LABELS } from '../../types/api';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
@@ -40,8 +41,6 @@ interface Movimento {
 const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) =>
   value ? <Badge tone={processoStatusTone(value)}>{processoStatusLabel(value)}</Badge> : null;
 
-const money = (v: string | null) =>
-  v == null ? null : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const label = <K extends string>(labels: Record<K, string>, v: string) => labels[v as K] ?? v;
 
 const processoKey = (id: string) => ['processo', id] as const;
@@ -164,7 +163,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
                       { term: 'Rito', value: label(RITO_LABELS, processo.id_rito), testId: 'rito' },
                       { term: 'Data de autuação', value: processo.data_autua, testId: 'data_autua' },
                       ...(podeValorCausa
-                        ? [{ term: 'Valor da causa', value: money(processo.valor_causa), testId: 'valor_causa' }]
+                        ? [{ term: 'Valor da causa', value: formatBRL(processo.valor_causa), testId: 'valor_causa' }]
                         : []),
                       { term: 'Observação', value: processo.observacao, fullWidth: true, testId: 'observacao' },
                     ]}

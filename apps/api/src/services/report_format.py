@@ -9,6 +9,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from apps.api.src.domain.filtros_processos import FiltrosProcessos
 from apps.api.src.models.cliente import Endereco, EstadoCivil
 
 
@@ -151,3 +152,24 @@ def format_data_extenso(data: date) -> str:
     """date → "quarta-feira, 9 de dezembro de 2026" (tabelas fixas, sem `locale`)."""
     return (f"{_DIAS_DA_SEMANA[data.weekday()]}, {data.day} de "
             f"{_MESES[data.month - 1]} de {data.year}")
+
+
+def format_filtros_processos(filtros: FiltrosProcessos) -> str:
+    """Área, Rito e período de `filtros` → "Área: … · Rito: … · Autuação de DD/MM/AAAA até DD/MM/AAAA".
+
+    Só as partes informadas (as partes do Processo não entram); nenhum desses
+    filtros → vazio (sem linha no relatório).
+    """
+    de, ate = filtros.de, filtros.ate
+    partes = []
+    if filtros.area is not None:
+        partes.append(f"Área: {format_area(filtros.area)}")
+    if filtros.rito is not None:
+        partes.append(f"Rito: {format_rito(filtros.rito)}")
+    if de and ate:
+        partes.append(f"Autuação de {format_data(de)} até {format_data(ate)}")
+    elif de:
+        partes.append(f"Autuação a partir de {format_data(de)}")
+    elif ate:
+        partes.append(f"Autuação até {format_data(ate)}")
+    return " · ".join(partes)

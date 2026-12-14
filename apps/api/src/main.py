@@ -30,7 +30,7 @@ from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSch
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
-    list_processos, list_processos_do_cliente, list_processos_do_reclamado,
+    list_processos, nomes_das_partes, partes_dos_processos, list_processos_do_cliente, list_processos_do_reclamado,
     list_reclamados_do_cliente,
     create_cliente, delete_cliente, get_cliente, update_cliente, list_clientes,
     create_reclamado, delete_reclamado, get_reclamado, update_reclamado, list_reclamados,
@@ -77,16 +77,18 @@ from apps.api.src.services.access_report import (
     build_textos_contrato,
     build_timbre,
     read_escritorio_logo,
-    reclamado_display_name,
 )
+from apps.api.src.domain.partes import reclamado_display_name
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
 from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
     TITLE_POR_CLIENTE,
-    generate_processos_por_reclamado,
+    generate_relatorio_processos,
 )
+from apps.api.src.services.relatorio_processos_filtrados import gerar_relatorio_processos
+from apps.api.src.domain.filtros_processos import FiltrosProcessos
 from apps.api.src.services.relatorio_processo import generate_relatorio_processo
 from apps.api.src.services.report_format import format_area, format_rito
 
@@ -159,12 +161,15 @@ def _parte_do_escritorio(db, get_parte, parte_id, user):
     return parte
 
 
-def _parse_uuid(value: str, field: str) -> UUID:
-    """UUID do parâmetro `field`, ou 422 "<field> em formato inválido"."""
+def _parse_uuid(value: str, field: str, status_code: int = 422) -> UUID:
+    """UUID do parâmetro `field`, ou `status_code` "<field> em formato inválido".
+
+    422 nos ids de path dos relatórios; 400 nos filtros de query string de Processos.
+    """
     try:
         return UUID(value)
     except (ValueError, AttributeError):
-        raise HTTPException(status_code=422, detail=f"{field} em formato inválido")
+        raise HTTPException(status_code=status_code, detail=f"{field} em formato inválido")
 
 
 def _get_cliente_do_escritorio(db, cliente_uuid: UUID, user):
@@ -346,28 +351,14 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
-@app.get("/processos", dependencies=[Depends(require_vinculo())])
-def listar_processos(
-    area: str | None = None,
-    rito: str | None = None,
-    data_autuacao_de: str | None = None,
-    data_autuacao_ate: str | None = None,
-    id_reclamado: str | None = None,
-    cliente: str | None = None,
-    reclamado: str | None = None,
-    page: Pagination = Depends(pagination),
-    user=Depends(current_user),
-    db: Session = Depends(get_db),
-):
-    """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
-    primeiro e paginados (`pagination`)."""
-    from datetime import date as _date
+def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado):
+    """Valida os filtros de Processos; 400 com mensagem em português se algum for inválido."""
     from apps.api.src.models.processo import Area, Rito
     de = ate = None
     for nome, valor in (("de", data_autuacao_de), ("ate", data_autuacao_ate)):
         if valor:
             try:
-                parseado = _date.fromisoformat(valor)
+                parseado = date.fromisoformat(valor)
             except ValueError:
                 raise HTTPException(status_code=400, detail=f"data_autuacao_{nome} invalida (YYYY-MM-DD)")
             if nome == "de":
@@ -388,15 +379,40 @@ def listar_processos(
             rito_enum = Rito(rito)
         except ValueError:
             raise HTTPException(status_code=400, detail="rito invalida")
+    for nome, valor in (("id_cliente", id_cliente), ("id_reclamado", id_reclamado)):
+        if valor is not None:
+            _parse_uuid(valor, nome, status_code=400)
+    return FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente, id_reclamado)
+
+
+@app.get("/processos", dependencies=[Depends(require_vinculo())])
+def listar_processos(
+    area: str | None = None,
+    rito: str | None = None,
+    data_autuacao_de: str | None = None,
+    data_autuacao_ate: str | None = None,
+    id_reclamado: str | None = None,
+    id_cliente: str | None = None,
+    cliente: str | None = None,
+    reclamado: str | None = None,
+    page: Pagination = Depends(pagination),
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
+    primeiro e paginados (`pagination`)."""
+    filtros = _filtros_de_processos(
+        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+    )
     rows, total = list_processos(
-        db, user["escritorio_id"], area=area_enum, rito=rito_enum,
-        data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
+        db, user["escritorio_id"], **filtros.como_kwargs(),
         cliente=cliente, reclamado=reclamado,
         limit=page.limit, offset=page.offset,
     )
+    nomes = nomes_das_partes(db, user["escritorio_id"], rows)
     processos = []
     for row in rows:
-        item = {**processo_to_dict(row), "id": row.processo_id}
+        item = {**processo_to_dict(row), **nomes[row.processo_id], "id": row.processo_id}
         if user["role"] == "assistente":
             item.pop("valor_causa", None)
         processos.append(item)
@@ -1025,8 +1041,8 @@ def _processos_por_reclamado_pdf(db, store, user, reclamado, processos, titulo: 
         )
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
-    pdf_bytes = generate_processos_por_reclamado(
-        _timbre_do_escritorio(escritorio, store), dados_reclamado, dados_processos,
+    pdf_bytes = generate_relatorio_processos(
+        _timbre_do_escritorio(escritorio, store), [(dados_reclamado, d) for d in dados_processos],
         _agora_fortaleza(), titulo=titulo,
     )
     return _pdf_attachment(pdf_bytes, filename)
@@ -1104,6 +1120,48 @@ def relatorio_processos_por_cliente(
         db, store, user, reclamado, processos, TITLE_POR_CLIENTE,
         f"processos_por_cliente_{cliente_uuid}_{reclamado_uuid}.pdf",
     )
+
+
+@app.get("/reports/processos", dependencies=[Depends(require_vinculo())])
+def relatorio_processos(
+    id_cliente: str | None = None,
+    id_reclamado: str | None = None,
+    area: str | None = None,
+    rito: str | None = None,
+    data_autuacao_de: str | None = None,
+    data_autuacao_ate: str | None = None,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
+):
+    """Gera o relatório dos Processos filtrados em PDF (qualquer vínculo).
+
+    Mesmos filtros e mesma consulta de `GET /processos` (sem paginação), para a
+    tabela de /relatorios e o PDF nunca divergirem. Título e nome do arquivo
+    dependem das partes filtradas; Área, Rito e período saem numa linha sob o título.
+    """
+    filtros = _filtros_de_processos(
+        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+    )
+    if id_reclamado is not None:
+        _get_reclamado_do_escritorio(db, UUID(id_reclamado), user)
+    if id_cliente is not None:
+        _get_cliente_do_escritorio(db, UUID(id_cliente), user)
+
+    processos, _ = list_processos(db, user["escritorio_id"], **filtros.como_kwargs())
+    if not processos:
+        raise HTTPException(status_code=404, detail="Nenhum processo encontrado para os filtros informados")
+
+    escritorio = _get_escritorio_do_usuario(db, user)
+    clientes, reclamados = partes_dos_processos(db, user["escritorio_id"], processos)
+    try:
+        relatorio = gerar_relatorio_processos(
+            _timbre_do_escritorio(escritorio, store), processos, clientes, reclamados, filtros,
+            _agora_fortaleza(), mostrar_valor_causa=user["role"] != "assistente",
+        )
+    except UnreadablePartyError as exc:
+        raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
+    return _pdf_attachment(relatorio.pdf, relatorio.filename)
 
 
 @app.get("/reports/processo/{id_processo}", dependencies=[Depends(require_vinculo())])
