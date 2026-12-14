@@ -4,11 +4,51 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { apiFetch, ApiError } from '../../lib/api';
 import { useUsers } from './useUsers';
-import { Field, SelectField, masks, minLength, type SelectOption } from '../../fields';
+import { Field, SelectField, TextareaField, masks, minLength, type SelectOption } from '../../fields';
 import { useToast } from '../../ui/Toast';
 import { EscritorioLogo } from './EscritorioLogo';
 
-interface FormData {
+/** Os nove textos do Escritório que os relatórios imprimem. */
+const TEXTOS = [
+  'declaracao_hipossuficiencia',
+  'outorgado',
+  'contratado',
+  'atividade',
+  'das_despesas',
+  'atos_processuais',
+  'honorarios',
+  'duracao_e_rescisao',
+  'foro',
+] as const;
+type Texto = (typeof TEXTOS)[number];
+
+/** Grupos do formulário: documento → (campo, rótulo, seção onde imprime). */
+const GRUPOS_DE_TEXTO: { documento: string; campos: { name: Texto; label: string; secao: string }[] }[] = [
+  {
+    documento: 'Declaração de Hipossuficiência',
+    campos: [{ name: 'declaracao_hipossuficiencia', label: 'Declaração de Hipossuficiência', secao: 'o corpo da Declaração de Hipossuficiência' }],
+  },
+  {
+    documento: 'Procuração',
+    campos: [{ name: 'outorgado', label: 'Outorgado', secao: '"2 - OUTORGADO" da Procuração' }],
+  },
+  {
+    documento: 'Contrato',
+    campos: [
+      { name: 'contratado', label: 'Contratado', secao: '"CONTRATADO" do Contrato' },
+      { name: 'atividade', label: 'Atividade', secao: '"3 - ATIVIDADE" do Contrato' },
+      { name: 'das_despesas', label: 'Das Despesas', secao: '"4 - DAS DESPESAS" do Contrato' },
+      { name: 'atos_processuais', label: 'Atos Processuais', secao: '"5 - ATOS PROCESSUAIS" do Contrato' },
+      { name: 'honorarios', label: 'Honorários', secao: '"6 - HONORÁRIOS" do Contrato' },
+      { name: 'duracao_e_rescisao', label: 'Duração e Rescisão', secao: '"7 - DURAÇÃO E RESCISÃO" do Contrato' },
+      { name: 'foro', label: 'Foro', secao: '"8 - FORO" do Contrato' },
+    ],
+  },
+];
+
+type Textos = Record<Texto, string>;
+
+interface FormData extends Textos {
   razao_social: string;
   nome_fantasia: string;
   cnpj: string;
@@ -33,7 +73,7 @@ interface EscritorioResponse {
     /** Caminho da API para o logo (`/escritorios/{id}/logo`) ou null sem logo. */
     logo_url?: string | null;
     updated_at?: string | null;
-  };
+  } & Record<Texto, string | null>;
 }
 
 const EMPTY_FORM: FormData = {
@@ -44,6 +84,7 @@ const EMPTY_FORM: FormData = {
   telefone: '',
   email: '',
   responsavel_id: '',
+  ...(Object.fromEntries(TEXTOS.map((t) => [t, ''])) as Textos),
 };
 
 /** Campos opcionais em branco vão como null: o backend rejeita '' (tamanho mínimo). */
@@ -51,6 +92,8 @@ const toPayload = (data: FormData) => ({
   ...data,
   telefone: data.telefone.trim() || null,
   email: data.email.trim() || null,
+  // Textos vão como escritos; em branco (ou só espaços) vira null.
+  ...Object.fromEntries(TEXTOS.map((t) => [t, data[t].trim() ? data[t] : null])),
 });
 
 export const AdminEscritorioForm: React.FC = () => {
@@ -97,6 +140,7 @@ export const AdminEscritorioForm: React.FC = () => {
       telefone: masks.telefone.format(e.telefone ?? ''),
       email: e.email ?? '',
       responsavel_id: e.responsavel_id ?? '',
+      ...(Object.fromEntries(TEXTOS.map((t) => [t, e[t] ?? ''])) as Textos),
     });
   }, [existing, usersLoading, reset]);
 
@@ -162,6 +206,21 @@ export const AdminEscritorioForm: React.FC = () => {
           logoUrl={existing?.escritorio?.logo_url}
           updatedAt={existing?.escritorio?.updated_at}
         />
+
+        {GRUPOS_DE_TEXTO.map(({ documento, campos }) => (
+          <fieldset key={documento} className="space-y-4">
+            <legend className="text-sm font-semibold text-text">{documento}</legend>
+            {campos.map(({ name, label, secao }) => (
+              <TextareaField
+                key={name}
+                name={name}
+                label={label}
+                rows={name === 'honorarios' ? 10 : 5}
+                hint={`Imprime em ${secao}. Se ficar vazio, imprime a seção vazia.`}
+              />
+            ))}
+          </fieldset>
+        ))}
 
         <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
           {carregando ? 'Salvando...' : 'Salvar'}

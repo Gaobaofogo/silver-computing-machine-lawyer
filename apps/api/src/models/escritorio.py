@@ -7,6 +7,7 @@ Cada Escritório pertence a exatamente um Admin criador.
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
+from sqlalchemy import Column, Text
 from sqlmodel import Field, SQLModel
 
 
@@ -32,6 +33,21 @@ class Cnpj:
         return hash(("Cnpj", self.valor))
 
 
+# Os nove textos do Escritório que os relatórios imprimem (spec
+# escritorio-logo-e-textos-de-relatorio).
+TEXTOS_ESCRITORIO = (
+    "declaracao_hipossuficiencia",
+    "outorgado",
+    "contratado",
+    "atividade",
+    "das_despesas",
+    "atos_processuais",
+    "honorarios",
+    "duracao_e_rescisao",
+    "foro",
+)
+
+
 class Escritorio(SQLModel, table=True):
     __tablename__ = "escritorios"
 
@@ -46,6 +62,17 @@ class Escritorio(SQLModel, table=True):
     # Chave do logo no armazenamento de objetos (ADR-0013), nunca os bytes;
     # convenção `escritorios/<escritorio_id>/logo`. Nunca exposta na API.
     logo: str | None = Field(default=None, max_length=200)
+    # Textos livres dos relatórios (sem limite, não cifrados: boilerplate do
+    # escritório não é dado pessoal — ADR-0009).
+    declaracao_hipossuficiencia: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    outorgado: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    contratado: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    atividade: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    das_despesas: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    atos_processuais: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    honorarios: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    duracao_e_rescisao: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    foro: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),

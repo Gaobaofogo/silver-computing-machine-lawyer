@@ -259,20 +259,31 @@ classDiagram
 - **Processos por Reclamado** é o relatório (PDF) que lista todos os **Processos** do Escritório contra **um Reclamado**, cada um com seu **CadastroCliente** (autor) e CPF. Qualquer **Vínculo** (`advogado` ou `assistente`) pode emiti-lo; para `assistente` o valor da causa sai em branco.
 - **Processos por Cliente** é o relatório **Processos por Reclamado** (PDF, título "Processo por Cliente") restrito aos **Processos** de **um Reclamado** cujo autor é **um CadastroCliente**. Qualquer **Vínculo** pode emiti-lo; para `assistente` o valor da causa sai em branco.
 
-#### 6.1.1 Descrição dos atributos — `Escritório`
+#### 6.1.1 Descrição dos atributos — `Escritorio`
 
-| Atributo | Tipo | Mult. | Range | Descrição |
+Os **textos do Escritório** são texto livre, sem limite de tamanho e sem cifra (texto padrão do escritório não é dado pessoal — ADR-0009). Saem impressos como escritos; cada quebra de linha vira um parágrafo; texto vazio (ou só espaços) é `null` e imprime o título da seção sem corpo. Escritórios novos começam com todos os textos `null`; os que já existiam receberam na migração os textos que os relatórios imprimiam fixos (spec `escritorio-logo-e-textos-de-relatorio`).
+
+| Atributo | Tipo | Mult. | Range | Descrição / onde é usado |
 |---|---|---|---|---|
-| `escritorioId` | UUID | 1 | — | Identificador do Escritório (tenant, ADR-0008). |
-| `razaoSocial` | String | 1 | 2..100 | Razão social. |
-| `nomeFantasia` | String | 1 | 2..100 | Nome fantasia; impresso no timbre dos relatórios. |
-| `cnpj` | Cnpj | 1 | 99.999.999/9999-99 | CNPJ, cifrado em repouso (ADR-0009). |
-| `endereco` | String | 1 | 3..200 | Endereço; impresso no timbre dos relatórios. |
-| `telefone` | String | 0..1 | 8..20 | Telefone; impresso no timbre dos relatórios. |
-| `email` | String | 0..1 | 5..120 | E-mail; impresso no timbre dos relatórios. |
-| `responsavelId` | UUID | 1 | — | Admin criador e responsável pelo Escritório. |
-| `logo` | Imagem | 0..1 | PNG ou JPEG, ≤ 2 MB | **Logo** do Escritório, impresso no timbre de todos os relatórios. Guardado no armazenamento de objetos (ADR-0013) sob a chave `escritorios/<escritorioId>/logo`; a API o serve só a membros do Escritório e ao admin. Enviado, substituído e removido pelo admin no formulário do Escritório. |
-| `createdAt` / `updatedAt` | DateTime | 1 | — | Auditoria de criação/alteração. |
+| `escritorioId` | UUID | 1 | — | Identificador da raiz do agregado (tenant, ADR-0008). |
+| `razaoSocial` | String | 1 | 2..100 | Razão social. Timbre dos relatórios. |
+| `nomeFantasia` | String | 1 | 2..100 | Nome fantasia. Timbre dos relatórios. |
+| `cnpj` | Cnpj | 1 | — | CNPJ do escritório, cifrado em repouso (ADR-0009). |
+| `endereco` | String | 1 | 3..200 | Endereço. Timbre dos relatórios. |
+| `telefone` | String | 0..1 | 8..20 | Telefone. Timbre dos relatórios. |
+| `email` | String | 0..1 | 5..120 | E-mail. Timbre dos relatórios. |
+| `responsavelId` | UUID | 1 | — | Admin criador/responsável pelo Escritório. |
+| `logo` | Imagem | 0..1 | PNG ou JPEG, ≤ 2 MB | **Logo** do Escritório: timbre de todos os relatórios. Guardado no armazenamento de objetos (ADR-0013) sob a chave `escritorios/<escritorioId>/logo` (o banco guarda só a chave); a API o serve só a membros do Escritório e ao admin. Enviado, substituído e removido pelo admin no formulário do Escritório. |
+| `declaracaoHipossuficiencia` | Texto | 0..1 | — | **Declaração de Hipossuficiência**: corpo da declaração. |
+| `outorgado` | Texto | 0..1 | — | **Procuração por Cliente**: corpo de "2 - OUTORGADO" (texto de qualificação do outorgado). |
+| `contratado` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "CONTRATADO" (texto de qualificação do Contratado). |
+| `atividade` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "3 - ATIVIDADE". |
+| `dasDespesas` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "4 - DAS DESPESAS". |
+| `atosProcessuais` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "5 - ATOS PROCESSUAIS". |
+| `honorarios` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "6 - HONORÁRIOS" (substitui a frase de abertura e a tabela). |
+| `duracaoERescisao` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "7 - DURAÇÃO E RESCISÃO". |
+| `foro` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "8 - FORO". |
+| `createdAt`, `updatedAt` | DateTime | 1 | — | Auditoria de criação/alteração. |
 
 ### 6.2 Modelo detalhado — namespace `Processos`
 
