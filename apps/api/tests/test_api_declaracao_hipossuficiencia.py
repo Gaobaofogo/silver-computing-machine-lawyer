@@ -39,9 +39,11 @@ LABELS = [
 ]
 
 
-def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone):
+def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone,
+                     declaracao_hipossuficiencia=DECLARACAO):
     with Session(database.engine) as s:
         s.add(Escritorio(
+            declaracao_hipossuficiencia=declaracao_hipossuficiencia,
             escritorio_id=UUID(escritorio_id),
             razao_social=f"{nome_fantasia} Ltda",
             nome_fantasia=nome_fantasia,
@@ -193,6 +195,54 @@ def test_declaracao_exata_e_linha_de_data(pdf_referencia):
     assert DECLARACAO in texto
     assert re.search(r"Mossoró - RN, \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}", texto)
     assert "Eu, " not in texto
+
+
+def _declaracao_com_texto(texto):
+    """PDF da Declaração emitida por um Escritório com o texto dado."""
+    _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "Rua Outra, 10 - Natal - RN",
+                     "(84) 98888-7777", declaracao_hipossuficiencia=texto)
+    _login_como(ESCRITORIO_B)
+    client = TestClient(app)
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def test_declaracao_vem_do_texto_do_escritorio():
+    texto = _normaliza(_texto(_declaracao_com_texto(
+        "Declaro, sob as penas da lei, que sou pobre na forma da lei & não posso custear o processo."
+    )))
+    assert "Declaro, sob as penas da lei, que sou pobre na forma da lei & não posso custear o processo." in texto
+    assert DECLARACAO not in texto
+
+
+def test_quebras_de_linha_viram_paragrafos_separados():
+    pdf = _declaracao_com_texto(
+        "Primeiro parágrafo da declaração.\r\n\n   \n  Segundo parágrafo da declaração.  \nTerceiro parágrafo."
+    )
+    trechos = _trechos(pdf)
+    linhas = [(y, t) for _, y, _, t in trechos if "parágrafo" in t]
+    assert [t for _, t in linhas] == [
+        "Primeiro parágrafo da declaração.",
+        "Segundo parágrafo da declaração.",
+        "Terceiro parágrafo.",
+    ]
+    ys = [y for y, _ in linhas]
+    assert ys == sorted(set(ys))
+    # Linha em branco descartada: o espaço entre parágrafos é sempre o mesmo.
+    assert ys[1] - ys[0] == pytest.approx(ys[2] - ys[1])
+    assert _y_de(trechos, "Terceiro parágrafo.") < _y_de(trechos, "Mossoró - RN,")
+
+
+def test_escritorio_sem_texto_gera_declaracao_sem_corpo():
+    pdf = _declaracao_com_texto(None)
+    texto = _normaliza(_texto(pdf))
+    assert "Declaro" not in texto
+    assert "DECLARAÇÃODEHIPOSSUFICIÊNCIA" in texto.replace(" ", "")
+    assert re.search(r"Mossoró - RN, \d{2}/\d{2}/\d{4}", texto)
+    nomes = [t for _, _, _, t in _trechos(pdf) if t == "Carlos Drumond de Andrade"]
+    assert len(nomes) == 2  # ficha + assinante
 
 
 def test_ordem_de_leitura(pdf_referencia):
@@ -349,7 +399,7 @@ def test_observacoes_longas_continuam_em_segunda_pagina_com_titulo(client):
 
     assert pos("Declaro para os fins de direito") < pos("Mossoró - RN,") < max(nomes)
 
-# --- Logo via REPORT_LOGO_PATH (ticket 03) ---------------------------------
+# --- Logo do Escritório no armazenamento de objetos ---------------------------
 
 
 def _imagens_desenhadas(pdf_bytes):
@@ -369,17 +419,8 @@ def _imagens_desenhadas(pdf_bytes):
     return desenhos
 
 
-@pytest.fixture
-def logo_png(tmp_path):
-    from PIL import Image
-
-    caminho = tmp_path / "logo.png"
-    Image.new("RGB", (40, 25), (90, 90, 90)).save(caminho)
-    return caminho
-
-
-def test_logo_configurado_aparece_uma_vez_acima_do_nome_do_escritorio(client, logo_png, monkeypatch):
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo_png))
+def test_logo_do_escritorio_aparece_uma_vez_acima_do_nome_do_escritorio(client, com_logo):
+    com_logo(ESCRITORIO_A)
     cid = _criar_cliente(client, _cliente_referencia())
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
@@ -391,16 +432,16 @@ def test_logo_configurado_aparece_uma_vez_acima_do_nome_do_escritorio(client, lo
     assert y_topo_logo < y_nome
 
 
-@pytest.mark.parametrize("logo", ["nao-configurado", "inexistente", "nao-e-imagem"])
-def test_sem_logo_valido_gera_uma_pagina_sem_imagem_e_timbre_sobe(client, tmp_path, monkeypatch, logo):
-    if logo == "nao-configurado":
-        monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
-    elif logo == "inexistente":
-        monkeypatch.setenv("REPORT_LOGO_PATH", str(tmp_path / "nao-existe.png"))
-    else:
-        lixo = tmp_path / "logo.png"
-        lixo.write_bytes(b"isto nao e uma imagem")
-        monkeypatch.setenv("REPORT_LOGO_PATH", str(lixo))
+@pytest.mark.parametrize("logo", ["sem-logo", "objeto-ausente", "nao-e-imagem", "storage-fora-do-ar"])
+def test_sem_logo_valido_gera_uma_pagina_sem_imagem_e_timbre_sobe(client, com_logo, object_store, request, logo):
+    if logo == "objeto-ausente":
+        com_logo(ESCRITORIO_A)
+        object_store.objects.clear()
+    elif logo == "nao-e-imagem":
+        com_logo(ESCRITORIO_A, b"isto nao e uma imagem")
+    elif logo == "storage-fora-do-ar":
+        com_logo(ESCRITORIO_A)
+        request.getfixturevalue("storage_fora_do_ar")
     cid = _criar_cliente(client, _cliente_referencia())
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
@@ -425,10 +466,10 @@ def _centros_x_das_imagens(pdf_bytes):
     return centros
 
 
-def test_logo_fica_centralizado_no_eixo_do_timbre(client, logo_png, monkeypatch):
+def test_logo_fica_centralizado_no_eixo_do_timbre(client, com_logo):
     # Eixo das réguas do Access (42,5 → 558,6 pt), não o meio da folha (297,6 pt).
     eixo_timbre = (42.5 + 558.6) / 2
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo_png))
+    com_logo(ESCRITORIO_A)
     cid = _criar_cliente(client, _cliente_referencia())
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
@@ -436,14 +477,14 @@ def test_logo_fica_centralizado_no_eixo_do_timbre(client, logo_png, monkeypatch)
     assert abs(centro_x - eixo_timbre) < 0.5, centro_x
 
 
-def test_logo_ilegivel_registra_aviso(client, tmp_path, monkeypatch, caplog):
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(tmp_path / "nao-existe.png"))
+def test_storage_fora_do_ar_registra_aviso(client, com_logo, storage_fora_do_ar, caplog):
+    com_logo(ESCRITORIO_A)
     cid = _criar_cliente(client, _cliente_referencia())
     with caplog.at_level("WARNING"):
         r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
     avisos = [rec.getMessage() for rec in caplog.records if rec.levelname == "WARNING"]
-    assert any("REPORT_LOGO_PATH" in m for m in avisos), avisos
+    assert any("armazenamento indisponivel" in m for m in avisos), avisos
 
 
 # --- Falha de decifração (ADR-0009) -----------------------------------------

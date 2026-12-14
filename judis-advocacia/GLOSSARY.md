@@ -253,11 +253,37 @@ classDiagram
 - **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação.
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9).
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
-- **Procuração por Cliente** é o documento (PDF) em que o **CadastroCliente** é o **outorgante** e o **advogado vinculado** que a emite é o **outorgado** (nome, OAB e endereço do Escritório). Só um usuário com vínculo `advogado` e **Oab** cadastrada pode emiti-la; `assistente` não emite, e o admin só emite após auto-vincular-se como advogado.
-- **Contrato por Cliente** é o contrato de honorários (PDF) de **um Processo**, emitido por um **advogado vinculado**, que é o seu **Contratado** (nome, OAB e endereço do Escritório). Mesmas regras de emissão da Procuração: só vínculo `advogado` com **Oab** cadastrada.
+- **Procuração por Cliente** é o documento (PDF) em que o **CadastroCliente** é o **outorgante** e o **outorgado** é qualificado pelo texto `outorgado` do **Escritório**, impresso como está em "2 - OUTORGADO" (vazio quando o Escritório não o preenche). A emissão continua ligada ao **advogado vinculado** que a emite: só um usuário com vínculo `advogado` e **Oab** cadastrada pode emiti-la; `assistente` não emite, e o admin só emite após auto-vincular-se como advogado.
+- **Contrato por Cliente** é o contrato de honorários (PDF) de **um Processo**, emitido por um **advogado vinculado**. O texto do **Contratado** e os corpos das cláusulas 3 a 8 vêm dos textos do **Escritório** (`contratado`, `atividade`, `dasDespesas`, `atosProcessuais`, `honorarios`, `duracaoERescisao`, `foro`); campo vazio imprime só o título da seção. A emissão e a assinatura continuam do advogado emissor (nome e **Oab** na legenda). Mesmas regras de emissão da Procuração: só vínculo `advogado` com **Oab** cadastrada.
 - **Contratante** é o **CadastroCliente** do Processo no Contrato por Cliente.
 - **Processos por Reclamado** é o relatório (PDF) que lista todos os **Processos** do Escritório contra **um Reclamado**, cada um com seu **CadastroCliente** (autor) e CPF. Qualquer **Vínculo** (`advogado` ou `assistente`) pode emiti-lo; para `assistente` o valor da causa sai em branco.
 - **Processos por Cliente** é o relatório **Processos por Reclamado** (PDF, título "Processo por Cliente") restrito aos **Processos** de **um Reclamado** cujo autor é **um CadastroCliente**. Qualquer **Vínculo** pode emiti-lo; para `assistente` o valor da causa sai em branco.
+
+#### 6.1.1 Descrição dos atributos — `Escritorio`
+
+Os **textos do Escritório** são texto livre, sem limite de tamanho e sem cifra (texto padrão do escritório não é dado pessoal — ADR-0009). Saem impressos como escritos; cada quebra de linha vira um parágrafo; texto vazio (ou só espaços) é `null` e imprime o título da seção sem corpo. Escritórios novos começam com todos os textos `null`; os que já existiam receberam na migração os textos que os relatórios imprimiam fixos (spec `escritorio-logo-e-textos-de-relatorio`).
+
+| Atributo | Tipo | Mult. | Range | Descrição / onde é usado |
+|---|---|---|---|---|
+| `escritorioId` | UUID | 1 | — | Identificador da raiz do agregado (tenant, ADR-0008). |
+| `razaoSocial` | String | 1 | 2..100 | Razão social. Timbre dos relatórios. |
+| `nomeFantasia` | String | 1 | 2..100 | Nome fantasia. Timbre dos relatórios. |
+| `cnpj` | Cnpj | 1 | — | CNPJ do escritório, cifrado em repouso (ADR-0009). |
+| `endereco` | String | 1 | 3..200 | Endereço. Timbre dos relatórios. |
+| `telefone` | String | 0..1 | 8..20 | Telefone. Timbre dos relatórios. |
+| `email` | String | 0..1 | 5..120 | E-mail. Timbre dos relatórios. |
+| `responsavelId` | UUID | 1 | — | Admin criador/responsável pelo Escritório. |
+| `logo` | Imagem | 0..1 | PNG ou JPEG, ≤ 2 MB | **Logo** do Escritório: timbre de todos os relatórios. Guardado no armazenamento de objetos (ADR-0013) sob a chave `escritorios/<escritorioId>/logo` (o banco guarda só a chave); a API o serve só a membros do Escritório e ao admin. Enviado, substituído e removido pelo admin no formulário do Escritório. |
+| `declaracaoHipossuficiencia` | Texto | 0..1 | — | **Declaração de Hipossuficiência**: corpo da declaração. |
+| `outorgado` | Texto | 0..1 | — | **Procuração por Cliente**: corpo de "2 - OUTORGADO" (texto de qualificação do outorgado). |
+| `contratado` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "CONTRATADO" (texto de qualificação do Contratado). |
+| `atividade` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "3 - ATIVIDADE". |
+| `dasDespesas` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "4 - DAS DESPESAS". |
+| `atosProcessuais` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "5 - ATOS PROCESSUAIS". |
+| `honorarios` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "6 - HONORÁRIOS" (substitui a frase de abertura e a tabela). |
+| `duracaoERescisao` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "7 - DURAÇÃO E RESCISÃO". |
+| `foro` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "8 - FORO". |
+| `createdAt`, `updatedAt` | DateTime | 1 | — | Auditoria de criação/alteração. |
 
 ### 6.2 Modelo detalhado — namespace `Processos`
 

@@ -123,7 +123,7 @@ Ao recriar um relatório do Access no ReportLab, **reproduza a ordem, os textos 
 - Os dados do timbre (nome, endereço, telefone) vêm sempre do **Escritório** cadastrado — nunca de valores fixos ou de exemplo.
 - Campos sensíveis criptografados em repouso (ADR-0009) devem ser **descriptografados** antes de formatar (ex.: CPF `XXX.XXX.XXX-XX`).
 - Data/hora de geração no fuso `America/Fortaleza`, formato `DD/MM/AAAA HH:MM:SS` (ex.: "Mossoró - RN, 07/12/2026 14:05:09").
-- **Logotipo:** lido do arquivo em `REPORT_LOGO_PATH` (variável de ambiente) e centralizado no eixo do timbre. Sem a variável, com arquivo ilegível (registra um aviso no log, sem o conteúdo) ou com imagem inválida, o relatório sai sem logo e o texto do timbre sobe para o espaço da caixa.
+- **Logotipo:** o logo do Escritório do usuário, lido do armazenamento de objetos (ADR-0013) pela chave `escritorios.logo` com `read_escritorio_logo(store, escritorio)` (a rota recebe o store por `Depends(get_object_store)`), centralizado no eixo do timbre. Sem logo, com o objeto ausente, com o storage fora do ar (registra um aviso no log, sem o conteúdo) ou com imagem inválida, o relatório sai sem logo e o texto do timbre sobe para o espaço da caixa.
 
 **Fontes:** Todo relatório do Access (Declaração de Hipossuficiência, Procuração, Contrato, Processos por Reclamado/Cliente e Relatório do Processo) usa a **Carlito** (OFL, métricas compatíveis com a Calibri do Access), empacotada em `apps/api/src/assets/fonts/carlito/` e selecionada por `select_fonts()` de `apps/api/src/services/access_report.py`. Sem os TTFs, cai na cadeia DejaVuSans → Vera → Helvetica via a API pública `ensure_fonts()` de `apps/api/src/services/report.py`, que devolve o nome da família registrada.
 

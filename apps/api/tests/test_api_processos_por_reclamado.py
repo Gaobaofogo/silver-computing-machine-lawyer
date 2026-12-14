@@ -605,19 +605,22 @@ def test_pdf_embute_a_familia_carlito(referencia):
         assert any(f.endswith(face) for f in fontes), (face, fontes)
 
 
-def test_com_e_sem_logotipo(client, tmp_path, monkeypatch):
-    from PIL import Image
-
+def test_com_e_sem_logotipo(client, com_logo):
     rid = _um_processo(client)
-    monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
     sem = _relatorio(client, rid)
     assert sem.status_code == 200, sem.text
     assert _quantidade_de_imagens(sem.content) == 0
 
-    logo = tmp_path / "logo.png"
-    Image.new("RGB", (40, 25), (90, 90, 90)).save(logo)
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo))
+    com_logo(ESCRITORIO_A)
     com = _relatorio(client, rid)
     assert com.status_code == 200, com.text
     assert _quantidade_de_imagens(com.content) == 1
     assert "Setor Jurídico - Diniz Macedo Advogados" in _texto(com.content)
+
+
+def test_storage_fora_do_ar_gera_sem_logotipo(client, com_logo, storage_fora_do_ar):
+    rid = _um_processo(client)
+    com_logo(ESCRITORIO_A)
+    r = _relatorio(client, rid)
+    assert r.status_code == 200, r.text
+    assert _quantidade_de_imagens(r.content) == 0

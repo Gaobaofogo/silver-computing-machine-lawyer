@@ -103,7 +103,7 @@ Os dados do Cliente chegam ao layout já descriptografados e formatados. O timbr
   1. It loads the user's **Escritório**. If none is found, it returns 404 "Escritório do usuário não encontrado".
   2. It loads the logged-in **User** to build the outorgado (see below).
   3. It builds the input objects through the shared builder, which decrypts the CPF. A `SensitiveDataError` becomes 500 "Não foi possível decifrar os dados sensíveis do cliente".
-  4. It reads the logo through the shared `REPORT_LOGO_PATH` reader.
+  4. It reads the logo through the shared letterhead logo reader (now the Escritório logo in object storage, see `escritorio-logo-e-textos-de-relatorio.md`).
   5. It passes the current time in `America/Fortaleza` to the layout.
 - New error: if the logged-in advogado has no `oab_numero` or `oab_uf` (possible for vínculos created before the OAB guard in the vínculo service), the route returns **409** with "OAB do advogado não cadastrada" and doesn't generate the PDF. The existing frontend handler already shows the `detail` of the JSON error, so the 403 and 409 messages reach the user without frontend changes.
 - `ReportService.generate_procuracao_declaration` is deleted, along with its "Eu, …", "Declaro…" and "Não informado" texts, its hard-coded letterhead and its CPF slicing. The route's dead `if not pdf_bytes` branch goes too.
@@ -141,7 +141,7 @@ Os dados do Cliente chegam ao layout já descriptografados e formatados. O timbr
   - the footer, now parameterized by its rule and number positions;
   - the block flow with page breaks and repeated title;
   - the two-pass "Página X de Y" render;
-  - the `TimbreEscritorio` DTO, `read_report_logo()` and the Cliente + Escritório → DTO builder.
+  - the `TimbreEscritorio` DTO, `read_escritorio_logo()` and the Cliente + Escritório → DTO builder.
 
   `report_format` keeps the pure formatters (`format_cpf`, `format_phone`, `format_estado_civil`, `format_endereco`, `format_office_contact`).
 - The Declaração de Hipossuficiência must render **exactly as today** after the refactor. Its whole existing test suite is the regression guard and must pass unchanged.

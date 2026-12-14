@@ -15,6 +15,15 @@ const VARIANT_CLASS: Record<NonNullable<ButtonProps['variant']>, string> = {
 };
 
 /**
+ * Classes do botão base para outro elemento com cara de botão (ex.: o `<label>`
+ * de um input de arquivo). As do chamador vêm por último.
+ */
+export const buttonClassName = (
+  variant: NonNullable<ButtonProps['variant']> = 'primary',
+  className = '',
+): string => `${BASE_CLASS} ${VARIANT_CLASS[variant]} ${className}`.trim();
+
+/**
  * Botão base. As classes do chamador vêm depois das de base, para estendê-las;
  * `disabled` vem só da prop.
  */
@@ -23,7 +32,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     <button
       ref={ref}
       {...rest}
-      className={`${BASE_CLASS} ${VARIANT_CLASS[variant]} ${className}`.trim()}
+      className={buttonClassName(variant, className)}
     />
   ),
 );

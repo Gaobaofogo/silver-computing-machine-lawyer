@@ -6,7 +6,8 @@ As peças comuns (timbre, ficha, rodapé, paginação, fontes, DTOs) vêm de
 `access_report`.
 
 `generate_procuracao_por_cliente` recebe dados já formatados e decifrados:
-nunca vê o modelo ORM nem texto cifrado.
+nunca vê o modelo ORM nem texto cifrado. O corpo do "2 - OUTORGADO" é o texto
+`outorgado` do Escritório, impresso como está (um parágrafo por linha).
 """
 from datetime import datetime
 from functools import partial
@@ -24,7 +25,6 @@ from apps.api.src.services.access_report import (
     VALUE_GREY,
     BaselineParagraph,
     DadosCliente,
-    DadosOutorgado,
     FieldStyle,
     Flow,
     Page,
@@ -33,9 +33,9 @@ from apps.api.src.services.access_report import (
     draw_footer,
     draw_letterhead,
     draw_spaced_title,
-    qualification_markup,
     render_pdf,
     select_fonts,
+    text_paragraphs,
 )
 
 __all__ = ["CARLITO_FONT_DIR", "generate_procuracao_por_cliente"]
@@ -91,7 +91,7 @@ _BODY_X, _BODY_RIGHT = 50, 557
 _BODY_WIDTH = _BODY_RIGHT - _BODY_X
 _BODY_SIZE = 9.7
 # Medidos na imagem do corpo no PDF de referência: entrelinha ≈ 11,8 pt; ≈ 6 pt
-# extras só após a qualificação e após o parágrafo de acordo (os itens com
+# extras só após o texto do outorgado e após o parágrafo de acordo (os itens com
 # marcador seguem colados, só com a entrelinha); a data fica ≈ 40 pt abaixo da
 # última linha base dos poderes (≈ 30 pt abaixo da borda inferior da imagem).
 _BODY_LEADING = 11.8
@@ -145,18 +145,15 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
         draw_title=_title, draw_footer=_footer,
     )
 
-    # Régua 2 + "2 - OUTORGADO" + qualificação: um só bloco, o título da seção
-    # nunca fica separado do seu primeiro parágrafo.
-    qualification = _body_paragraph(p, qualification_markup(outorgado, p.bold))
-
-    def outorgado_block(y):
+    # Régua 2 + "2 - OUTORGADO" + texto do Escritório; sem texto, só a régua e o título.
+    def outorgado_heading(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
-        heading_y = y + _RULE_TO_HEADING
-        p.text(_OUTORGADO_X, heading_y, OUTORGADO_HEADING, p.regular, _HEADING_SIZE, LABEL_GREY)
-        qualification.draw(heading_y + _HEADING_TO_BODY)
+        p.text(_OUTORGADO_X, y + _RULE_TO_HEADING, OUTORGADO_HEADING,
+               p.regular, _HEADING_SIZE, LABEL_GREY)
 
-    flow.block(_AUTHOR_TO_RULE, _RULE_TO_HEADING + _HEADING_TO_BODY + qualification.depth,
-               outorgado_block)
+    flow.section(_AUTHOR_TO_RULE, outorgado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
+                 [_body_paragraph(p, escape(t)) for t in text_paragraphs(outorgado)],
+                 _BODY_LEADING + _PARAGRAPH_GAP, empty_depth=_RULE_TO_HEADING)
 
     agreement = _body_paragraph(p, escape(AGREEMENT_TEXT))
     flow.block(_BODY_LEADING + _PARAGRAPH_GAP, agreement.depth, agreement.draw)
@@ -182,10 +179,10 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
 
 
 def generate_procuracao_por_cliente(
-    timbre: TimbreEscritorio, outorgante: DadosCliente, outorgado: DadosOutorgado,
+    timbre: TimbreEscritorio, outorgante: DadosCliente, outorgado: str | None,
     generated_at: datetime,
 ) -> bytes:
-    """Timbre + outorgante + outorgado + data/hora (com fuso) → bytes do PDF."""
+    """Timbre + outorgante + texto do outorgado (do Escritório) + data/hora (com fuso) → bytes do PDF."""
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(

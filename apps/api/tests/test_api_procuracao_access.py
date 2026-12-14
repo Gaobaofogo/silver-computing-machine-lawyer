@@ -3,7 +3,8 @@
 Seam único: o endpoint HTTP `GET /reports/procuracao/{id}`. O PDF devolvido é
 inspecionado com pypdf (texto e posição de cada trecho desenhado). O usuário
 logado é simulado pelo override de `current_user` e semeado no banco (User +
-VinculoEscritorio), porque a rota lê o papel do vínculo e a OAB do usuário.
+VinculoEscritorio), porque a rota lê o papel do vínculo e a OAB do usuário. O
+corpo do "2 - OUTORGADO" é o texto `outorgado` do Escritório semeado.
 """
 import io
 import re
@@ -71,13 +72,21 @@ PODERES = [
     "legais.",
 ]
 
+OUTORGADO_DINIZ = (
+    "DINIZ MACEDO ADVOGADOS, sociedade de advogados inscrita na OAB/RN sob o nº 123, "
+    "com sede na Avenida Professor Antônio Campos, 400 - Costa e Silva - Mossoró/RN, "
+    "CEP 59.625-620, Fone: (84) 3321-4225, e-mail jmacedoadvogados@hotmail.com, neste ato "
+    "representada por seus sócios."
+)
+
 LABELS = ["Informações do Autor", "Estado Civil", "Profissão", "Endereço", "CPF", "Observações"]
 
 
 # --- Semeadura ----------------------------------------------------------------
 
 
-def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone, email="contato@escritorio.test"):
+def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone, email="contato@escritorio.test",
+                     outorgado=None):
     with Session(database.engine) as s:
         s.add(Escritorio(
             escritorio_id=UUID(escritorio_id),
@@ -87,6 +96,7 @@ def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone, email="co
             endereco=endereco,
             telefone=telefone,
             email=email,
+            outorgado=outorgado,
             responsavel_id=UUID("00000000-0000-0000-0000-000000000001"),
         ))
         s.commit()
@@ -194,7 +204,7 @@ def _y_de(trechos, fragmento):
 @pytest.fixture
 def client():
     _seed_escritorio(ESCRITORIO_A, "Diniz Macedo Advogados", ENDERECO_DINIZ, "(84) 3321-4225",
-                     email="jmacedoadvogados@hotmail.com")
+                     email="jmacedoadvogados@hotmail.com", outorgado=OUTORGADO_DINIZ)
     _seed_usuario(ADVOGADO_A, ESCRITORIO_A, "Joel Martins de Macedo Filho")
     _login_como(ADVOGADO_A, ESCRITORIO_A)
     return TestClient(app)
@@ -211,16 +221,52 @@ def pdf_referencia(client):
 # --- Outorgado ------------------------------------------------------------------
 
 
-def test_outorgado_e_o_advogado_logado(pdf_referencia):
+def test_outorgado_e_o_texto_do_escritorio(pdf_referencia):
     texto = _normaliza(_texto(pdf_referencia.content))
-    assert (
-        "JOEL MARTINS DE MACEDO FILHO, advogado(a), inscrito(a) na OAB/RN sob o nº 1.851, "
-        f"com escritório profissional situado à {ENDERECO_DINIZ}, Fone: (84) 3321-4225, "
-        "e-mail jmacedoadvogados@hotmail.com."
-    ) in texto
+    assert texto.count(OUTORGADO_DINIZ) == 1
+    # A qualificação gerada a partir do advogado logado não é mais impressa.
+    assert "advogado(a)" not in texto
+    assert "JOEL MARTINS" not in texto.upper()
 
 
-def test_dois_advogados_do_mesmo_escritorio_geram_outorgados_diferentes(client):
+def _procuracao_do_escritorio_b(client, outorgado):
+    _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "Rua Outra, 10 - Natal - RN", None,
+                     email=None, outorgado=outorgado)
+    _seed_usuario(ADVOGADO_B, ESCRITORIO_B, "Ana Souza", oab_numero="9.999")
+    _login_como(ADVOGADO_B, ESCRITORIO_B)
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/procuracao/{cid}")
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def test_cada_linha_do_outorgado_e_um_paragrafo(client):
+    pdf = _procuracao_do_escritorio_b(
+        client, "  SILVA & SOUZA ADVOGADOS, inscrita na OAB/RN.  \n\n   \nAna Souza, OAB/RN 9.999.\n",
+    )
+    trechos = _trechos(pdf)
+    y_secao = _y_de(trechos, "2 - OUTORGADO")
+    y_1 = _y_de(trechos, "SILVA & SOUZA ADVOGADOS, inscrita na OAB/RN.")
+    y_2 = _y_de(trechos, "Ana Souza, OAB/RN 9.999.")
+    y_acordo = _y_de(trechos, "As partes concordam")
+    assert y_secao < y_1 < y_2 < y_acordo
+    # Parágrafos separados: o segundo não continua a linha do primeiro, e as
+    # linhas em branco não viram espaço vazio no meio da seção.
+    assert 10 < y_2 - y_1 < 25
+
+
+def test_outorgado_nulo_deixa_a_secao_sem_corpo(client):
+    pdf = _procuracao_do_escritorio_b(client, None)
+    trechos = _trechos(pdf)
+    y_secao = _y_de(trechos, "2 - OUTORGADO")
+    y_acordo = _y_de(trechos, "As partes concordam")
+    entre = [t for _, y, _, t in trechos if y_secao < y < y_acordo]
+    assert entre == []
+    assert 0 < y_acordo - y_secao < 30
+    assert "advogado(a)" not in _texto(pdf)
+
+
+def test_dois_advogados_do_mesmo_escritorio_imprimem_o_mesmo_outorgado(client):
     _seed_usuario(ADVOGADO_A2, ESCRITORIO_A, "Lucy Diniz Macedo", oab_numero="7.984")
     cid = _criar_cliente(client, _cliente_referencia())
     texto_joel = _normaliza(_texto(client.get(f"/reports/procuracao/{cid}").content))
@@ -228,48 +274,13 @@ def test_dois_advogados_do_mesmo_escritorio_geram_outorgados_diferentes(client):
     r = client.get(f"/reports/procuracao/{cid}")
     assert r.status_code == 200, r.text
     texto_lucy = _normaliza(_texto(r.content))
-    assert "LUCY DINIZ MACEDO, advogado(a), inscrito(a) na OAB/RN sob o nº 7.984" in texto_lucy
-    assert "JOEL MARTINS" not in texto_lucy
-    assert "LUCY DINIZ" not in texto_joel
+    assert OUTORGADO_DINIZ in texto_lucy
+    assert OUTORGADO_DINIZ in texto_joel
 
 
-def test_escritorio_sem_telefone_e_email_omite_as_clausulas(client):
-    _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "Rua Outra, 10 - Natal - RN", None, email=None)
-    _seed_usuario(ADVOGADO_B, ESCRITORIO_B, "Ana Souza", oab_numero="9.999")
-    _login_como(ADVOGADO_B, ESCRITORIO_B)
-    cid = _criar_cliente(client, _cliente_referencia())
-    r = client.get(f"/reports/procuracao/{cid}")
-    assert r.status_code == 200, r.text
-    texto = _normaliza(_texto(r.content))
-    assert (
-        "ANA SOUZA, advogado(a), inscrito(a) na OAB/RN sob o nº 9.999, com escritório "
-        "profissional situado à Rua Outra, 10 - Natal - RN."
-    ) in texto
-    assert "Fone:" not in texto
-    assert "e-mail" not in texto
-    assert ", ," not in texto
-
-
-def test_clausula_do_escritorio_profissional_nunca_e_omitida(client):
-    # A spec só permite omitir "Fone" e "e-mail"; o endereço do Escritório é
-    # obrigatório, então a cláusula sai sempre (mesmo com um valor legado vazio).
-    _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "", None, email=None)
-    _seed_usuario(ADVOGADO_B, ESCRITORIO_B, "Ana Souza", oab_numero="9.999")
-    _login_como(ADVOGADO_B, ESCRITORIO_B)
-    cid = _criar_cliente(client, _cliente_referencia())
-    r = client.get(f"/reports/procuracao/{cid}")
-    assert r.status_code == 200, r.text
-    texto = _normaliza(_texto(r.content))
-    assert "inscrito(a) na OAB/RN sob o nº 9.999, com escritório profissional situado à" in texto
-
-
-def test_nome_com_marcacao_sai_literal(client):
-    _seed_usuario(ADVOGADO_A2, ESCRITORIO_A, "Ana <b>&amp; Cia")
-    _login_como(ADVOGADO_A2, ESCRITORIO_A)
-    cid = _criar_cliente(client, _cliente_referencia())
-    r = client.get(f"/reports/procuracao/{cid}")
-    assert r.status_code == 200, r.text
-    assert "ANA <B>&AMP; CIA, advogado(a)" in _normaliza(_texto(r.content))
+def test_outorgado_com_marcacao_sai_literal(client):
+    pdf = _procuracao_do_escritorio_b(client, "Silva <b>&amp; Souza</b> & Cia")
+    assert "Silva <b>&amp; Souza</b> & Cia" in _normaliza(_texto(pdf))
 
 
 # --- Gate, erros e contrato -------------------------------------------------------
@@ -302,7 +313,7 @@ def test_admin_global_auto_vinculado_como_advogado_gera(client):
     _login_como(ADVOGADO_A2, ESCRITORIO_A, role="admin")
     r = client.get(f"/reports/procuracao/{cid}")
     assert r.status_code == 200, r.text
-    assert "ADMIN ADVOGADO, advogado(a)" in _normaliza(_texto(r.content))
+    assert OUTORGADO_DINIZ in _normaliza(_texto(r.content))
 
 
 def test_sem_vinculo_recebe_403(client):
@@ -419,7 +430,7 @@ def test_ordem_de_leitura(pdf_referencia):
         _y_de(trechos, "Informações do Autor"),
         _y_de(trechos, "Observações"),
         _y_de(trechos, "2 - OUTORGADO"),
-        _y_de(trechos, "JOEL MARTINS DE MACEDO FILHO"),
+        _y_de(trechos, "DINIZ MACEDO ADVOGADOS, sociedade"),
         _y_de(trechos, "As partes concordam"),
         _y_de(trechos, "Pelo presente instrumento"),
         _y_de(trechos, "Tudo pelo qual o outorgante"),
@@ -464,9 +475,9 @@ def test_cliente_sem_campos_opcionais_gera_sem_traco_final(client):
     assert linha.strip().endswith("59064365"), linha
 
 
-def test_segundo_escritorio_usa_o_proprio_timbre_e_advogado(client):
+def test_segundo_escritorio_usa_o_proprio_timbre_e_outorgado(client):
     _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "Rua Outra, 10 - Natal - RN", "(84) 98888-7777",
-                     email="contato@silvasouza.test")
+                     email="contato@silvasouza.test", outorgado="SILVA & SOUZA ADVOGADOS.")
     _seed_usuario(ADVOGADO_B, ESCRITORIO_B, "Ana Souza", oab_numero="9.999")
     _login_como(ADVOGADO_B, ESCRITORIO_B)
     cid = _criar_cliente(client, _cliente_referencia())
@@ -475,10 +486,9 @@ def test_segundo_escritorio_usa_o_proprio_timbre_e_advogado(client):
     texto = _normaliza(_texto(r.content))
     assert "Setor Jurídico - Silva & Souza" in texto
     assert "Telefone (84) 98888-7777" in texto
-    assert "ANA SOUZA, advogado(a)" in texto
-    assert "Fone: (84) 98888-7777, e-mail contato@silvasouza.test." in texto
+    assert "SILVA & SOUZA ADVOGADOS." in texto
     assert "Diniz Macedo" not in texto
-    assert "JOEL" not in texto
+    assert "DINIZ MACEDO" not in texto
 
 
 # --- Fonte e logotipo -------------------------------------------------------------
@@ -514,22 +524,25 @@ def test_pdf_embute_a_familia_carlito(pdf_referencia):
         assert any(f.endswith(face) for f in fontes), (face, fontes)
 
 
-def test_com_e_sem_logotipo(client, tmp_path, monkeypatch):
-    from PIL import Image
-
+def test_com_e_sem_logotipo(client, com_logo):
     cid = _criar_cliente(client, _cliente_referencia())
-    monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
     sem = client.get(f"/reports/procuracao/{cid}")
     assert sem.status_code == 200, sem.text
     assert _imagens(sem.content) == []
 
-    logo = tmp_path / "logo.png"
-    Image.new("RGB", (40, 25), (90, 90, 90)).save(logo)
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo))
+    com_logo(ESCRITORIO_A)
     com = client.get(f"/reports/procuracao/{cid}")
     assert com.status_code == 200, com.text
     assert len(_imagens(com.content)) == 1
     assert len(PdfReader(io.BytesIO(com.content)).pages) == 1
+
+
+def test_storage_fora_do_ar_gera_sem_logotipo(client, com_logo, storage_fora_do_ar):
+    cid = _criar_cliente(client, _cliente_referencia())
+    com_logo(ESCRITORIO_A)
+    r = client.get(f"/reports/procuracao/{cid}")
+    assert r.status_code == 200, r.text
+    assert _imagens(r.content) == []
 
 
 # --- Paginação para Observações longas (ticket 03) --------------------------------
@@ -597,12 +610,12 @@ def _reguas(pdf_bytes):
 
 
 def test_bloco_do_outorgado_passa_inteiro_para_a_pagina_seguinte(client):
-    # Ficha alta o bastante para a régua 2 e o título caberem na página 1, mas não a qualificação.
+    # Ficha alta o bastante para a régua 2 e o título caberem na página 1, mas não o texto do outorgado.
     pdf = _procuracao(client, "linha\n" * 34)
     trechos = _trechos(pdf)
     pagina, y_titulo_secao = next((n, y) for n, y, _, t in trechos if t == "2 - OUTORGADO")
     assert pagina == 2
-    assert _pagina_de(trechos, "JOEL MARTINS DE MACEDO FILHO") == 2
+    assert _pagina_de(trechos, "DINIZ MACEDO ADVOGADOS, sociedade") == 2
     y_titulo = next(y for n, y, _, t in trechos if n == 2 and "PROCURAÇÃO" in _sem_espacos(t))
     reguas_largas = [(n, y) for n, y, largura in _reguas(pdf) if largura > 500]
     # A régua 2 vai junto: fica entre o título repetido e "2 - OUTORGADO" e não
@@ -648,13 +661,10 @@ def test_quebra_de_pagina_nunca_divide_um_bloco(client, observacao):
         pagina_inteira(poder)
     pagina_inteira(ACORDO)
 
-    # "2 - OUTORGADO" nunca fica sozinho: régua 2, título e qualificação juntos.
+    # "2 - OUTORGADO" nunca fica sozinho: régua 2, título e 1º parágrafo juntos.
     trechos = _trechos(pdf)
     pagina_outorgado = pagina_inteira("2 - OUTORGADO")
-    pagina_qualificacao = pagina_inteira(
-        "JOEL MARTINS DE MACEDO FILHO, advogado(a), inscrito(a) na OAB/RN"
-    )
-    assert pagina_outorgado == pagina_qualificacao
+    assert pagina_outorgado == pagina_inteira(OUTORGADO_DINIZ)
     y_outorgado = _y_de([t for t in trechos if t[0] == pagina_outorgado], "2 - OUTORGADO")
     reguas = _reguas(pdf)
     assert any(

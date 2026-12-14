@@ -1,14 +1,17 @@
 import dataclasses
+import logging
 from datetime import date, datetime, timezone
 
 import os
 import secrets
 import urllib.parse
 from uuid import UUID
-from fastapi import FastAPI, HTTPException, Depends, Response, Query
+from fastapi import FastAPI, HTTPException, Depends, Response, Query, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, select
 from apps.api.src.models.audit import LogsAcesso
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Judis-Advocacia API")
 
@@ -35,7 +38,7 @@ from apps.api.src.infra.database import (
     movimento_to_dict, processo_to_dict, update_processo,
     get_escritorio, list_vinculos_by_escritorio, list_vinculos_by_user,
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
-    list_escritorios, update_escritorio, delete_escritorio,
+    list_escritorios, update_escritorio, delete_escritorio, set_escritorio_logo,
     create_vinculo, delete_vinculo, get_vinculo, get_user,
     list_logs_acesso, log_acesso_to_dict,
 )
@@ -58,17 +61,22 @@ from decimal import Decimal
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_reclamado
+from apps.api.src.services.object_storage import (
+    ObjectStore, StorageUnavailable, escritorio_logo_key, get_object_store,
+)
+from apps.api.src.services.escritorio_logo import LogoNotImage, LogoTooLarge, read_logo
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
     UnreadablePartyError,
+    build_advogado_emissor,
     build_objeto_contrato,
-    build_outorgado,
     build_processos_por_reclamado,
     build_relatorio_processo,
     build_report_inputs,
+    build_textos_contrato,
     build_timbre,
-    read_report_logo,
+    read_escritorio_logo,
     reclamado_display_name,
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
@@ -121,9 +129,9 @@ def _get_escritorio_do_usuario(db, user):
     return escritorio
 
 
-def _timbre_do_escritorio(escritorio):
-    """Timbre dos relatórios: dados do Escritório + logo configurado."""
-    return build_timbre(escritorio, read_report_logo())
+def _timbre_do_escritorio(escritorio, store: ObjectStore):
+    """Timbre dos relatórios: dados do Escritório + logo dele no armazenamento de objetos."""
+    return build_timbre(escritorio, read_escritorio_logo(store, escritorio))
 
 
 def _agora_fortaleza() -> datetime:
@@ -540,11 +548,87 @@ def atualizar_escritorio(id: str, payload: EscritorioSchema, db: Session = Depen
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
 @app.delete("/escritorios/{id}", dependencies=[Depends(require_role("admin"))])
-def deletar_escritorio(id: str, db: Session = Depends(get_db)):
+def deletar_escritorio(id: str, db: Session = Depends(get_db), store: ObjectStore = Depends(get_object_store)):
+    row = get_escritorio(db, id)
+    logo_key = row.logo if row is not None else None
     success = delete_escritorio(db, id)
     if not success:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    if logo_key:
+        try:
+            store.delete(logo_key)
+        except StorageUnavailable:
+            # o Escritório já foi apagado; o objeto órfão fica registrado no log
+            logger.warning("logo %s nao apagado: armazenamento indisponivel", logo_key)
     return {"status": "deletado"}
+
+
+# Logo do Escritório (ADR-0013) — a API faz o proxy do armazenamento de objetos.
+_STORAGE_DOWN = "armazenamento indisponivel"
+
+
+@app.put("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])
+async def enviar_logo_escritorio(
+    id: str,
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
+):
+    row = get_escritorio(db, id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    try:
+        logo = await read_logo(arquivo)
+    except LogoTooLarge as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except LogoNotImage as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    key = escritorio_logo_key(row.escritorio_id)
+    try:
+        store.put(key, logo.data, logo.content_type)
+    except StorageUnavailable:
+        raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
+    row = set_escritorio_logo(db, row, key)
+    return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
+
+
+@app.delete("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])
+def remover_logo_escritorio(
+    id: str, db: Session = Depends(get_db), store: ObjectStore = Depends(get_object_store),
+):
+    row = get_escritorio(db, id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    if row.logo:
+        try:
+            store.delete(row.logo)
+        except StorageUnavailable:
+            raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
+        row = set_escritorio_logo(db, row, None)
+    return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
+
+
+@app.get("/escritorios/{id}/logo")
+def obter_logo_escritorio(
+    id: str,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
+):
+    row = get_escritorio(db, id)
+    if row is None or not _membro_ou_admin(user, id, db) or not row.logo:
+        raise HTTPException(status_code=404, detail="logo nao encontrado")
+    try:
+        obj = store.get(row.logo)
+    except StorageUnavailable:
+        raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
+    if obj is None:
+        raise HTTPException(status_code=404, detail="logo nao encontrado")
+    return Response(
+        content=obj.data,
+        media_type=obj.content_type,
+        headers={"Cache-Control": "private, no-cache"},
+    )
 
 @app.post("/vinculos", status_code=201, dependencies=[Depends(require_role("admin"))])
 def criar_vinculo(payload: VinculoEscritorioSchema, db: Session = Depends(get_db)):
@@ -736,7 +820,8 @@ def health():
 def relatorio_hipossufencia(
     id_cliente: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera Declaração de Hipossuficiência em PDF para um cliente específico.
 
@@ -761,14 +846,14 @@ def relatorio_hipossufencia(
     escritorio = _get_escritorio_do_usuario(db, user)
 
     try:
-        timbre, declarante = build_report_inputs(row, escritorio, read_report_logo())
+        timbre, declarante = build_report_inputs(row, escritorio, read_escritorio_logo(store, escritorio))
     except SensitiveDataError:
         raise HTTPException(
             status_code=500,
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_declaracao_hipossuficiencia(
-        timbre, declarante, _agora_fortaleza()
+        timbre, declarante, escritorio.declaracao_hipossuficiencia, _agora_fortaleza()
     )
 
     return _pdf_attachment(pdf_bytes, f"declaracao_hipossufencia_{id_cliente}.pdf")
@@ -782,9 +867,12 @@ def relatorio_hipossufencia(
 def relatorio_procuracao(
     id_cliente: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
-    """Gera a Procuração por Cliente em PDF; o outorgado é o advogado logado.
+    """Gera a Procuração por Cliente em PDF; o texto do outorgado vem do Escritório.
+
+    Só advogado vinculado com OAB cadastrada emite.
 
     Isolamento de tenant: o cliente é filtrado pelo escritório do usuário logado.
     """
@@ -798,15 +886,14 @@ def relatorio_procuracao(
         raise HTTPException(status_code=409, detail="OAB do advogado não cadastrada")
 
     try:
-        timbre, outorgante = build_report_inputs(row, escritorio, read_report_logo())
+        timbre, outorgante = build_report_inputs(row, escritorio, read_escritorio_logo(store, escritorio))
     except SensitiveDataError:
         raise HTTPException(
             status_code=500,
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_procuracao_por_cliente(
-        timbre, outorgante, build_outorgado(advogado, escritorio),
-        _agora_fortaleza(),
+        timbre, outorgante, escritorio.outorgado, _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"procuracao_por_cliente_{cliente_uuid}.pdf")
@@ -853,7 +940,8 @@ def relatorio_contrato(
     id_cliente: str,
     id_processo: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o Contrato por Cliente em PDF para um Processo do Cliente.
 
@@ -883,7 +971,7 @@ def relatorio_contrato(
         raise HTTPException(status_code=409, detail="OAB do advogado não cadastrada")
 
     try:
-        timbre, contratante = build_report_inputs(cliente, escritorio, read_report_logo())
+        timbre, contratante = build_report_inputs(cliente, escritorio, read_escritorio_logo(store, escritorio))
     except SensitiveDataError:
         raise HTTPException(
             status_code=500,
@@ -899,7 +987,8 @@ def relatorio_contrato(
     # No contrato, as Observações da ficha são as do Processo, não as do Cliente.
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
-        timbre, contratante, build_outorgado(advogado, escritorio), objeto,
+        timbre, contratante, build_advogado_emissor(advogado), objeto,
+        build_textos_contrato(escritorio),
         _agora_fortaleza(),
     )
 
@@ -922,7 +1011,7 @@ def _get_reclamado_do_escritorio(db, reclamado_uuid: UUID, user):
     return reclamado
 
 
-def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, filename: str) -> Response:
+def _processos_por_reclamado_pdf(db, store, user, reclamado, processos, titulo: str, filename: str) -> Response:
     """Processos (já filtrados) de um Reclamado → resposta com o PDF do relatório.
 
     Comum a Processos por Reclamado e Processos por Cliente: 404 sem escritório,
@@ -937,7 +1026,7 @@ def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, fi
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
     pdf_bytes = generate_processos_por_reclamado(
-        _timbre_do_escritorio(escritorio), dados_reclamado, dados_processos,
+        _timbre_do_escritorio(escritorio, store), dados_reclamado, dados_processos,
         _agora_fortaleza(), titulo=titulo,
     )
     return _pdf_attachment(pdf_bytes, filename)
@@ -947,7 +1036,8 @@ def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, fi
 def relatorio_processos_por_reclamado(
     id_reclamado: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o relatório Processos por Reclamado em PDF (qualquer vínculo).
 
@@ -962,7 +1052,7 @@ def relatorio_processos_por_reclamado(
         raise HTTPException(status_code=404, detail="Nenhum processo cadastrado para este reclamado")
 
     return _processos_por_reclamado_pdf(
-        db, user, reclamado, processos, TITLE_POR_RECLAMADO,
+        db, store, user, reclamado, processos, TITLE_POR_RECLAMADO,
         f"processos_por_reclamado_{reclamado_uuid}.pdf",
     )
 
@@ -991,7 +1081,8 @@ def relatorio_processos_por_cliente(
     id_cliente: str,
     id_reclamado: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o Processos por Cliente em PDF (qualquer vínculo).
 
@@ -1010,7 +1101,7 @@ def relatorio_processos_por_cliente(
         raise HTTPException(status_code=404, detail="Nenhum processo deste cliente contra este reclamado")
 
     return _processos_por_reclamado_pdf(
-        db, user, reclamado, processos, TITLE_POR_CLIENTE,
+        db, store, user, reclamado, processos, TITLE_POR_CLIENTE,
         f"processos_por_cliente_{cliente_uuid}_{reclamado_uuid}.pdf",
     )
 
@@ -1019,7 +1110,8 @@ def relatorio_processos_por_cliente(
 def relatorio_processo(
     id_processo: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o Relatório do Processo em PDF (qualquer vínculo; `RptProcessoPorCliente`).
 
@@ -1044,7 +1136,7 @@ def relatorio_processo(
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
     pdf_bytes = generate_relatorio_processo(
-        _timbre_do_escritorio(escritorio), dados_reclamado, dados_processo,
+        _timbre_do_escritorio(escritorio, store), dados_reclamado, dados_processo,
         _agora_fortaleza(),
     )
     return _pdf_attachment(pdf_bytes, f"processo_{processo_uuid}.pdf")
