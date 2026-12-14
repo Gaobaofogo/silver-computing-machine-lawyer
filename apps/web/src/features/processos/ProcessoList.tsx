@@ -5,7 +5,7 @@ import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
-import { Area, Rito } from '../../types/api';
+import { Area, Rito, type ProcessoListItem, type ProcessosListResponse } from '../../types/api';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
@@ -14,19 +14,7 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { useToast } from '../../ui/Toast';
 
-export interface ProcessoListItem {
-  processo_id: string;
-  id_cliente?: string | null;
-  id_reclamado?: string | null;
-  numero_processo: string;
-  data_autua?: string | null;
-  valor_causa?: string | null;
-  id_area: string;
-  id_rito: string;
-  status: string;
-}
-
-export interface ProcessosListResponse { status: string; processos: ProcessoListItem[]; total: number }
+export type { ProcessoListItem, ProcessosListResponse } from '../../types/api';
 
 const ENDPOINT = '/processos';
 const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'cliente', 'reclamado'] as const;

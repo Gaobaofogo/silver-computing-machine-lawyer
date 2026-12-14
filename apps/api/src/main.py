@@ -27,7 +27,7 @@ from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSch
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
-    list_processos, list_processos_do_cliente, list_processos_do_reclamado,
+    list_processos, nomes_das_partes, list_processos_do_cliente, list_processos_do_reclamado,
     list_reclamados_do_cliente,
     create_cliente, delete_cliente, get_cliente, update_cliente, list_clientes,
     create_reclamado, delete_reclamado, get_reclamado, update_reclamado, list_reclamados,
@@ -345,6 +345,7 @@ def listar_processos(
     data_autuacao_de: str | None = None,
     data_autuacao_ate: str | None = None,
     id_reclamado: str | None = None,
+    id_cliente: str | None = None,
     cliente: str | None = None,
     reclamado: str | None = None,
     page: Pagination = Depends(pagination),
@@ -380,15 +381,21 @@ def listar_processos(
             rito_enum = Rito(rito)
         except ValueError:
             raise HTTPException(status_code=400, detail="rito invalida")
+    if id_cliente is not None:
+        try:
+            UUID(id_cliente)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="id_cliente em formato inválido")
     rows, total = list_processos(
         db, user["escritorio_id"], area=area_enum, rito=rito_enum,
         data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
-        cliente=cliente, reclamado=reclamado,
+        id_cliente=id_cliente, cliente=cliente, reclamado=reclamado,
         limit=page.limit, offset=page.offset,
     )
+    nomes = nomes_das_partes(db, user["escritorio_id"], rows)
     processos = []
     for row in rows:
-        item = {**processo_to_dict(row), "id": row.processo_id}
+        item = {**processo_to_dict(row), **nomes[row.processo_id], "id": row.processo_id}
         if user["role"] == "assistente":
             item.pop("valor_causa", None)
         processos.append(item)

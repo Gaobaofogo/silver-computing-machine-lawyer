@@ -109,6 +109,26 @@ export interface Movimento {
   status_novo?: StatusProcesso | string | null;
 }
 
+// Item de GET /processos (lista paginada).
+export interface ProcessoListItem {
+  processo_id: string;
+  id_cliente?: string | null;
+  id_reclamado?: string | null;
+  /** Nome de exibição do Cliente (regra dos relatórios); "" se ausente. */
+  nome_cliente?: string;
+  /** Nome de exibição do Reclamado (nome ou razão social pelo tipo); "" se ausente. */
+  nome_reclamado?: string;
+  numero_processo: string;
+  data_autua?: string | null;
+  /** Omitido para assistentes. */
+  valor_causa?: string | null;
+  id_area: string;
+  id_rito: string;
+  status: string;
+}
+
+export interface ProcessosListResponse { status: string; processos: ProcessoListItem[]; total: number }
+
 // Processo selecionável no diálogo do Contrato por Cliente
 // (GET /reports/contrato/{id_cliente}/processos): só rótulos de exibição.
 export interface ProcessoContrato {

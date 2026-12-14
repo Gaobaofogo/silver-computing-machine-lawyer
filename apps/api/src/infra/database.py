@@ -106,6 +106,7 @@ def list_processos(
     data_autuacao_de=None,
     data_autuacao_ate=None,
     id_reclamado=None,
+    id_cliente=None,
     cliente=None,
     reclamado=None,
     limit=None,
@@ -160,8 +161,44 @@ def list_processos(
             stmt = stmt.where(Processo.id_reclamado == UUID(str(id_reclamado)))
         except ValueError:
             return [], 0  # id malformado: nenhum processo casa com o filtro
+    if id_cliente is not None:
+        stmt = stmt.where(Processo.id_cliente == _as_uuid(id_cliente))
     stmt = stmt.order_by(Processo.created_at.desc(), Processo.processo_id.desc())
     return paginate(session, stmt, limit, offset)
+
+
+def nomes_das_partes(session, escritorio_id, processos):
+    """Nomes de exibição das partes de `processos`, só do mesmo escritório.
+
+    `{processo_id: {"nome_cliente", "nome_reclamado"}}`; parte ausente ou de
+    outro escritório vira "". Cliente: `nome_completo`; Reclamado: regra dos
+    relatórios (`reclamado_display_name`). Duas consultas, sem documentos.
+    """
+    from apps.api.src.models.cliente import Cliente
+    from apps.api.src.models.reclamado import Reclamado
+    from apps.api.src.services.access_report import reclamado_display_name
+    tenant = _as_uuid(escritorio_id)
+    ids_cliente = {p.id_cliente for p in processos}
+    ids_reclamado = {p.id_reclamado for p in processos}
+    clientes = {
+        c.cliente_id: c.nome_completo or ""
+        for c in session.exec(select(Cliente).where(
+            Cliente.escritorio_id == tenant, Cliente.cliente_id.in_(ids_cliente),
+        ))
+    } if ids_cliente else {}
+    reclamados = {
+        r.reclamado_id: reclamado_display_name(r)
+        for r in session.exec(select(Reclamado).where(
+            Reclamado.escritorio_id == tenant, Reclamado.reclamado_id.in_(ids_reclamado),
+        ))
+    } if ids_reclamado else {}
+    return {
+        p.processo_id: {
+            "nome_cliente": clientes.get(p.id_cliente, ""),
+            "nome_reclamado": reclamados.get(p.id_reclamado, ""),
+        }
+        for p in processos
+    }
 
 
 def list_processos_do_cliente(session, escritorio_id, cliente_id):

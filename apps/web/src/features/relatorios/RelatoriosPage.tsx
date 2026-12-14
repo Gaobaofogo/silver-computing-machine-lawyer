@@ -1,172 +1,108 @@
-import React, { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { FormProvider, useForm, useWatch } from 'react-hook-form';
+import React, { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { FormProvider, useForm } from 'react-hook-form';
 import { Field, SelectField } from '../../fields';
-import { apiFetch } from '../../lib/api';
-import { Skeleton } from '../../ui/Skeleton';
+import { useEntityList } from '../../hooks/useEntityList';
+import { listLoadError } from '../../lib/api';
+import { formatDate } from '../../lib/format';
+import {
+  AREA_LABELS, RITO_LABELS, type Area, type ProcessoListItem, type ProcessosListResponse, type Rito,
+} from '../../types/api';
+import { processoStatusLabel, processoStatusTone } from '../processos/processoStatus';
+import { Badge } from '../../ui/Badge';
+import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
-import { Button } from '../../ui/Button';
-import { Card } from '../../ui/Card';
-import { useToast } from '../../ui/Toast';
-import { downloadCSV, toCSV, reportFilename } from '../../lib/export';
 
-export interface EntityOption {
-  value: 'processos' | 'clientes' | 'reclamados' | 'movimentacoes';
-  label: string;
-  endpoint: string;
-  pathKey: string;
-}
+const ENDPOINT = '/processos';
+/** Filtros na URL; cada nome é também o parâmetro de `GET /processos`. */
+const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
+type Filtros = Record<(typeof FILTERS)[number], string>;
 
-const ENTITY_OPTIONS: EntityOption[] = [
-  { value: 'processos', label: 'Processos', endpoint: '/processos', pathKey: 'processos' },
-  { value: 'clientes', label: 'Clientes', endpoint: '/clientes', pathKey: 'clientes' },
-  { value: 'reclamados', label: 'Reclamados', endpoint: '/reclamados', pathKey: 'reclamados' },
-  { value: 'movimentacoes', label: 'Movimentações', endpoint: '/movimentos', pathKey: 'movimentos' },
+const AREA_OPTIONS = Object.entries(AREA_LABELS).map(([value, label]) => ({ value, label }));
+const RITO_OPTIONS = Object.entries(RITO_LABELS).map(([value, label]) => ({ value, label }));
+
+const INTERVALO_INVALIDO = 'A data "De" não pode ser posterior à data "Até".';
+
+const selectProcessos = (body: ProcessosListResponse) => body.processos;
+
+const formatValor = (valor?: string | null) => {
+  if (valor === undefined || valor === null || valor === '') return '—';
+  const numero = Number(valor);
+  return Number.isFinite(numero)
+    ? numero.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    : valor;
+};
+
+const columns: DataTableColumn<ProcessoListItem>[] = [
+  { header: 'Número CNJ', cell: (p) => p.numero_processo },
+  { header: 'Cliente', cell: (p) => p.nome_cliente || '—' },
+  { header: 'Reclamado', cell: (p) => p.nome_reclamado || '—' },
+  { header: 'Área', cell: (p) => AREA_LABELS[p.id_area as Area] ?? p.id_area },
+  { header: 'Rito', cell: (p) => RITO_LABELS[p.id_rito as Rito] ?? p.id_rito },
+  { header: 'Data de autuação', cell: (p) => formatDate(p.data_autua) },
+  { header: 'Valor da causa', cell: (p) => formatValor(p.valor_causa) },
+  {
+    header: 'Status',
+    cell: (p) => <Badge tone={processoStatusTone(p.status)}>{processoStatusLabel(p.status)}</Badge>,
+  },
 ];
 
-interface FiltroRelatorio {
-  entidade: EntityOption['value'];
-  data_de: string;
-  data_ate: string;
-}
-
-const ENTIDADE_OPTIONS = ENTITY_OPTIONS.map(({ value, label }) => ({ value, label }));
-
+/**
+ * Relatórios — Processos do Escritório filtrados por Área, Rito e período de
+ * autuação. Os filtros vivem na URL (recarregar e voltar restauram o resultado)
+ * e cada mudança válida refaz a consulta.
+ */
 export const RelatoriosPage: React.FC = () => {
-  const form = useForm<FiltroRelatorio>({ defaultValues: { entidade: 'processos', data_de: '', data_ate: '' } });
-  const [entityType, dateFrom, dateTo] = useWatch({ control: form.control, name: ['entidade', 'data_de', 'data_ate'] });
-  const [format, setFormat] = useState<'csv' | 'pdf'>('csv');
-  const [isGenerating, setIsGenerating] = useState(false);
-  const toast = useToast();
+  const navigate = useNavigate();
+  const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectProcessos });
+  const { filters, setFilters } = list;
+  const form = useForm<Filtros>({ defaultValues: filters });
 
-  const entity = ENTITY_OPTIONS.find((e) => e.value === entityType)!;
+  // URL → formulário (recarregar, voltar, link compartilhado).
+  useEffect(() => form.reset(filters), [form, filters]);
 
-  // Fetch data for selected entity to feed the export (tenant-isolated via API cookie)
-  const { data: rowsRaw, error, isLoading } = useQuery({
-    queryKey: ['relatorio', entityType, dateFrom, dateTo],
-    queryFn: async () => {
-      const p = new URLSearchParams();
-      if (dateFrom) p.set('data_de', dateFrom);
-      if (dateTo) p.set('data_ate', dateTo);
-      const qs = p.toString();
-      const path = qs ? `${entity.endpoint}?${qs}` : entity.endpoint;
-      const body = (await apiFetch<{ [key: string]: any[] }>(path));
-      return body[entity.pathKey] ?? [];
-    },
-    enabled: true,
-    retry: false,
-  });
-
-  const rows = rowsRaw ?? [];
-  const apiError = error as (Error & { status?: number }) | null;
-
+  // Formulário → URL: só intervalos válidos chegam à consulta.
   useEffect(() => {
-    if (apiError) toast.error(`Erro ao carregar dados: ${apiError.message || 'Erro desconhecido'}`);
-  }, [apiError, toast]);
-
-  const columns = entityType === 'processos'
-    ? ['numero_processo', 'id_area', 'id_rito', 'data_autuacao', 'valor_causa', 'status']
-    : entityType === 'clientes'
-    ? ['nome_completo', 'cpf', 'estado_civil', 'status', 'area']
-    : entityType === 'reclamados'
-    ? ['tipo', 'nome', 'razao', 'cpf', 'cnpj']
-    : ['descricao', 'data_movimento', 'tipo', 'usuario'];
-
-  const handleGenerate = () => {
-    setIsGenerating(true);
-    try {
-      if (format === 'csv') {
-        const csv = toCSV(rows, columns);
-        if (csv) downloadCSV(reportFilename(entityType, 'csv'), csv);
-      } else {
-        printReport();
+    const subscription = form.watch((values, { name }) => {
+      if (!name) return; // reset vindo da URL
+      const next = values as Filtros;
+      if (next.data_autuacao_de && next.data_autuacao_ate && next.data_autuacao_de > next.data_autuacao_ate) {
+        form.setError('data_autuacao_ate', { type: 'intervalo', message: INTERVALO_INVALIDO });
+        return;
       }
-      toast.success('Relatório gerado.');
-    } catch {
-      toast.error('Não foi possível gerar o relatório.');
-    } finally {
-      setIsGenerating(false);
-    }
-  };
+      form.clearErrors('data_autuacao_ate');
+      setFilters(next);
+    });
+    return () => subscription.unsubscribe();
+  }, [form, setFilters]);
 
   return (
-    <section className="p-6 max-w-xl mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-primary">Relatórios</h1>
-      <p className="text-muted">
-        Escolha a entidade, período e formato para gerar o relatório. Os dados respeitam o
-        isolamento do escritório vinculado (ADR-0008).
-      </p>
+    <section className="p-6 space-y-4">
+      <h1 className="text-2xl font-semibold text-primary">Relatórios</h1>
 
-      <Card className="p-6">
-        <FormProvider {...form}>
-        <form noValidate onSubmit={form.handleSubmit(handleGenerate)} className="space-y-4">
-          <SelectField name="entidade" id="relatorio-entidade" label="Entidade" options={ENTIDADE_OPTIONS} />
-
-          <div className="flex gap-4">
-            <div className="flex-1">
-              <Field name="data_de" id="relatorio-data-inicial" label="Data inicial" type="date" />
-            </div>
-            <div className="flex-1">
-              <Field name="data_ate" id="relatorio-data-final" label="Data final" type="date" />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium mb-2">Formato</label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setFormat('csv')}
-                className={`flex-1 rounded-md px-3 py-2 text-sm font-medium border ${
-                  format === 'csv'
-                    ? 'bg-primary text-on-primary border-primary'
-                    : 'bg-card text-text border-border'
-                }`}
-              >
-                CSV
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormat('pdf')}
-                className={`flex-1 rounded-md px-3 py-2 text-sm font-medium border ${
-                  format === 'pdf'
-                    ? 'bg-primary text-on-primary border-primary'
-                    : 'bg-card text-text border-border'
-                }`}
-              >
-                PDF
-              </button>
-            </div>
-          </div>
-
-          <Button type="submit" disabled={isGenerating || rows.length === 0} className="w-full">
-            {isGenerating ? 'Gerando...' : 'Gerar Relatório'}
-          </Button>
+      <FormProvider {...form}>
+        <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
+              className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <SelectField name="area" id="relatorio-area" label="Área" options={AREA_OPTIONS} placeholder="Todas" />
+          <SelectField name="rito" id="relatorio-rito" label="Rito" options={RITO_OPTIONS} placeholder="Todos" />
+          <Field name="data_autuacao_de" id="relatorio-de" label="De" type="date" />
+          <Field name="data_autuacao_ate" id="relatorio-ate" label="Até" type="date" />
         </form>
-        </FormProvider>
-      </Card>
+      </FormProvider>
 
-      {isLoading && (
-        <div className="flex items-center justify-center py-8">
-          <Skeleton className="w-48 h-8" />
-        </div>
-      )}
-
-      {!isLoading && rows.length === 0 && !apiError && (
-        <div className="text-center py-8">
-          <EmptyState
-            title="Nenhum dado para exportar"
-            description="Tente ajustar o período ou a entidade selecionada"
-            actionLabel="Gerar novo relatório"
-          />
-        </div>
-      )}
+      <DataTable
+        ariaLabel="Processos"
+        columns={columns}
+        rows={list.rows}
+        rowKey={(p) => p.processo_id}
+        onRowClick={(p) => navigate(`/processos/${p.processo_id}`)}
+        isLoading={list.isLoading}
+        error={list.error ? listLoadError(list.error, 'processos') : null}
+        emptyState={<EmptyState title="Nenhum processo encontrado para os filtros informados." />}
+        pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+      />
     </section>
   );
 };
 
 export default RelatoriosPage;
-
-function printReport(): void {
-  window.print();
-}
