@@ -400,7 +400,7 @@ describe('ProcessoList', () => {
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
     fireEvent.click(screen.getByRole('button', { name: 'Exportar PDF do processo 0001234-56.2026.8.06.0001' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Erro ao gerar o relatório do processo');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Erro ao gerar o relatório do processo\.$/);
   });
 
   test('Gerar PDF pede /reports/processos com os mesmos filtros da tabela e mostra "Gerando..."', async () => {

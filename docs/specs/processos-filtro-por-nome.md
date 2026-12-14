@@ -81,8 +81,6 @@ In the table:
 
 ### Frontend — Processos list page
 
-> The filter bar described here is superseded by [`processos-gerar-pdf.md`](processos-gerar-pdf.md).
-
 - The list's filter keys become `area`, `rito`, `data_autuacao_de`, `data_autuacao_ate`, `cliente`, `reclamado`; `id_reclamado` is dropped from the page. `useEntityList` already syncs filter keys with the URL and the query string, so no hook change is needed.
 - Filter bar order: Área, Rito, De, Até, **Cliente**, **Reclamado**, then "Filtrar". The fields are plain text inputs with visible labels "Cliente" and "Reclamado" (accessible names the same), styled like the existing controls.
 - Toolbar: "Novo Processo" and "Exportar CSV" only. The shared `ExportButtons` component is used elsewhere (Clientes, Reclamados) and keeps its CSV+PDF pair. The Processos page either gets a way to show only the CSV button or uses the CSV export directly; that is an implementation choice, as long as other lists don't change.

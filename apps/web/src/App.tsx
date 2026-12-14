@@ -51,7 +51,7 @@ const ReclamadoDetalhePage: React.FC = () => {
   return <ReclamadoDetalhe id={id} />;
 };
 
-// Relatórios foi absorvido por Processos: links antigos mantêm os filtros (mesmas chaves na URL).
+// Relatórios was merged into Processos: old links keep their filters (same URL keys).
 const RelatoriosRedirect: React.FC = () => {
   const { search } = useLocation();
   return <Navigate to={{ pathname: '/processos', search }} replace />;
