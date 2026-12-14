@@ -768,7 +768,7 @@ def relatorio_hipossufencia(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_declaracao_hipossuficiencia(
-        timbre, declarante, _agora_fortaleza()
+        timbre, declarante, escritorio.declaracao_hipossuficiencia, _agora_fortaleza()
     )
 
     return _pdf_attachment(pdf_bytes, f"declaracao_hipossufencia_{id_cliente}.pdf")
