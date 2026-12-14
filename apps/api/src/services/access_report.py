@@ -410,6 +410,14 @@ def qualification_markup(o: DadosOutorgado, bold_font: str, ending: str = ".") -
 # não cabe acima do rodapé vai para uma nova página que começa com
 # `draw_title` (sem timbre), como o cabeçalho de página do Access; com
 # `draw_title=None` a página de continuação começa direto no conteúdo.
+def text_paragraphs(texto: str | None) -> list[str]:
+    """Texto do Escritório → parágrafos: uma linha por parágrafo, sem linhas em branco.
+
+    None ou texto em branco → []. Não escapa: quem desenha com markup escapa.
+    """
+    return [linha.strip() for linha in (texto or "").splitlines() if linha.strip()]
+
+
 class Flow:
     """Posiciona blocos em sequência, quebrando página quando não cabem."""
 

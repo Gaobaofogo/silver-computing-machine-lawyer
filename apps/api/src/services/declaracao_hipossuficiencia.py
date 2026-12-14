@@ -5,6 +5,9 @@ tabela de geometria; y medido a partir do TOPO da página) e a função pública
 As peças comuns (timbre, ficha, rodapé, paginação, fontes, DTOs) vêm de
 `access_report`.
 
+O corpo da declaração é o texto `declaracao_hipossuficiencia` do Escritório
+emissor (uma linha = um parágrafo; vazio → sem corpo).
+
 `generate_declaracao_hipossuficiencia` recebe dados já formatados e decifrados:
 nunca vê o modelo ORM nem texto cifrado (os DTOs vêm de
 `access_report.build_report_inputs`).
@@ -33,6 +36,7 @@ from apps.api.src.services.access_report import (
     draw_spaced_title,
     render_pdf,
     select_fonts,
+    text_paragraphs,
 )
 
 # Nome histórico: os testes e chamadores da Declaração ainda importam daqui.
@@ -46,17 +50,13 @@ __all__ = [
 ]
 
 TITLE = "DECLARAÇÃO DE HIPOSSUFICIÊNCIA"
-DECLARATION_TEXT = (
-    "Declaro para os fins de direito, que devido ao estado de hipossuficiência que me "
-    "encontro, não tenho recursos financeiros para litigar ou peticionar em juízo, sem "
-    "prejuízo próprio e/ou da família."
-)
 PLACE = "Mossoró - RN"
 
 # --- Corpos medidos no PDF de referência (Calibri → Carlito) -----------------
 _DATE_SIZE = _SIGNER_SIZE = 9
 _DECLARATION_SIZE = 9.7  # imagem de Calibri 10 reduzida a ≈ 97 % no Access
 _DECLARATION_LEADING = 12
+_PARAGRAPH_GAP = 6  # espaço extra entre parágrafos da declaração
 
 _TITLE_Y = 197
 
@@ -115,7 +115,7 @@ def _author_block(p: Page, d: DadosDeclarante) -> float:
     return draw_author_block(p, _FIELD_STYLE, list(zip(_LABEL_ROWS_Y, rows)))
 
 
-def _draw(p: Page, timbre, declarante, generated_at, total) -> int:
+def _draw(p: Page, timbre, declarante, declaracao, generated_at, total) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
     _title(p)
@@ -125,20 +125,30 @@ def _draw(p: Page, timbre, declarante, generated_at, total) -> int:
         draw_title=_title, draw_footer=_footer,
     )
 
-    # Régua 2 + declaração formam um só bloco: a régua nunca fica sozinha no
-    # fim de uma página enquanto o texto vai para a seguinte.
-    declaration_lines = len(simpleSplit(DECLARATION_TEXT, p.regular, _DECLARATION_SIZE, _DECLARATION_WIDTH))
+    # Régua 2 + 1º parágrafo da declaração formam um só bloco: a régua nunca
+    # fica sozinha no fim de uma página enquanto o texto vai para a seguinte.
+    # Texto vazio: a régua e o espaço do corpo ficam, sem parágrafo.
+    first, *rest = text_paragraphs(declaracao) or [""]
 
-    def rule_and_declaration(y):
+    def lines(text):
+        return len(simpleSplit(text, p.regular, _DECLARATION_SIZE, _DECLARATION_WIDTH))
+
+    def draw_paragraph(text):
+        return lambda y: p.paragraph(_LEFT_COL, y, _DECLARATION_WIDTH, text,
+                                     p.regular, _DECLARATION_SIZE, _DECLARATION_LEADING)
+
+    def rule_and_first_paragraph(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
-        p.paragraph(_LEFT_COL, y + _RULE_TO_DECLARATION, _DECLARATION_WIDTH, DECLARATION_TEXT,
-                    p.regular, _DECLARATION_SIZE, _DECLARATION_LEADING)
+        draw_paragraph(first)(y + _RULE_TO_DECLARATION)
 
     flow.block(
         _AUTHOR_TO_RULE,
-        _RULE_TO_DECLARATION + (declaration_lines - 1) * _DECLARATION_LEADING,
-        rule_and_declaration,
+        _RULE_TO_DECLARATION + max(lines(first) - 1, 0) * _DECLARATION_LEADING,
+        rule_and_first_paragraph,
     )
+    for paragraph in rest:
+        flow.block(_DECLARATION_LEADING + _PARAGRAPH_GAP,
+                   (lines(paragraph) - 1) * _DECLARATION_LEADING, draw_paragraph(paragraph))
 
     date_line = f"{PLACE}, {generated_at.strftime(_DATE_FORMAT)}"
     flow.block(_DECLARATION_TO_DATE, 0,
@@ -156,13 +166,16 @@ def _draw(p: Page, timbre, declarante, generated_at, total) -> int:
 
 
 def generate_declaracao_hipossuficiencia(
-    timbre: TimbreEscritorio, declarante: DadosDeclarante, generated_at: datetime
+    timbre: TimbreEscritorio,
+    declarante: DadosDeclarante,
+    declaracao: str | None,
+    generated_at: datetime,
 ) -> bytes:
-    """Timbre + declarante + data/hora (com fuso) → bytes do PDF."""
+    """Timbre + declarante + texto da declaração do Escritório + data/hora (com fuso) → PDF."""
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
         TITLE.title(), fonts,
-        lambda p, total: _draw(p, timbre, declarante, generated_at, total),
+        lambda p, total: _draw(p, timbre, declarante, declaracao, generated_at, total),
     )
 

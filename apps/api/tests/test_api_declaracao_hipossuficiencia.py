@@ -39,9 +39,11 @@ LABELS = [
 ]
 
 
-def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone):
+def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone,
+                     declaracao_hipossuficiencia=DECLARACAO):
     with Session(database.engine) as s:
         s.add(Escritorio(
+            declaracao_hipossuficiencia=declaracao_hipossuficiencia,
             escritorio_id=UUID(escritorio_id),
             razao_social=f"{nome_fantasia} Ltda",
             nome_fantasia=nome_fantasia,
@@ -193,6 +195,54 @@ def test_declaracao_exata_e_linha_de_data(pdf_referencia):
     assert DECLARACAO in texto
     assert re.search(r"Mossoró - RN, \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}", texto)
     assert "Eu, " not in texto
+
+
+def _declaracao_com_texto(texto):
+    """PDF da Declaração emitida por um Escritório com o texto dado."""
+    _seed_escritorio(ESCRITORIO_B, "Silva & Souza", "Rua Outra, 10 - Natal - RN",
+                     "(84) 98888-7777", declaracao_hipossuficiencia=texto)
+    _login_como(ESCRITORIO_B)
+    client = TestClient(app)
+    cid = _criar_cliente(client, _cliente_referencia())
+    r = client.get(f"/reports/hipossufencia/{cid}")
+    assert r.status_code == 200, r.text
+    return r.content
+
+
+def test_declaracao_vem_do_texto_do_escritorio():
+    texto = _normaliza(_texto(_declaracao_com_texto(
+        "Declaro, sob as penas da lei, que sou pobre na forma da lei & não posso custear o processo."
+    )))
+    assert "Declaro, sob as penas da lei, que sou pobre na forma da lei & não posso custear o processo." in texto
+    assert DECLARACAO not in texto
+
+
+def test_quebras_de_linha_viram_paragrafos_separados():
+    pdf = _declaracao_com_texto(
+        "Primeiro parágrafo da declaração.\r\n\n   \n  Segundo parágrafo da declaração.  \nTerceiro parágrafo."
+    )
+    trechos = _trechos(pdf)
+    linhas = [(y, t) for _, y, _, t in trechos if "parágrafo" in t]
+    assert [t for _, t in linhas] == [
+        "Primeiro parágrafo da declaração.",
+        "Segundo parágrafo da declaração.",
+        "Terceiro parágrafo.",
+    ]
+    ys = [y for y, _ in linhas]
+    assert ys == sorted(set(ys))
+    # Linha em branco descartada: o espaço entre parágrafos é sempre o mesmo.
+    assert ys[1] - ys[0] == pytest.approx(ys[2] - ys[1])
+    assert _y_de(trechos, "Terceiro parágrafo.") < _y_de(trechos, "Mossoró - RN,")
+
+
+def test_escritorio_sem_texto_gera_declaracao_sem_corpo():
+    pdf = _declaracao_com_texto(None)
+    texto = _normaliza(_texto(pdf))
+    assert "Declaro" not in texto
+    assert "DECLARAÇÃODEHIPOSSUFICIÊNCIA" in texto.replace(" ", "")
+    assert re.search(r"Mossoró - RN, \d{2}/\d{2}/\d{4}", texto)
+    nomes = [t for _, _, _, t in _trechos(pdf) if t == "Carlos Drumond de Andrade"]
+    assert len(nomes) == 2  # ficha + assinante
 
 
 def test_ordem_de_leitura(pdf_referencia):
