@@ -6,15 +6,13 @@
 import React from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { formatMoeda, parseMoeda } from '../../lib/masks';
-import { Area, AREA_LABELS, Rito, RITO_LABELS } from '../../types/api';
+import { AREA_OPTIONS, RITO_OPTIONS } from './processoOptions';
 import { Field, SelectField, TextareaField, masks, minLength, type Mask } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import { putBody, type ProcessoDetalheData, type ProcessoPutBody } from './processoDetalheData';
 
 const OBS_MAX = 2000;
-const AREA_OPTIONS = Object.values(Area).map((a) => ({ value: a, label: AREA_LABELS[a] }));
-const RITO_OPTIONS = Object.values(Rito).map((r) => ({ value: r, label: RITO_LABELS[r] }));
 const moeda: Mask = { format: formatMoeda, validate: () => true, placeholder: 'R$ 0,00', inputMode: 'numeric' };
 
 interface EditarForm {

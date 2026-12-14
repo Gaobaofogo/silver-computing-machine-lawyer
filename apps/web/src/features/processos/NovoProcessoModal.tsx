@@ -8,8 +8,10 @@ import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
-import { formatMoeda, maskCnpjLgpd, maskCpfLgpd, parseMoeda } from '../../lib/masks';
-import { Area, AREA_LABELS, type CriarProcessoPayload, Rito, RITO_LABELS } from '../../types/api';
+import { clienteLabel, reclamadoLabel } from '../../lib/format';
+import { formatMoeda, parseMoeda } from '../../lib/masks';
+import { Area, type CriarProcessoPayload, Rito } from '../../types/api';
+import { AREA_OPTIONS, RITO_OPTIONS } from './processoOptions';
 import { Field, SelectField, TextareaField, masks, type Mask } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Combobox, type ComboboxOption } from '../../ui/Combobox';
@@ -40,16 +42,6 @@ const VAZIO: NovoProcessoForm = {
   id_cliente: '', id_reclamado: '', id_area: '', id_rito: '',
   numero_processo: '', data_autua: '', valor_causa: '', observacao: '',
 };
-
-const clienteLabel = (c: ClienteOption) => `${c.nome_completo} — ${maskCpfLgpd(c.cpf)}`;
-/** Linhas legadas podem não ter nome nem razão social: o rótulo nunca fica vazio. */
-const reclamadoLabel = (r: ReclamadoOption) =>
-  r.tipo === 'pj' || (!r.nome && r.razao)
-    ? `${r.razao || '(sem nome)'} — ${maskCnpjLgpd(r.cnpj)}`
-    : `${r.nome || '(sem nome)'} — ${maskCpfLgpd(r.cpf)}`;
-
-const AREA_OPTIONS = Object.values(Area).map((a) => ({ value: a, label: AREA_LABELS[a] }));
-const RITO_OPTIONS = Object.values(Rito).map((r) => ({ value: r, label: RITO_LABELS[r] }));
 
 /** Valor monetário: formata ao digitar; o envio converte com parseMoeda. */
 const moeda: Mask = { format: formatMoeda, validate: () => true, placeholder: 'R$ 0,00', inputMode: 'numeric' };
