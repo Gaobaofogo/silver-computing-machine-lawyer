@@ -701,6 +701,16 @@ def delete_escritorio(session, escritorio_id) -> bool:
     return True
 
 
+def set_escritorio_logo(session, row, logo_key: str | None):
+    """Grava (ou limpa, com None) a chave do logo; atualiza `updated_at` (cache-busting do preview)."""
+    row.logo = logo_key
+    row.updated_at = datetime.now().astimezone()
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
 def list_escritorios(session, ids=None) -> list:
     from apps.api.src.models.escritorio import Escritorio
     from sqlmodel import select
@@ -724,6 +734,7 @@ def escritorio_to_dict(row) -> dict:
         "telefone": row.telefone,
         "email": row.email,
         "responsavel_id": str(row.responsavel_id),
+        "logo_url": f"/escritorios/{row.escritorio_id}/logo" if row.logo else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
