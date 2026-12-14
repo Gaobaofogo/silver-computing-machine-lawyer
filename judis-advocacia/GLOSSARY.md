@@ -273,6 +273,7 @@ Os **textos do Escritório** são texto livre, sem limite de tamanho e sem cifra
 | `telefone` | String | 0..1 | 8..20 | Telefone. Timbre dos relatórios. |
 | `email` | String | 0..1 | 5..120 | E-mail. Timbre dos relatórios. |
 | `responsavelId` | UUID | 1 | — | Admin criador/responsável pelo Escritório. |
+| `logo` | Imagem | 0..1 | PNG ou JPEG, ≤ 2 MB | **Logo** do Escritório: timbre de todos os relatórios. Guardado no armazenamento de objetos (ADR-0013) sob a chave `escritorios/<escritorioId>/logo` (o banco guarda só a chave); a API o serve só a membros do Escritório e ao admin. Enviado, substituído e removido pelo admin no formulário do Escritório. |
 | `declaracaoHipossuficiencia` | Texto | 0..1 | — | **Declaração de Hipossuficiência**: corpo da declaração. |
 | `outorgado` | Texto | 0..1 | — | **Procuração por Cliente**: corpo de "2 - OUTORGADO" (texto de qualificação do outorgado). |
 | `contratado` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "CONTRATADO" (texto de qualificação do Contratado). |
