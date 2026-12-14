@@ -259,6 +259,21 @@ classDiagram
 - **Processos por Reclamado** é o relatório (PDF) que lista todos os **Processos** do Escritório contra **um Reclamado**, cada um com seu **CadastroCliente** (autor) e CPF. Qualquer **Vínculo** (`advogado` ou `assistente`) pode emiti-lo; para `assistente` o valor da causa sai em branco.
 - **Processos por Cliente** é o relatório **Processos por Reclamado** (PDF, título "Processo por Cliente") restrito aos **Processos** de **um Reclamado** cujo autor é **um CadastroCliente**. Qualquer **Vínculo** pode emiti-lo; para `assistente` o valor da causa sai em branco.
 
+#### 6.1.1 Descrição dos atributos — `Escritório`
+
+| Atributo | Tipo | Mult. | Range | Descrição |
+|---|---|---|---|---|
+| `escritorioId` | UUID | 1 | — | Identificador do Escritório (tenant, ADR-0008). |
+| `razaoSocial` | String | 1 | 2..100 | Razão social. |
+| `nomeFantasia` | String | 1 | 2..100 | Nome fantasia; impresso no timbre dos relatórios. |
+| `cnpj` | Cnpj | 1 | 99.999.999/9999-99 | CNPJ, cifrado em repouso (ADR-0009). |
+| `endereco` | String | 1 | 3..200 | Endereço; impresso no timbre dos relatórios. |
+| `telefone` | String | 0..1 | 8..20 | Telefone; impresso no timbre dos relatórios. |
+| `email` | String | 0..1 | 5..120 | E-mail; impresso no timbre dos relatórios. |
+| `responsavelId` | UUID | 1 | — | Admin criador e responsável pelo Escritório. |
+| `logo` | Imagem | 0..1 | PNG ou JPEG, ≤ 2 MB | **Logo** do Escritório, impresso no timbre de todos os relatórios. Guardado no armazenamento de objetos (ADR-0013) sob a chave `escritorios/<escritorioId>/logo`; a API o serve só a membros do Escritório e ao admin. Enviado, substituído e removido pelo admin no formulário do Escritório. |
+| `createdAt` / `updatedAt` | DateTime | 1 | — | Auditoria de criação/alteração. |
+
 ### 6.2 Modelo detalhado — namespace `Processos`
 
 ```mermaid
