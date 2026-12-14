@@ -378,16 +378,6 @@ AGREEMENT_TEXT = (
 )
 
 
-def text_paragraphs(texto: str | None) -> list[str]:
-    """Texto do Escritório → parágrafos: uma linha por parágrafo, sem as em branco.
-
-    Nulo ou só espaços → nenhum parágrafo. O escape fica a cargo de quem desenha.
-    """
-    if texto is None:
-        return []
-    return [linha.strip() for linha in texto.splitlines() if linha.strip()]
-
-
 def qualification_markup(o: DadosOutorgado, bold_font: str, ending: str = ".") -> str:
     """Frase de qualificação do advogado (markup do Paragraph; valores escapados).
 
