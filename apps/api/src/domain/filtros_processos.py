@@ -2,12 +2,14 @@
 import dataclasses
 from datetime import date
 
+from apps.api.src.models.processo import Area, Rito
+
 
 @dataclasses.dataclass(frozen=True)
 class FiltrosProcessos:
     """Filtros de `GET /processos` e `GET /reports/processos` já validados."""
-    area: object = None
-    rito: object = None
+    area: Area | None = None
+    rito: Rito | None = None
     de: date | None = None
     ate: date | None = None
     id_cliente: str | None = None

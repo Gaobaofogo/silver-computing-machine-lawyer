@@ -104,7 +104,7 @@ def gerar_relatorio_processos(
             mostrar_valor_causa=mostrar_valor_causa,
         )
         itens.append((dados_reclamado, dados_processo))
-    linha_filtros = format_filtros_processos(filtros.area, filtros.rito, filtros.de, filtros.ate)
+    linha_filtros = format_filtros_processos(filtros)
     if variante.agrupado:
         pdf = generate_relatorio_processos_agrupado(
             timbre, _agrupar_por_reclamado(processos, itens), generated_at,

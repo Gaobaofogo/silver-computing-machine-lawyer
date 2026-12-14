@@ -153,12 +153,15 @@ def _parte_do_escritorio(db, get_parte, parte_id, user):
     return parte
 
 
-def _parse_uuid(value: str, field: str) -> UUID:
-    """UUID do parâmetro `field`, ou 422 "<field> em formato inválido"."""
+def _parse_uuid(value: str, field: str, status_code: int = 422) -> UUID:
+    """UUID do parâmetro `field`, ou `status_code` "<field> em formato inválido".
+
+    422 nos ids de path dos relatórios; 400 nos filtros de query string de Processos.
+    """
     try:
         return UUID(value)
     except (ValueError, AttributeError):
-        raise HTTPException(status_code=422, detail=f"{field} em formato inválido")
+        raise HTTPException(status_code=status_code, detail=f"{field} em formato inválido")
 
 
 def _get_cliente_do_escritorio(db, cliente_uuid: UUID, user):
@@ -370,10 +373,7 @@ def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cl
             raise HTTPException(status_code=400, detail="rito invalida")
     for nome, valor in (("id_cliente", id_cliente), ("id_reclamado", id_reclamado)):
         if valor is not None:
-            try:
-                UUID(valor)
-            except ValueError:
-                raise HTTPException(status_code=400, detail=f"{nome} em formato inválido")
+            _parse_uuid(valor, nome, status_code=400)
     return FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente, id_reclamado)
 
 
