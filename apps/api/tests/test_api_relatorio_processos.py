@@ -296,8 +296,9 @@ def test_parametros_invalidos_dao_400_como_em_get_processos(client, params, deta
     r = _relatorio(client, **params)
     assert r.status_code == 400
     assert r.json() == {"detail": detail}
-    if "id_reclamado" not in params:  # GET /processos ignora id_reclamado malformado
-        assert client.get("/processos", params=params).json() == {"detail": detail}
+    lista = client.get("/processos", params=params)
+    assert lista.status_code == 400
+    assert lista.json() == {"detail": detail}
 
 
 def test_cliente_de_outro_escritorio_ou_inexistente_da_404(client):

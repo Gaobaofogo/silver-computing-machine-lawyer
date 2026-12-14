@@ -1,3 +1,5 @@
+import { maskCnpjLgpd, maskCpfLgpd } from './masks';
+
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
@@ -17,3 +19,31 @@ export function formatDate(iso?: string | null): string {
   const parsed = new Date(iso);
   return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString('pt-BR');
 }
+
+/**
+ * Valor monetário da API ("15000.50") em reais (pt-BR). Ausente ou vazio vira
+ * `null` (quem exibe decide o marcador); texto que não é número volta como veio.
+ */
+export function formatBRL(valor?: string | null): string | null {
+  if (valor === undefined || valor === null || valor === '') return null;
+  const numero = Number(valor);
+  return Number.isFinite(numero)
+    ? numero.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    : valor;
+}
+
+/** Rótulo de um Cliente em seletores: nome e CPF mascarado (LGPD). */
+export const clienteLabel = (c: { nome_completo: string; cpf?: string | null }) =>
+  `${c.nome_completo} — ${maskCpfLgpd(c.cpf)}`;
+
+/**
+ * Rótulo de um Reclamado em seletores: nome (PF) ou razão social (PJ) e o
+ * documento mascarado. Linhas legadas podem não ter nome nem razão social: o
+ * rótulo nunca fica vazio.
+ */
+export const reclamadoLabel = (r: {
+  tipo: 'pf' | 'pj'; nome?: string | null; razao?: string | null; cpf?: string | null; cnpj?: string | null;
+}) =>
+  r.tipo === 'pj' || (!r.nome && r.razao)
+    ? `${r.razao || '(sem nome)'} — ${maskCnpjLgpd(r.cnpj)}`
+    : `${r.nome || '(sem nome)'} — ${maskCpfLgpd(r.cpf)}`;

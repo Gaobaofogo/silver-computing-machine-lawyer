@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';
-import { maskCnpjLgpd, maskCpfLgpd } from '../../lib/masks';
+import { clienteLabel, reclamadoLabel } from '../../lib/format';
 import type { Cliente, Reclamado } from '../../types/api';
 import { Combobox, type ComboboxOption } from '../../ui/Combobox';
 
@@ -18,12 +18,6 @@ const LIMIT = '20';
 type ClienteResumo = Pick<Cliente, 'cliente_id' | 'nome_completo' | 'cpf'>;
 type ReclamadoResumo = Pick<Reclamado, 'reclamado_id' | 'tipo' | 'nome' | 'razao' | 'cpf' | 'cnpj'>;
 
-export const clienteLabel = (c: ClienteResumo) => `${c.nome_completo} — ${maskCpfLgpd(c.cpf)}`;
-/** Linhas legadas podem não ter nome nem razão social: o rótulo nunca fica vazio. */
-export const reclamadoLabel = (r: ReclamadoResumo) =>
-  r.tipo === 'pj' || (!r.nome && r.razao)
-    ? `${r.razao || '(sem nome)'} — ${maskCnpjLgpd(r.cnpj)}`
-    : `${r.nome || '(sem nome)'} — ${maskCpfLgpd(r.cpf)}`;
 
 /** Texto que parece documento (só dígitos e pontuação de CPF/CNPJ) vira busca por documento. */
 const termoDocumento = (termo: string) => (/^[\d.\-/\s]+$/.test(termo) ? termo.replace(/\D/g, '') : '');

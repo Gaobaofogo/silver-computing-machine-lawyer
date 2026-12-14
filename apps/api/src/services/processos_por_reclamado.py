@@ -1,11 +1,11 @@
 """Layout do Processos por Reclamado — réplica do `RptProcessosPorReclamadoIndividual` do Access.
 
 Só os textos fixos, a geometria (spec `docs/specs/processos-por-reclamado.md`;
-y medido a partir do TOPO da página, linhas base) e a função pública. As peças
+y medido a partir do TOPO da página, linhas base) e as funções públicas. As peças
 comuns (timbre, rodapé, paginação, fontes, DTOs) vêm de `access_report`.
 
-`generate_processos_por_reclamado` recebe dados já formatados e decifrados:
-nunca vê o modelo ORM nem texto cifrado.
+`generate_relatorio_processos*` recebem dados já formatados e decifrados:
+nunca veem o modelo ORM nem texto cifrado.
 """
 from collections.abc import Sequence
 from datetime import datetime
@@ -35,8 +35,8 @@ from apps.api.src.services.access_report import (
 from apps.api.src.services.report_format import format_data_extenso
 
 __all__ = [
-    "CARLITO_FONT_DIR", "TITLE", "TITLE_CLIENTE_AGRUPADO", "TITLE_POR_CLIENTE", "TITLE_SEM_PARTE",
-    "generate_processos_por_reclamado", "generate_relatorio_processos",
+    "CARLITO_FONT_DIR", "TITLE", "TITLE_POR_CLIENTE_AGRUPADO", "TITLE_POR_CLIENTE", "TITLE_SEM_PARTE",
+    "generate_relatorio_processos",
     "generate_relatorio_processos_agrupado",
 ]
 
@@ -44,7 +44,7 @@ __all__ = [
 TITLE = "Processo por Reclamado"
 TITLE_POR_CLIENTE = "Processo por Cliente"
 TITLE_SEM_PARTE = "Relatório de Processos"
-TITLE_CLIENTE_AGRUPADO = "Processos por Cliente"
+TITLE_POR_CLIENTE_AGRUPADO = "Processos por Cliente"
 LABEL_NUMERO = "Identificação do Processo"
 LABEL_RITO_DESCRICAO = "Rito"
 LABEL_RECLAMADO = "Informações do Réu (Reclamado)"
@@ -62,8 +62,8 @@ _TITLE_SIZE = 14
 _TITLE_Y = 157
 _FIRST_LABEL_Y = 180.8
 _FILTER_SIZE = 9
-_FILTER_Y = _TITLE_Y + 16  # linha de filtros, logo abaixo do título
-_FILTER_SHIFT = 16  # com linha de filtros, a 1ª ficha desce isso
+_FILTER_LINE = 16  # altura da linha de filtros: fica logo abaixo do título e empurra a 1ª ficha
+_FILTER_Y = _TITLE_Y + _FILTER_LINE
 
 # Colunas da ficha de cada Processo.
 _COL_1, _COL_2, _COL_3, _COL_4, _COL_5 = 54.6, 219.1, 267.8, 355.2, 437.4
@@ -155,7 +155,7 @@ def _draw(
     if filtros:
         p.text(CENTER_X, _FILTER_Y, fit_text(filtros, p.regular, _FILTER_SIZE, RIGHT_MARGIN - _COL_1),
                p.regular, _FILTER_SIZE, LABEL_GREY, "center")
-        first_label_y += _FILTER_SHIFT
+        first_label_y += _FILTER_LINE
     footer = partial(
         draw_footer, rule_y=_FOOTER_RULE_Y, rule_right=_FOOTER_RULE_RIGHT,
         number_y=_FOOTER_TEXT_Y, number_right=_PAGE_NUMBER_RIGHT,
@@ -185,21 +185,6 @@ def _draw(
     return flow.page
 
 
-def generate_processos_por_reclamado(
-    timbre: TimbreEscritorio, reclamado: DadosReclamadoRelatorio,
-    processos: Sequence[DadosProcessoReclamado], generated_at: datetime,
-    *, titulo: str = TITLE,
-) -> bytes:
-    """Timbre + Reclamado + Processos + data/hora (com fuso) → bytes do PDF.
-
-    `titulo` troca o título da página 1 e das continuações; a variante
-    Processos por Cliente usa `TITLE_POR_CLIENTE`.
-    """
-    return generate_relatorio_processos(
-        timbre, [(reclamado, d) for d in processos], generated_at, titulo=titulo,
-    )
-
-
 def generate_relatorio_processos(
     timbre: TimbreEscritorio, itens: Sequence[ItemRelatorio], generated_at: datetime,
     *, titulo: str, filtros: str = "",
@@ -215,7 +200,7 @@ def generate_relatorio_processos(
 
 def generate_relatorio_processos_agrupado(
     timbre: TimbreEscritorio, grupos: Sequence[GrupoRelatorio], generated_at: datetime,
-    *, titulo: str = TITLE_CLIENTE_AGRUPADO, filtros: str = "",
+    *, titulo: str = TITLE_POR_CLIENTE_AGRUPADO, filtros: str = "",
 ) -> bytes:
     """Timbre + [(Reclamado, [Processos])] + data/hora → bytes do PDF.
 

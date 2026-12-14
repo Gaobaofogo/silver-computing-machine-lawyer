@@ -5,10 +5,11 @@ import { Field, SelectField } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { useReportDownload } from '../../hooks/useReportDownload';
 import { listLoadError } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatBRL, formatDate } from '../../lib/format';
 import {
   AREA_LABELS, RITO_LABELS, type Area, type ProcessoListItem, type ProcessosListResponse, type Rito,
 } from '../../types/api';
+import { AREA_OPTIONS, RITO_OPTIONS } from '../processos/processoOptions';
 import { processoStatusLabel, processoStatusTone } from '../processos/processoStatus';
 import { Badge } from '../../ui/Badge';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
@@ -22,8 +23,6 @@ const ENDPOINT = '/processos';
 const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
-const AREA_OPTIONS = Object.entries(AREA_LABELS).map(([value, label]) => ({ value, label }));
-const RITO_OPTIONS = Object.entries(RITO_LABELS).map(([value, label]) => ({ value, label }));
 
 const REPORT_ENDPOINT = '/reports/processos';
 
@@ -39,14 +38,6 @@ const INTERVALO_INVALIDO = 'A data "De" não pode ser posterior à data "Até".'
 
 const selectProcessos = (body: ProcessosListResponse) => body.processos;
 
-const formatValor = (valor?: string | null) => {
-  if (valor === undefined || valor === null || valor === '') return '—';
-  const numero = Number(valor);
-  return Number.isFinite(numero)
-    ? numero.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-    : valor;
-};
-
 const columns: DataTableColumn<ProcessoListItem>[] = [
   { header: 'Número CNJ', cell: (p) => p.numero_processo },
   { header: 'Cliente', cell: (p) => p.nome_cliente || '—' },
@@ -54,7 +45,7 @@ const columns: DataTableColumn<ProcessoListItem>[] = [
   { header: 'Área', cell: (p) => AREA_LABELS[p.id_area as Area] ?? p.id_area },
   { header: 'Rito', cell: (p) => RITO_LABELS[p.id_rito as Rito] ?? p.id_rito },
   { header: 'Data de autuação', cell: (p) => formatDate(p.data_autua) },
-  { header: 'Valor da causa', cell: (p) => formatValor(p.valor_causa) },
+  { header: 'Valor da causa', cell: (p) => formatBRL(p.valor_causa) ?? '—' },
   {
     header: 'Status',
     cell: (p) => <Badge tone={processoStatusTone(p.status)}>{processoStatusLabel(p.status)}</Badge>,
@@ -74,6 +65,9 @@ export const RelatoriosPage: React.FC = () => {
   const toast = useToast();
   const report = useReportDownload();
   const gerando = report.downloading !== null;
+  // Com o erro De > Até a URL guarda o último intervalo válido: o PDF sairia
+  // com filtros diferentes dos que estão na tela.
+  const intervaloInvalido = form.formState.errors.data_autuacao_ate !== undefined;
 
   useEffect(() => {
     if (report.error) toast.error(report.error);
@@ -107,7 +101,7 @@ export const RelatoriosPage: React.FC = () => {
         <Button
           type="button"
           onClick={gerarPdf}
-          disabled={gerando || list.isLoading || list.total === 0}
+          disabled={gerando || intervaloInvalido || list.isLoading || list.total === 0}
           aria-busy={gerando}
         >
           {gerando ? 'Gerando...' : 'Gerar PDF'}

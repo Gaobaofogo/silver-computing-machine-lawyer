@@ -14,8 +14,6 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { useToast } from '../../ui/Toast';
 
-export type { ProcessoListItem, ProcessosListResponse } from '../../types/api';
-
 const ENDPOINT = '/processos';
 const FILTERS = ['area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'cliente', 'reclamado'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
