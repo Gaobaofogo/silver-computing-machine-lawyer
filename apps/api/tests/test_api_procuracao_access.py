@@ -524,22 +524,25 @@ def test_pdf_embute_a_familia_carlito(pdf_referencia):
         assert any(f.endswith(face) for f in fontes), (face, fontes)
 
 
-def test_com_e_sem_logotipo(client, tmp_path, monkeypatch):
-    from PIL import Image
-
+def test_com_e_sem_logotipo(client, com_logo):
     cid = _criar_cliente(client, _cliente_referencia())
-    monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
     sem = client.get(f"/reports/procuracao/{cid}")
     assert sem.status_code == 200, sem.text
     assert _imagens(sem.content) == []
 
-    logo = tmp_path / "logo.png"
-    Image.new("RGB", (40, 25), (90, 90, 90)).save(logo)
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo))
+    com_logo(ESCRITORIO_A)
     com = client.get(f"/reports/procuracao/{cid}")
     assert com.status_code == 200, com.text
     assert len(_imagens(com.content)) == 1
     assert len(PdfReader(io.BytesIO(com.content)).pages) == 1
+
+
+def test_storage_fora_do_ar_gera_sem_logotipo(client, com_logo, storage_fora_do_ar):
+    cid = _criar_cliente(client, _cliente_referencia())
+    com_logo(ESCRITORIO_A)
+    r = client.get(f"/reports/procuracao/{cid}")
+    assert r.status_code == 200, r.text
+    assert _imagens(r.content) == []
 
 
 # --- Paginação para Observações longas (ticket 03) --------------------------------

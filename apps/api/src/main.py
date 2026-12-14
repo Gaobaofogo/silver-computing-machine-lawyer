@@ -75,7 +75,7 @@ from apps.api.src.services.access_report import (
     build_relatorio_processo,
     build_report_inputs,
     build_timbre,
-    read_report_logo,
+    read_escritorio_logo,
     reclamado_display_name,
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
@@ -128,9 +128,9 @@ def _get_escritorio_do_usuario(db, user):
     return escritorio
 
 
-def _timbre_do_escritorio(escritorio):
-    """Timbre dos relatórios: dados do Escritório + logo configurado."""
-    return build_timbre(escritorio, read_report_logo())
+def _timbre_do_escritorio(escritorio, store: ObjectStore):
+    """Timbre dos relatórios: dados do Escritório + logo dele no armazenamento de objetos."""
+    return build_timbre(escritorio, read_escritorio_logo(store, escritorio))
 
 
 def _agora_fortaleza() -> datetime:
@@ -819,7 +819,8 @@ def health():
 def relatorio_hipossufencia(
     id_cliente: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera Declaração de Hipossuficiência em PDF para um cliente específico.
 
@@ -844,7 +845,7 @@ def relatorio_hipossufencia(
     escritorio = _get_escritorio_do_usuario(db, user)
 
     try:
-        timbre, declarante = build_report_inputs(row, escritorio, read_report_logo())
+        timbre, declarante = build_report_inputs(row, escritorio, read_escritorio_logo(store, escritorio))
     except SensitiveDataError:
         raise HTTPException(
             status_code=500,
@@ -865,7 +866,8 @@ def relatorio_hipossufencia(
 def relatorio_procuracao(
     id_cliente: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera a Procuração por Cliente em PDF; o texto do outorgado vem do Escritório.
 
@@ -883,7 +885,7 @@ def relatorio_procuracao(
         raise HTTPException(status_code=409, detail="OAB do advogado não cadastrada")
 
     try:
-        timbre, outorgante = build_report_inputs(row, escritorio, read_report_logo())
+        timbre, outorgante = build_report_inputs(row, escritorio, read_escritorio_logo(store, escritorio))
     except SensitiveDataError:
         raise HTTPException(
             status_code=500,
@@ -937,7 +939,8 @@ def relatorio_contrato(
     id_cliente: str,
     id_processo: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o Contrato por Cliente em PDF para um Processo do Cliente.
 
@@ -967,7 +970,7 @@ def relatorio_contrato(
         raise HTTPException(status_code=409, detail="OAB do advogado não cadastrada")
 
     try:
-        timbre, contratante = build_report_inputs(cliente, escritorio, read_report_logo())
+        timbre, contratante = build_report_inputs(cliente, escritorio, read_escritorio_logo(store, escritorio))
     except SensitiveDataError:
         raise HTTPException(
             status_code=500,
@@ -1006,7 +1009,7 @@ def _get_reclamado_do_escritorio(db, reclamado_uuid: UUID, user):
     return reclamado
 
 
-def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, filename: str) -> Response:
+def _processos_por_reclamado_pdf(db, store, user, reclamado, processos, titulo: str, filename: str) -> Response:
     """Processos (já filtrados) de um Reclamado → resposta com o PDF do relatório.
 
     Comum a Processos por Reclamado e Processos por Cliente: 404 sem escritório,
@@ -1021,7 +1024,7 @@ def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, fi
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
     pdf_bytes = generate_processos_por_reclamado(
-        _timbre_do_escritorio(escritorio), dados_reclamado, dados_processos,
+        _timbre_do_escritorio(escritorio, store), dados_reclamado, dados_processos,
         _agora_fortaleza(), titulo=titulo,
     )
     return _pdf_attachment(pdf_bytes, filename)
@@ -1031,7 +1034,8 @@ def _processos_por_reclamado_pdf(db, user, reclamado, processos, titulo: str, fi
 def relatorio_processos_por_reclamado(
     id_reclamado: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o relatório Processos por Reclamado em PDF (qualquer vínculo).
 
@@ -1046,7 +1050,7 @@ def relatorio_processos_por_reclamado(
         raise HTTPException(status_code=404, detail="Nenhum processo cadastrado para este reclamado")
 
     return _processos_por_reclamado_pdf(
-        db, user, reclamado, processos, TITLE_POR_RECLAMADO,
+        db, store, user, reclamado, processos, TITLE_POR_RECLAMADO,
         f"processos_por_reclamado_{reclamado_uuid}.pdf",
     )
 
@@ -1075,7 +1079,8 @@ def relatorio_processos_por_cliente(
     id_cliente: str,
     id_reclamado: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o Processos por Cliente em PDF (qualquer vínculo).
 
@@ -1094,7 +1099,7 @@ def relatorio_processos_por_cliente(
         raise HTTPException(status_code=404, detail="Nenhum processo deste cliente contra este reclamado")
 
     return _processos_por_reclamado_pdf(
-        db, user, reclamado, processos, TITLE_POR_CLIENTE,
+        db, store, user, reclamado, processos, TITLE_POR_CLIENTE,
         f"processos_por_cliente_{cliente_uuid}_{reclamado_uuid}.pdf",
     )
 
@@ -1103,7 +1108,8 @@ def relatorio_processos_por_cliente(
 def relatorio_processo(
     id_processo: str,
     user=Depends(current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
     """Gera o Relatório do Processo em PDF (qualquer vínculo; `RptProcessoPorCliente`).
 
@@ -1128,7 +1134,7 @@ def relatorio_processo(
     except UnreadablePartyError as exc:
         raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
     pdf_bytes = generate_relatorio_processo(
-        _timbre_do_escritorio(escritorio), dados_reclamado, dados_processo,
+        _timbre_do_escritorio(escritorio, store), dados_reclamado, dados_processo,
         _agora_fortaleza(),
     )
     return _pdf_attachment(pdf_bytes, f"processo_{processo_uuid}.pdf")

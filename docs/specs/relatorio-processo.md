@@ -101,7 +101,7 @@ On `/processos`, each row's **"Exportar PDF"** button now calls this endpoint an
 
 - A new layout module for this report, next to the Processos-por-Reclamado one. It holds only the fixed texts, the geometry and one public function: `generate_relatorio_processo(timbre, reclamado, processo, generated_at) -> bytes`. It receives already formatted and decrypted DTOs, never ORM models or ciphertext.
 - It uses the shared module for letterhead, fonts (Carlito, with the existing fallback chain), text/paragraph drawing, footer and PDF rendering. It doesn't use the multi-block `Flow`: the report is always one page.
-- The route follows the shape of the Processos-por-Reclamado route: parse the id, tenant-check, build DTOs, `build_timbre(escritorio, read_report_logo())`, timestamp `datetime.now(ZoneInfo("America/Fortaleza"))`.
+- The route follows the shape of the Processos-por-Reclamado route: parse the id, tenant-check, build DTOs, `build_timbre(escritorio, read_escritorio_logo(store, escritorio))`, timestamp `datetime.now(ZoneInfo("America/Fortaleza"))`.
 
 ### Fixed texts
 

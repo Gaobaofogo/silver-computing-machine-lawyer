@@ -399,7 +399,7 @@ def test_observacoes_longas_continuam_em_segunda_pagina_com_titulo(client):
 
     assert pos("Declaro para os fins de direito") < pos("Mossoró - RN,") < max(nomes)
 
-# --- Logo via REPORT_LOGO_PATH (ticket 03) ---------------------------------
+# --- Logo do Escritório no armazenamento de objetos ---------------------------
 
 
 def _imagens_desenhadas(pdf_bytes):
@@ -419,17 +419,8 @@ def _imagens_desenhadas(pdf_bytes):
     return desenhos
 
 
-@pytest.fixture
-def logo_png(tmp_path):
-    from PIL import Image
-
-    caminho = tmp_path / "logo.png"
-    Image.new("RGB", (40, 25), (90, 90, 90)).save(caminho)
-    return caminho
-
-
-def test_logo_configurado_aparece_uma_vez_acima_do_nome_do_escritorio(client, logo_png, monkeypatch):
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo_png))
+def test_logo_do_escritorio_aparece_uma_vez_acima_do_nome_do_escritorio(client, com_logo):
+    com_logo(ESCRITORIO_A)
     cid = _criar_cliente(client, _cliente_referencia())
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
@@ -441,16 +432,16 @@ def test_logo_configurado_aparece_uma_vez_acima_do_nome_do_escritorio(client, lo
     assert y_topo_logo < y_nome
 
 
-@pytest.mark.parametrize("logo", ["nao-configurado", "inexistente", "nao-e-imagem"])
-def test_sem_logo_valido_gera_uma_pagina_sem_imagem_e_timbre_sobe(client, tmp_path, monkeypatch, logo):
-    if logo == "nao-configurado":
-        monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
-    elif logo == "inexistente":
-        monkeypatch.setenv("REPORT_LOGO_PATH", str(tmp_path / "nao-existe.png"))
-    else:
-        lixo = tmp_path / "logo.png"
-        lixo.write_bytes(b"isto nao e uma imagem")
-        monkeypatch.setenv("REPORT_LOGO_PATH", str(lixo))
+@pytest.mark.parametrize("logo", ["sem-logo", "objeto-ausente", "nao-e-imagem", "storage-fora-do-ar"])
+def test_sem_logo_valido_gera_uma_pagina_sem_imagem_e_timbre_sobe(client, com_logo, object_store, request, logo):
+    if logo == "objeto-ausente":
+        com_logo(ESCRITORIO_A)
+        object_store.objects.clear()
+    elif logo == "nao-e-imagem":
+        com_logo(ESCRITORIO_A, b"isto nao e uma imagem")
+    elif logo == "storage-fora-do-ar":
+        com_logo(ESCRITORIO_A)
+        request.getfixturevalue("storage_fora_do_ar")
     cid = _criar_cliente(client, _cliente_referencia())
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
@@ -475,10 +466,10 @@ def _centros_x_das_imagens(pdf_bytes):
     return centros
 
 
-def test_logo_fica_centralizado_no_eixo_do_timbre(client, logo_png, monkeypatch):
+def test_logo_fica_centralizado_no_eixo_do_timbre(client, com_logo):
     # Eixo das réguas do Access (42,5 → 558,6 pt), não o meio da folha (297,6 pt).
     eixo_timbre = (42.5 + 558.6) / 2
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo_png))
+    com_logo(ESCRITORIO_A)
     cid = _criar_cliente(client, _cliente_referencia())
     r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
@@ -486,14 +477,14 @@ def test_logo_fica_centralizado_no_eixo_do_timbre(client, logo_png, monkeypatch)
     assert abs(centro_x - eixo_timbre) < 0.5, centro_x
 
 
-def test_logo_ilegivel_registra_aviso(client, tmp_path, monkeypatch, caplog):
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(tmp_path / "nao-existe.png"))
+def test_storage_fora_do_ar_registra_aviso(client, com_logo, storage_fora_do_ar, caplog):
+    com_logo(ESCRITORIO_A)
     cid = _criar_cliente(client, _cliente_referencia())
     with caplog.at_level("WARNING"):
         r = client.get(f"/reports/hipossufencia/{cid}")
     assert r.status_code == 200, r.text
     avisos = [rec.getMessage() for rec in caplog.records if rec.levelname == "WARNING"]
-    assert any("REPORT_LOGO_PATH" in m for m in avisos), avisos
+    assert any("armazenamento indisponivel" in m for m in avisos), avisos
 
 
 # --- Falha de decifração (ADR-0009) -----------------------------------------

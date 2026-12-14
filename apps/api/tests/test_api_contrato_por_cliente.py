@@ -900,21 +900,23 @@ def test_pdf_embute_a_familia_carlito(pdf_referencia):
         assert any(f.endswith(face) for f in fontes), (face, fontes)
 
 
-def test_com_e_sem_logotipo(client_diniz, ids_referencia, tmp_path, monkeypatch):
-    from PIL import Image
-
-    monkeypatch.delenv("REPORT_LOGO_PATH", raising=False)
+def test_com_e_sem_logotipo(client_diniz, ids_referencia, com_logo):
     sem = _contrato(client_diniz, *ids_referencia)
     assert sem.status_code == 200, sem.text
     assert _quantidade_de_imagens(sem.content) == 0
 
-    logo = tmp_path / "logo.png"
-    Image.new("RGB", (40, 25), (90, 90, 90)).save(logo)
-    monkeypatch.setenv("REPORT_LOGO_PATH", str(logo))
+    com_logo(ESCRITORIO_A)
     com = _contrato(client_diniz, *ids_referencia)
     assert com.status_code == 200, com.text
     assert _quantidade_de_imagens(com.content) == 1
     assert len(_paginas(com.content)) == 2
+
+
+def test_storage_fora_do_ar_gera_sem_logotipo(client_diniz, ids_referencia, com_logo, storage_fora_do_ar):
+    com_logo(ESCRITORIO_A)
+    r = _contrato(client_diniz, *ids_referencia)
+    assert r.status_code == 200, r.text
+    assert _quantidade_de_imagens(r.content) == 0
 
 
 # --- Paginação com Observações longas (ticket 04) -----------------------------------
