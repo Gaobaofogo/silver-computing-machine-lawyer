@@ -34,11 +34,15 @@ from apps.api.src.services.access_report import (
 )
 from apps.api.src.services.report_format import format_data_extenso
 
-__all__ = ["CARLITO_FONT_DIR", "TITLE", "TITLE_POR_CLIENTE", "generate_processos_por_reclamado"]
+__all__ = [
+    "CARLITO_FONT_DIR", "TITLE", "TITLE_POR_CLIENTE", "TITLE_SEM_PARTE",
+    "generate_processos_por_reclamado", "generate_relatorio_processos",
+]
 
 # --- Textos fixos (como no Access) ---------------------------------------------
 TITLE = "Processo por Reclamado"
 TITLE_POR_CLIENTE = "Processo por Cliente"
+TITLE_SEM_PARTE = "Relatório de Processos"
 LABEL_NUMERO = "Identificação do Processo"
 LABEL_RITO_DESCRICAO = "Rito"
 LABEL_RECLAMADO = "Informações do Réu (Reclamado)"
@@ -55,6 +59,9 @@ LABEL_OBSERVACOES = "Observações"
 _TITLE_SIZE = 14
 _TITLE_Y = 157
 _FIRST_LABEL_Y = 180.8
+_FILTER_SIZE = 9
+_FILTER_Y = _TITLE_Y + 16  # linha de filtros, logo abaixo do título
+_FILTER_SHIFT = 16  # com linha de filtros, a 1ª ficha desce isso
 
 # Colunas da ficha de cada Processo.
 _COL_1, _COL_2, _COL_3, _COL_4, _COL_5 = 54.6, 219.1, 267.8, 355.2, 437.4
@@ -125,25 +132,32 @@ def _title(p: Page, y: float, titulo: str) -> None:
     p.text(CENTER_X, y, titulo, p.bold, _TITLE_SIZE, LABEL_GREY, "center")
 
 
+ItemRelatorio = tuple[DadosReclamadoRelatorio, DadosProcessoReclamado]
+
+
 def _draw(
-    p: Page, timbre: TimbreEscritorio, reclamado: DadosReclamadoRelatorio,
-    processos: Sequence[DadosProcessoReclamado], generated_at: datetime, total: int,
-    titulo: str,
+    p: Page, timbre: TimbreEscritorio, itens: Sequence[ItemRelatorio],
+    generated_at: datetime, total: int, titulo: str, filtros: str,
 ) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
     _title(p, _TITLE_Y, titulo)
+    first_label_y = _FIRST_LABEL_Y
+    if filtros:
+        p.text(CENTER_X, _FILTER_Y, fit_text(filtros, p.regular, _FILTER_SIZE, RIGHT_MARGIN - _COL_1),
+               p.regular, _FILTER_SIZE, LABEL_GREY, "center")
+        first_label_y += _FILTER_SHIFT
     footer = partial(
         draw_footer, rule_y=_FOOTER_RULE_Y, rule_right=_FOOTER_RULE_RIGHT,
         number_y=_FOOTER_TEXT_Y, number_right=_PAGE_NUMBER_RIGHT,
         left_text=format_data_extenso(generated_at.date()), left_x=_FOOTER_DATE_X,
     )
     flow = Flow(
-        p, _FIRST_LABEL_Y - _BLOCK_GAP, total,
+        p, first_label_y - _BLOCK_GAP, total,
         content_limit_y=_CONTENT_LIMIT_Y, continuation_top_y=_CONTINUATION_TOP_Y,
         draw_title=lambda page: _title(page, _CONTINUATION_TITLE_Y, titulo), draw_footer=footer,
     )
-    for processo in processos:
+    for reclamado, processo in itens:
         block = _Block(p, reclamado, processo)
         flow.block(_BLOCK_GAP, block.height, block.draw)
     flow.close_page()
@@ -160,9 +174,23 @@ def generate_processos_por_reclamado(
     `titulo` troca o título da página 1 e das continuações; a variante
     Processos por Cliente usa `TITLE_POR_CLIENTE`.
     """
+    return generate_relatorio_processos(
+        timbre, [(reclamado, d) for d in processos], generated_at, titulo=titulo,
+    )
+
+
+def generate_relatorio_processos(
+    timbre: TimbreEscritorio, itens: Sequence[ItemRelatorio], generated_at: datetime,
+    *, titulo: str, filtros: str = "",
+) -> bytes:
+    """Timbre + [(Reclamado, Processo)] + data/hora → bytes do PDF.
+
+    Uma ficha por item, cada uma com o próprio Reclamado (o relatório sem parte
+    mistura Reclamados). `filtros`, quando não vazio, sai numa linha sob o título.
+    """
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
         titulo, fonts,
-        lambda p, total: _draw(p, timbre, reclamado, processos, generated_at, total, titulo),
+        lambda p, total: _draw(p, timbre, itens, generated_at, total, titulo, filtros),
     )

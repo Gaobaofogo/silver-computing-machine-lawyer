@@ -27,7 +27,7 @@ from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSch
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
-    list_processos, nomes_das_partes, list_processos_do_cliente, list_processos_do_reclamado,
+    list_processos, nomes_das_partes, partes_dos_processos, list_processos_do_cliente, list_processos_do_reclamado,
     list_reclamados_do_cliente,
     create_cliente, delete_cliente, get_cliente, update_cliente, list_clientes,
     create_reclamado, delete_reclamado, get_reclamado, update_reclamado, list_reclamados,
@@ -77,10 +77,12 @@ from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cli
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
     TITLE_POR_CLIENTE,
+    TITLE_SEM_PARTE,
     generate_processos_por_reclamado,
+    generate_relatorio_processos,
 )
 from apps.api.src.services.relatorio_processo import generate_relatorio_processo
-from apps.api.src.services.report_format import format_area, format_rito
+from apps.api.src.services.report_format import format_area, format_filtros_processos, format_rito
 
 app.add_middleware(LGPDAuditMiddleware)
 
@@ -338,29 +340,30 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
-@app.get("/processos", dependencies=[Depends(require_vinculo())])
-def listar_processos(
-    area: str | None = None,
-    rito: str | None = None,
-    data_autuacao_de: str | None = None,
-    data_autuacao_ate: str | None = None,
-    id_reclamado: str | None = None,
-    id_cliente: str | None = None,
-    cliente: str | None = None,
-    reclamado: str | None = None,
-    page: Pagination = Depends(pagination),
-    user=Depends(current_user),
-    db: Session = Depends(get_db),
-):
-    """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
-    primeiro e paginados (`pagination`)."""
-    from datetime import date as _date
+@dataclasses.dataclass(frozen=True)
+class _FiltrosProcessos:
+    """Filtros de Processos já validados (comuns a `GET /processos` e `GET /reports/processos`)."""
+    area: object = None
+    rito: object = None
+    de: date | None = None
+    ate: date | None = None
+    id_cliente: str | None = None
+
+    def como_kwargs(self) -> dict:
+        return {
+            "area": self.area, "rito": self.rito, "data_autuacao_de": self.de,
+            "data_autuacao_ate": self.ate, "id_cliente": self.id_cliente,
+        }
+
+
+def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente):
+    """Valida os filtros de Processos; 400 com mensagem em português se algum for inválido."""
     from apps.api.src.models.processo import Area, Rito
     de = ate = None
     for nome, valor in (("de", data_autuacao_de), ("ate", data_autuacao_ate)):
         if valor:
             try:
-                parseado = _date.fromisoformat(valor)
+                parseado = date.fromisoformat(valor)
             except ValueError:
                 raise HTTPException(status_code=400, detail=f"data_autuacao_{nome} invalida (YYYY-MM-DD)")
             if nome == "de":
@@ -386,10 +389,29 @@ def listar_processos(
             UUID(id_cliente)
         except ValueError:
             raise HTTPException(status_code=400, detail="id_cliente em formato inválido")
+    return _FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente)
+
+
+@app.get("/processos", dependencies=[Depends(require_vinculo())])
+def listar_processos(
+    area: str | None = None,
+    rito: str | None = None,
+    data_autuacao_de: str | None = None,
+    data_autuacao_ate: str | None = None,
+    id_reclamado: str | None = None,
+    id_cliente: str | None = None,
+    cliente: str | None = None,
+    reclamado: str | None = None,
+    page: Pagination = Depends(pagination),
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
+    primeiro e paginados (`pagination`)."""
+    filtros = _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente)
     rows, total = list_processos(
-        db, user["escritorio_id"], area=area_enum, rito=rito_enum,
-        data_autuacao_de=de, data_autuacao_ate=ate, id_reclamado=id_reclamado,
-        id_cliente=id_cliente, cliente=cliente, reclamado=reclamado,
+        db, user["escritorio_id"], **filtros.como_kwargs(),
+        id_reclamado=id_reclamado, cliente=cliente, reclamado=reclamado,
         limit=page.limit, offset=page.offset,
     )
     nomes = nomes_das_partes(db, user["escritorio_id"], rows)
@@ -1020,6 +1042,77 @@ def relatorio_processos_por_cliente(
         db, user, reclamado, processos, TITLE_POR_CLIENTE,
         f"processos_por_cliente_{cliente_uuid}_{reclamado_uuid}.pdf",
     )
+
+
+def _ordem_dos_relatorios(processo):
+    """Ordem dos relatórios de Processos: autuação decrescente (sem data por último), criação crescente."""
+    data = processo.data_autua
+    return (data is None, -data.toordinal() if data else 0, processo.created_at)
+
+
+@app.get("/reports/processos", dependencies=[Depends(require_vinculo())])
+def relatorio_processos(
+    id_cliente: str | None = None,
+    id_reclamado: str | None = None,
+    area: str | None = None,
+    rito: str | None = None,
+    data_autuacao_de: str | None = None,
+    data_autuacao_ate: str | None = None,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Gera o relatório dos Processos filtrados em PDF (qualquer vínculo).
+
+    Mesmos filtros e mesma consulta de `GET /processos` (sem paginação), para a
+    tabela de /relatorios e o PDF nunca divergirem. Título e nome do arquivo
+    dependem das partes filtradas; Área, Rito e período saem numa linha sob o título.
+    """
+    filtros = _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente)
+    if id_reclamado is not None:
+        try:
+            reclamado_uuid = UUID(id_reclamado)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="id_reclamado em formato inválido")
+        _get_reclamado_do_escritorio(db, reclamado_uuid, user)
+    if id_cliente is not None:
+        _get_cliente_do_escritorio(db, UUID(id_cliente), user)
+
+    processos, _ = list_processos(
+        db, user["escritorio_id"], **filtros.como_kwargs(), id_reclamado=id_reclamado,
+    )
+    if not processos:
+        raise HTTPException(status_code=404, detail="Nenhum processo encontrado para os filtros informados")
+    processos = sorted(processos, key=_ordem_dos_relatorios)
+
+    if id_reclamado and id_cliente:
+        titulo, filename = TITLE_POR_CLIENTE, f"processos_por_cliente_{id_cliente}_{id_reclamado}.pdf"
+    elif id_reclamado:
+        titulo, filename = TITLE_POR_RECLAMADO, f"processos_por_reclamado_{id_reclamado}.pdf"
+    elif id_cliente:
+        # Layout agrupado por Reclamado chega no ticket 04; até lá, o sem parte.
+        titulo, filename = TITLE_SEM_PARTE, f"processos_por_cliente_{id_cliente}.pdf"
+    else:
+        titulo, filename = TITLE_SEM_PARTE, "relatorio_processos.pdf"
+
+    escritorio = _get_escritorio_do_usuario(db, user)
+    clientes, reclamados = partes_dos_processos(db, user["escritorio_id"], processos)
+    mostrar_valor = user["role"] != "assistente"
+    itens = []
+    try:
+        for processo in processos:
+            dados_reclamado, [dados_processo] = build_processos_por_reclamado(
+                reclamados.get(processo.id_reclamado),
+                [(processo, clientes.get(processo.id_cliente))],
+                mostrar_valor_causa=mostrar_valor,
+            )
+            itens.append((dados_reclamado, dados_processo))
+    except UnreadablePartyError as exc:
+        raise HTTPException(status_code=500, detail=_UNREADABLE_PARTY_DETAIL[exc.parte])
+    pdf_bytes = generate_relatorio_processos(
+        _timbre_do_escritorio(escritorio), itens, _agora_fortaleza(), titulo=titulo,
+        filtros=format_filtros_processos(filtros.area, filtros.rito, filtros.de, filtros.ate),
+    )
+    return _pdf_attachment(pdf_bytes, filename)
 
 
 @app.get("/reports/processo/{id_processo}", dependencies=[Depends(require_vinculo())])

@@ -167,35 +167,47 @@ def list_processos(
     return paginate(session, stmt, limit, offset)
 
 
-def nomes_das_partes(session, escritorio_id, processos):
-    """Nomes de exibição das partes de `processos`, só do mesmo escritório.
+def partes_dos_processos(session, escritorio_id, processos):
+    """Clientes e Reclamados de `processos`, só do mesmo escritório.
 
-    `{processo_id: {"nome_cliente", "nome_reclamado"}}`; parte ausente ou de
-    outro escritório vira "". Cliente: `nome_completo`; Reclamado: regra dos
-    relatórios (`reclamado_display_name`). Duas consultas, sem documentos.
+    `(clientes, reclamados)`: dicts id → linha ORM; parte ausente ou de outro
+    escritório fica de fora. Duas consultas.
     """
     from apps.api.src.models.cliente import Cliente
     from apps.api.src.models.reclamado import Reclamado
-    from apps.api.src.services.access_report import reclamado_display_name
     tenant = _as_uuid(escritorio_id)
     ids_cliente = {p.id_cliente for p in processos}
     ids_reclamado = {p.id_reclamado for p in processos}
     clientes = {
-        c.cliente_id: c.nome_completo or ""
+        c.cliente_id: c
         for c in session.exec(select(Cliente).where(
             Cliente.escritorio_id == tenant, Cliente.cliente_id.in_(ids_cliente),
         ))
     } if ids_cliente else {}
     reclamados = {
-        r.reclamado_id: reclamado_display_name(r)
+        r.reclamado_id: r
         for r in session.exec(select(Reclamado).where(
             Reclamado.escritorio_id == tenant, Reclamado.reclamado_id.in_(ids_reclamado),
         ))
     } if ids_reclamado else {}
+    return clientes, reclamados
+
+
+def nomes_das_partes(session, escritorio_id, processos):
+    """Nomes de exibição das partes de `processos`, só do mesmo escritório.
+
+    `{processo_id: {"nome_cliente", "nome_reclamado"}}`; parte ausente ou de
+    outro escritório vira "". Cliente: `nome_completo`; Reclamado: regra dos
+    relatórios (`reclamado_display_name`). Sem documentos.
+    """
+    from apps.api.src.services.access_report import reclamado_display_name
+    clientes, reclamados = partes_dos_processos(session, escritorio_id, processos)
     return {
         p.processo_id: {
-            "nome_cliente": clientes.get(p.id_cliente, ""),
-            "nome_reclamado": reclamados.get(p.id_reclamado, ""),
+            "nome_cliente": (clientes[p.id_cliente].nome_completo or "")
+            if p.id_cliente in clientes else "",
+            "nome_reclamado": reclamado_display_name(reclamados[p.id_reclamado])
+            if p.id_reclamado in reclamados else "",
         }
         for p in processos
     }

@@ -151,3 +151,25 @@ def format_data_extenso(data: date) -> str:
     """date → "quarta-feira, 9 de dezembro de 2026" (tabelas fixas, sem `locale`)."""
     return (f"{_DIAS_DA_SEMANA[data.weekday()]}, {data.day} de "
             f"{_MESES[data.month - 1]} de {data.year}")
+
+
+def format_filtros_processos(
+    area: object = None, rito: object = None,
+    de: date | None = None, ate: date | None = None,
+) -> str:
+    """Filtros extras aplicados → "Área: … · Rito: … · Autuação de DD/MM/AAAA até DD/MM/AAAA".
+
+    Só as partes informadas; nenhum filtro → vazio (sem linha no relatório).
+    """
+    partes = []
+    if area is not None:
+        partes.append(f"Área: {format_area(area)}")
+    if rito is not None:
+        partes.append(f"Rito: {format_rito(rito)}")
+    if de and ate:
+        partes.append(f"Autuação de {format_data(de)} até {format_data(ate)}")
+    elif de:
+        partes.append(f"Autuação a partir de {format_data(de)}")
+    elif ate:
+        partes.append(f"Autuação até {format_data(ate)}")
+    return " · ".join(partes)
