@@ -115,8 +115,6 @@ The per-row PDF buttons on the Clientes list (*Processos por Cliente*) and the R
 
 ### Frontend
 
-> Superseded by [`processos-gerar-pdf.md`](processos-gerar-pdf.md): `RelatoriosPage` was deleted and Processos took over this screen.
-
 - **`features/relatorios/RelatoriosPage` is rewritten**; the route `/relatorios` and the Sidebar entry "Relatórios" stay. The old entity selector, CSV/print logic and its CSV-only helpers in `lib/export` are deleted if nothing else uses them.
 - **Filters in the URL** via `useSearchParams`, with keys matching the API parameter names (`id_cliente`, `id_reclamado`, `area`, `rito`, `data_autuacao_de`, `data_autuacao_ate`) plus the page, following the pattern of `ProcessoList` / `useEntityList`. The table query and the PDF URL are both built from the same params object.
 - **Party pickers** use the existing `ui/Combobox`. Options load from `GET /clientes` and `GET /reclamados` with the typed text sent to the existing name/document filters (debounced), so the search runs on the server and scales past one page. Option label: display name plus masked document. When the page loads with an id in the URL, the picker shows that party's label (fetched by id).

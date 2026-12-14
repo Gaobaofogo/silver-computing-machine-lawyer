@@ -1,38 +1,29 @@
 /**
- * Seletores de Cliente e Reclamado dos filtros de Processos: busca no servidor
- * (nome ou documento, com atraso enquanto o usuário digita) e, com um id já
- * escolhido (ex.: vindo da URL), mostram o rótulo carregado pelo id.
+ * Cliente and Reclamado pickers for the Processos filters: server-side search
+ * (name or document, debounced while the user types) and, with an id already
+ * chosen (e.g. from the URL), they show the label loaded by that id.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useDebounced } from '../../hooks/useDebounced';
 import { apiFetch } from '../../lib/api';
 import { clienteLabel, reclamadoLabel } from '../../lib/format';
 import type { Cliente, Reclamado } from '../../types/api';
 import { Combobox, type ComboboxOption } from '../../ui/Combobox';
 
-/** Atraso da busca enquanto o usuário digita. */
+/** Search delay while the user types. */
 const DEBOUNCE_MS = 300;
-/** Opções por busca. */
-const LIMIT = '20';
+/** Options per search. */
+const LIMIT = 20;
 
 type ClienteResumo = Pick<Cliente, 'cliente_id' | 'nome_completo' | 'cpf'>;
 type ReclamadoResumo = Pick<Reclamado, 'reclamado_id' | 'tipo' | 'nome' | 'razao' | 'cpf' | 'cnpj'>;
 
-
 /** Texto que parece documento (só dígitos e pontuação de CPF/CNPJ) vira busca por documento. */
 const termoDocumento = (termo: string) => (/^[\d.\-/\s]+$/.test(termo) ? termo.replace(/\D/g, '') : '');
 
-function useDebounced(value: string, ms: number) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return debounced;
-}
-
 const withParams = (path: string, params: Record<string, string>) =>
-  `${path}?${new URLSearchParams({ ...params, limit: LIMIT }).toString()}`;
+  `${path}?${new URLSearchParams({ ...params, limit: String(LIMIT) }).toString()}`;
 
 async function buscarClientes(termo: string): Promise<ComboboxOption[]> {
   const doc = termoDocumento(termo);
@@ -42,8 +33,8 @@ async function buscarClientes(termo: string): Promise<ComboboxOption[]> {
 }
 
 /**
- * Os filtros de `GET /reclamados` combinam com AND: o termo vai em duas buscas
- * (nome e razão social, ou CPF e CNPJ) e os resultados são unidos.
+ * `GET /reclamados` filters combine with AND: the term goes into two searches
+ * (nome and razao, or cpf and cnpj) and the results are merged.
  */
 async function buscarReclamados(termo: string): Promise<ComboboxOption[]> {
   const doc = termoDocumento(termo);
@@ -61,7 +52,7 @@ async function buscarReclamados(termo: string): Promise<ComboboxOption[]> {
 }
 
 interface PartyPickerProps {
-  /** Id escolhido ('' quando nenhum). */
+  /** Chosen id ('' when none). */
   value: string;
   onChange: (id: string) => void;
 }
@@ -69,26 +60,28 @@ interface PartyPickerProps {
 interface PartyConfig {
   label: string;
   placeholder: string;
-  key: string;
+  /** First element of this party's React Query keys. */
+  queryKeyPrefix: string;
   buscar: (termo: string) => Promise<ComboboxOption[]>;
-  /** Rótulo da parte pelo id; `null` quando não existe no Escritório. */
+  /** Party label by id; `null` when it does not exist in the Escritório. */
   rotulo: (id: string) => Promise<string | null>;
 }
 
-const semRotulo = () => null;
+/** A failed label lookup (e.g. id from another Escritório) shows no label instead of an error. */
+const labelNotFound = () => null;
 
 const PartyPicker: React.FC<PartyPickerProps & { config: PartyConfig }> = ({ value, onChange, config }) => {
   const [termo, setTermo] = useState('');
   const debounced = useDebounced(termo.trim(), DEBOUNCE_MS);
 
   const opcoes = useQuery({
-    queryKey: [config.key, 'opcoes-filtro', debounced],
+    queryKey: [config.queryKeyPrefix, 'opcoes-filtro', debounced],
     queryFn: () => config.buscar(debounced),
     placeholderData: keepPreviousData,
   });
   const escolhido = useQuery({
-    queryKey: [config.key, 'rotulo', value],
-    queryFn: () => config.rotulo(value).catch(semRotulo),
+    queryKey: [config.queryKeyPrefix, 'rotulo', value],
+    queryFn: () => config.rotulo(value).catch(labelNotFound),
     enabled: !!value && !opcoes.data?.some((o) => o.value === value),
   });
 
@@ -110,7 +103,7 @@ const PartyPicker: React.FC<PartyPickerProps & { config: PartyConfig }> = ({ val
 const CLIENTE: PartyConfig = {
   label: 'Cliente',
   placeholder: 'Nome ou CPF',
-  key: 'clientes',
+  queryKeyPrefix: 'clientes',
   buscar: buscarClientes,
   rotulo: async (id) =>
     clienteLabel((await apiFetch<{ cliente: ClienteResumo }>(`/clientes/${encodeURIComponent(id)}`)).cliente),
@@ -119,7 +112,7 @@ const CLIENTE: PartyConfig = {
 const RECLAMADO: PartyConfig = {
   label: 'Reclamado',
   placeholder: 'Nome, razão social, CPF ou CNPJ',
-  key: 'reclamados',
+  queryKeyPrefix: 'reclamados',
   buscar: buscarReclamados,
   rotulo: async (id) =>
     reclamadoLabel((await apiFetch<{ reclamado: ReclamadoResumo }>(`/reclamados/${encodeURIComponent(id)}`)).reclamado),

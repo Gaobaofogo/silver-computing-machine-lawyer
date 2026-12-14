@@ -7,11 +7,9 @@ import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
 import { formatBRL, formatDate } from '../../lib/format';
-import {
-  AREA_LABELS, RITO_LABELS, type Area, type ProcessoListItem, type ProcessosListResponse, type Rito,
-} from '../../types/api';
+import type { ProcessoListItem, ProcessosListResponse } from '../../types/api';
 import { NovoProcessoModal } from './NovoProcessoModal';
-import { AREA_OPTIONS, RITO_OPTIONS } from './processoOptions';
+import { AREA_OPTIONS, RITO_OPTIONS, areaLabel, ritoLabel } from './processoOptions';
 import { ClientePicker, ReclamadoPicker } from './PartyPickers';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
@@ -21,13 +19,13 @@ import { EmptyState } from '../../ui/EmptyState';
 import { useToast } from '../../ui/Toast';
 
 const ENDPOINT = '/processos';
-/** Filtros na URL; cada nome é também o parâmetro de `GET /processos`. */
+/** Filters kept in the URL; each name is also a `GET /processos` parameter. */
 const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const REPORT_ENDPOINT = '/reports/processos';
 
-/** URL do PDF com os mesmos filtros da tabela (sem paginação: o PDF traz todas as páginas). */
+/** PDF URL with the table's filters (no pagination: the PDF has every page). */
 const reportPath = (filtros: Filtros) => {
   const params = new URLSearchParams();
   for (const name of FILTERS) if (filtros[name]) params.set(name, filtros[name]);
@@ -35,8 +33,9 @@ const reportPath = (filtros: Filtros) => {
   return qs ? `${REPORT_ENDPOINT}?${qs}` : REPORT_ENDPOINT;
 };
 
-/** Chave do "Gerar PDF" da lista no download compartilhado; as linhas usam o id do Processo. */
-const LISTA = 'lista';
+/** Key of the shared download: the list's "Gerar PDF" or one row's "Exportar PDF". */
+type DownloadKey = { source: 'list' } | { source: 'row'; processoId: string };
+const LIST_DOWNLOAD: DownloadKey = { source: 'list' };
 
 const INTERVALO_INVALIDO = 'A data "De" não pode ser posterior à data "Até".';
 
@@ -50,13 +49,13 @@ export const ProcessoList: React.FC = () => {
   const { filters, setFilters } = list;
   const form = useForm<Filtros>({ defaultValues: filters });
 
-  // URL → formulário (recarregar, voltar, link compartilhado).
+  // URL → form (reload, back navigation, shared link).
   useEffect(() => form.reset(filters), [form, filters]);
 
-  // Formulário → URL: cada mudança aplica na hora (e volta à página 1); só intervalos válidos chegam à consulta.
+  // Form → URL: every change applies immediately (and resets to page 1); only valid ranges reach the query.
   useEffect(() => {
     const subscription = form.watch((values, { name }) => {
-      if (!name) return; // reset vindo da URL
+      if (!name) return; // reset coming from the URL
       const next = values as Filtros;
       if (next.data_autuacao_de && next.data_autuacao_ate && next.data_autuacao_de > next.data_autuacao_ate) {
         form.setError('data_autuacao_ate', { type: 'intervalo', message: INTERVALO_INVALIDO });
@@ -68,7 +67,7 @@ export const ProcessoList: React.FC = () => {
     return () => subscription.unsubscribe();
   }, [form, setFilters]);
 
-  // O modal "Novo Processo" vive na URL (?novo=1) para que /processos/novo continue funcionando.
+  // The "Novo Processo" modal lives in the URL (?novo=1) so /processos/novo keeps working.
   const [searchParams, setSearchParams] = useSearchParams();
   const isCreateOpen = searchParams.get('novo') === '1';
   const setCreateOpen = (open: boolean) =>
@@ -81,35 +80,36 @@ export const ProcessoList: React.FC = () => {
 
   const handleCreated = () => {
     setCreateOpen(false);
-    // A lista paginada vive sob ['entity-list', '/processos'] (useEntityList).
+    // The paginated list lives under ['entity-list', '/processos'] (useEntityList).
     queryClient.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
     toast.success('Processo cadastrado com sucesso.');
   };
 
-  // Um PDF por vez na página: o "Gerar PDF" da lista (chave LISTA) ou o "Exportar PDF" de uma linha (id do Processo).
-  const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
-  // Origem do último download: o erro da lista vira toast, o da linha fica no alert acima da tabela.
-  const [ultimoDownload, setUltimoDownload] = useState<string | null>(null);
-  const gerandoLista = downloadingId === LISTA;
-  const rowError = ultimoDownload !== LISTA ? downloadError : null;
-  // Com o erro De > Até a URL guarda o último intervalo válido: o PDF sairia
-  // com filtros diferentes dos que estão na tela.
+  // One PDF at a time on the page: the list's "Gerar PDF" or one row's "Exportar PDF".
+  const { downloading, error: downloadError, download } = useReportDownload<DownloadKey>();
+  // Source of the last download: a list error becomes a toast, a row error stays in the alert above the table.
+  const [lastSource, setLastSource] = useState<DownloadKey['source'] | null>(null);
+  const gerandoLista = downloading?.source === 'list';
+  const isExporting = (processoId: string) => downloading?.source === 'row' && downloading.processoId === processoId;
+  const rowError = lastSource === 'row' ? downloadError : null;
+  // With the De > Até error the URL keeps the last valid range: the PDF would
+  // come out with filters different from the ones on screen.
   const intervaloInvalido = form.formState.errors.data_autuacao_ate !== undefined;
 
   useEffect(() => {
-    if (downloadError && ultimoDownload === LISTA) toast.error(downloadError);
-  }, [downloadError, ultimoDownload, toast]);
+    if (downloadError && lastSource === 'list') toast.error(downloadError);
+  }, [downloadError, lastSource, toast]);
 
   const gerarPdf = () => {
-    setUltimoDownload(LISTA);
-    void download(LISTA, reportPath(filters), 'relatorio_processos.pdf', 'Erro ao gerar o relatório de processos.');
+    setLastSource('list');
+    void download(LIST_DOWNLOAD, reportPath(filters), 'relatorio_processos.pdf', 'Erro ao gerar o relatório de processos.');
   };
 
   const handleExportPdf = (processoId: string) => {
-    setUltimoDownload(processoId);
+    setLastSource('row');
     void download(
-      processoId, `/reports/processo/${processoId}`, `processo_${processoId}.pdf`,
-      'Erro ao gerar o relatório do processo',
+      { source: 'row', processoId }, `/reports/processo/${processoId}`, `processo_${processoId}.pdf`,
+      'Erro ao gerar o relatório do processo.',
     );
   };
 
@@ -117,8 +117,8 @@ export const ProcessoList: React.FC = () => {
     { header: 'Número CNJ', cell: (p) => p.numero_processo },
     { header: 'Cliente', cell: (p) => p.nome_cliente || '—' },
     { header: 'Reclamado', cell: (p) => p.nome_reclamado || '—' },
-    { header: 'Área', cell: (p) => AREA_LABELS[p.id_area as Area] ?? p.id_area },
-    { header: 'Rito', cell: (p) => RITO_LABELS[p.id_rito as Rito] ?? p.id_rito },
+    { header: 'Área', cell: (p) => areaLabel(p.id_area) },
+    { header: 'Rito', cell: (p) => ritoLabel(p.id_rito) },
     { header: 'Data de autuação', cell: (p) => formatDate(p.data_autua) },
     { header: 'Valor da causa', cell: (p) => formatBRL(p.valor_causa) ?? '—' },
     {
@@ -133,15 +133,15 @@ export const ProcessoList: React.FC = () => {
           type="button"
           variant="outline"
           aria-label={`Exportar PDF do processo ${p.numero_processo}`}
-          aria-busy={downloadingId === p.processo_id}
-          disabled={downloadingId !== null}
+          aria-busy={isExporting(p.processo_id)}
+          disabled={downloading !== null}
           onClick={(e) => {
             // Keep the click from bubbling up to the row, which would navigate away.
             e.stopPropagation();
             handleExportPdf(p.processo_id);
           }}
         >
-          {downloadingId === p.processo_id ? 'Gerando...' : 'Exportar PDF'}
+          {isExporting(p.processo_id) ? 'Gerando...' : 'Exportar PDF'}
         </Button>
       ),
     },
@@ -154,7 +154,7 @@ export const ProcessoList: React.FC = () => {
         <Button
           type="button"
           onClick={gerarPdf}
-          disabled={downloadingId !== null || intervaloInvalido || list.isLoading || list.total === 0}
+          disabled={downloading !== null || intervaloInvalido || list.isLoading || list.total === 0}
           aria-busy={gerandoLista}
         >
           {gerandoLista ? 'Gerando...' : 'Gerar PDF'}
