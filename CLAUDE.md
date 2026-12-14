@@ -44,4 +44,5 @@ Full stack: `docker compose up` (Postgres exposed on host **5433**, API 8000, we
 - Domain source of truth is `judis-advocacia/GLOSSARY.md` (the only valid glossary; there is none at the root) and ADRs in `judis-advocacia/docs/adr/`. `docs/backend-patterns.md` and `docs/frontend-patterns.md` deliberately contain **no** entity/field definitions — don't add them there.
 - Language: technical identifiers in English; domain names (fields, tables, enums, endpoints) and user-facing/API error messages in Portuguese.
 - Specs live in `docs/specs/<slug>.md`; local tickets in `.scratch/<feature-slug>/issues/`.
+- `/implement-spec` and `/implement` (tickets) must first create a new branch + git worktree under `.worktrees/` following gitflow (`feature/<feature-slug>` from `develop`, `ticket/<prefix>-<NN>-<slug>` from the feature branch) and implement only there; see `AGENTS.md` → "Implementação em worktree".
 - Skills are project-scoped in `.claude/skills/` (frontend/backend skills as real folders; `mattpocock/skills` as relative symlinks into the `skills_repo/` submodule). Add new skills there, not in `~/.claude/skills`.

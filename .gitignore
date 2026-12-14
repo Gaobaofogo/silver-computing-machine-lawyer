@@ -258,6 +258,10 @@ rascunho/
 
 .scratch/*
 
+# Git worktrees created by /implement-spec and /implement (and Claude Code agents)
+.worktrees/
+.claude/worktrees/
+
 # Backup
 *.bak
 *.backup

@@ -126,6 +126,28 @@ Fluxo típico:
 6. Após testes de lançamento, faça merge para `main` e `develop`.
 7. Tague o lançamento em `main`.
 
+### Implementação em worktree (`/implement-spec` e `/implement`)
+
+Ao rodar `/implement-spec` (spec inteira) ou `/implement` (um ou mais tickets), o agente **sempre** cria um branch novo e um git worktree novo antes de escrever código, e implementa só ali. Nunca implemente no checkout principal nem direto em `develop` ou `main`. Esta regra vale por cima do texto das skills (que vêm do submódulo `skills_repo/` e não conhecem o gitflow daqui).
+
+Nomes, seguindo os branches já existentes:
+
+| Situação | Branch | Criado a partir de | Worktree |
+|----------|--------|--------------------|----------|
+| `/implement-spec <spec>` (branch de integração) | `feature/<feature-slug>` | `develop` | `.worktrees/<feature-slug>` |
+| Cada ticket dentro de `/implement-spec` (um subagente por ticket) | `ticket/<prefixo>-<NN>-<slug>` | `feature/<feature-slug>` | `.worktrees/ticket-<prefixo>-<NN>-<slug>` |
+| Correções do `code-review` final | `ticket/<prefixo>-review-fixes` | `feature/<feature-slug>` | `.worktrees/ticket-<prefixo>-review-fixes` |
+| `/implement <ticket>` de uma feature que já tem `feature/<feature-slug>` | `ticket/<prefixo>-<NN>-<slug>` | `feature/<feature-slug>` | `.worktrees/ticket-<prefixo>-<NN>-<slug>` |
+| `/implement` de trabalho avulso (sem feature branch) | `feature/<slug>` | `develop` | `.worktrees/<slug>` |
+| Correção urgente em produção | `hotfix/<slug>` | `main` | `.worktrees/hotfix-<slug>` |
+
+- `<feature-slug>` é o slug do spec (`docs/specs/<feature-slug>.md`, `.scratch/<feature-slug>/`). `<prefixo>` são as iniciais do slug (ex.: `registrar-movimento-tipo-por-status` → `rmt`, `processos-filtro-por-nome` → `pfn`); `<NN>-<slug>` vem do arquivo do ticket.
+- Crie branch e worktree num só comando, a partir da raiz do repositório: `git worktree add -b feature/<feature-slug> .worktrees/<feature-slug> develop`. Se o branch já existir (retomada), use `git worktree add .worktrees/<feature-slug> feature/<feature-slug>`. Use `git worktree add`, não a ferramenta `EnterWorktree`/worktrees automáticos em `.claude/worktrees/`, para que o nome siga a convenção acima.
+- Todo o trabalho (edições, testes, commits) acontece dentro do worktree. O worktree não tem `.venv` nem `node_modules`: rode o backend com o venv do checkout principal (`PYTHONPATH=. ../../.venv/bin/pytest apps/api/tests -q` a partir da raiz do worktree) e rode `npm install` em `apps/web` do worktree antes dos testes de frontend.
+- O merge de cada ticket volta para `feature/<feature-slug>` (`Merge ticket/... into feature/...`). O merge de `feature/<feature-slug>` em `develop` só acontece por PR ou quando o usuário pedir; o agente não faz push nem merge em `develop` por conta própria.
+- Ao terminar, informe o branch e o caminho do worktree. Remova os worktrees de ticket já mergeados (`git worktree remove .worktrees/ticket-...`); mantenha o worktree da feature até o merge em `develop`.
+- Depois que um branch (`feature/...`, `hotfix/...`, correção avulsa) é mergeado em `develop`, remova o worktree e o branch local, a partir da raiz do repositório: `git worktree remove .worktrees/<slug>` e `git branch -d <branch>`. Faça o mesmo com os branches `ticket/...` dessa feature. Use `-d` (não `-D`): ele recusa apagar um branch que não foi mergeado. Em seguida, pergunte ao usuário se quer apagar também os branches remotos correspondentes (listando cada um); só rode `git push origin --delete <branch>` depois que ele confirmar.
+
 ---
 
 ## Documentos de Domínio

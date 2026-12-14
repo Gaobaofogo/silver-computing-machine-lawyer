@@ -45,6 +45,7 @@ This document defines the standard folder layout, file naming, and publishing fl
 - Features start from `develop`: `feature/<name>` branch.
 - After merge to `develop`, create `release/<version>` branch from `develop`.
 - Tags/releases on `main` get tagged after MVP merge.
+- `/implement-spec` and `/implement` always work in a **new branch inside a new git worktree** (`.worktrees/<name>`), never in the main checkout: `feature/<feature-slug>` from `develop` as the integration branch, one `ticket/<prefix>-<NN>-<slug>` per ticket from that feature branch. Full table and commands: `AGENTS.md` → "Implementação em worktree".
 
 ## Triage labels (canonical)
 
