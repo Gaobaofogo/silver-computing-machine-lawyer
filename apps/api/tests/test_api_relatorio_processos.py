@@ -23,6 +23,7 @@ from apps.api.tests.test_api_processos_por_reclamado import (
     USUARIO_A2,
     _criar_cliente,
     _login_como,
+    _paginas,
     _seed_escritorio,
     _seed_processo,
     _seed_reclamado,
@@ -132,6 +133,75 @@ def test_sem_parte_so_processos_do_escritorio(client):
 
     assert "MEU" in texto
     assert "ALHEIO" not in texto
+
+
+def test_so_cliente_agrupa_por_reclamado_em_ordem_alfabetica(client):
+    joao = _criar_cliente(client, nome="JOÃO DA SILVA JÚNIOR", cpf="529.982.247-25")
+    maria = _criar_cliente(client, nome="Maria Aparecida", cpf="111.444.777-35")
+    zortea = _seed_reclamado(razao="ZORTEA CONSTRUÇÕES LTDA")
+    alfa = _seed_reclamado(razao="alfa comércio sa", cnpj="33000167000101")
+    jose = _seed_reclamado(tipo="pf", nome="José da Silva", cpf="98765432100")
+    sem_processo_do_joao = _seed_reclamado(razao="BETA LTDA", cnpj="11222333000181")
+    t0 = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    _seed_processo(joao, zortea, numero="Z-ANTIGO", data_autua=date(2024, 5, 1), created_at=t0)
+    _seed_processo(joao, alfa, numero="A-1", data_autua=date(2023, 1, 1))
+    _seed_processo(joao, zortea, numero="Z-RECENTE", data_autua=date(2025, 5, 1),
+                   created_at=t0 + timedelta(days=1))
+    _seed_processo(joao, jose, numero="J-1", data_autua=date(2025, 1, 1))
+    _seed_processo(maria, sem_processo_do_joao, numero="B-MARIA")
+
+    r = _relatorio(client, id_cliente=joao)
+
+    assert r.status_code == 200, r.text
+    texto = _texto(r.content)
+    assert "Processos por Cliente" in texto
+    assert "Relatório de Processos" not in texto
+    assert "BETA LTDA" not in texto and "B-MARIA" not in texto
+    trechos = _trechos(r.content)
+    # Um subtítulo por Reclamado (nome e documento mascarado), em ordem alfabética,
+    # seguido só dos Processos dele, na ordem usual dos relatórios.
+    alfa_h = _posicao(trechos, "alfa comércio sa — 33.000.167/0001-01")
+    jose_h = _posicao(trechos, "José da Silva — 987.654.321-00")
+    zortea_h = _posicao(trechos, "ZORTEA CONSTRUÇÕES LTDA — 83.693.366/0012-73")
+    assert alfa_h < _posicao(trechos, "A-1") < jose_h < _posicao(trechos, "J-1") < zortea_h \
+        < _posicao(trechos, "Z-RECENTE") < _posicao(trechos, "Z-ANTIGO")
+
+
+def test_so_cliente_subtitulo_nunca_fica_sozinho_no_fim_da_pagina(client):
+    cid = _criar_cliente(client)
+    primeiro = _seed_reclamado(razao="AAA PRIMEIRO LTDA")
+    segundo = _seed_reclamado(razao="BBB SEGUNDO LTDA", cnpj="33000167000101")
+    # Fichas suficientes do 1º grupo para empurrar o 2º subtítulo ao pé da página 1.
+    for n in range(3):
+        _seed_processo(cid, primeiro, numero=f"P-{n}", data_autua=date(2025, 1, 1 + n))
+    _seed_processo(cid, segundo, numero="S-0")
+
+    r = _relatorio(client, id_cliente=cid)
+
+    assert r.status_code == 200, r.text
+    trechos = _trechos(r.content)
+    subtitulo = _posicao(trechos, "BBB SEGUNDO LTDA — 33.000.167/0001-01")
+    ficha = _posicao(trechos, "S-0")
+    assert subtitulo[0] == ficha[0] == 2, (subtitulo, ficha)
+    paginas = _paginas(r.content)
+    assert len(paginas) == 2
+    assert "Página 1 de 2" in paginas[0] and "Página 2 de 2" in paginas[1]
+
+
+def test_so_cliente_filtros_extras_estreitam_e_reclamado_sem_processo_nao_tem_subtitulo(client):
+    cid = _criar_cliente(client)
+    zortea = _seed_reclamado()
+    outro = _seed_reclamado(razao="OUTRA EMPRESA SA", cnpj="33000167000101")
+    _seed_processo(cid, zortea, numero="TRAB-1", area="Trabalhista")
+    _seed_processo(cid, outro, numero="CIV-1", area="Civel")
+
+    r = _relatorio(client, id_cliente=cid, area="Trabalhista")
+
+    assert r.status_code == 200, r.text
+    texto = _texto(r.content)
+    assert "Área: Direito do Trabalho" in texto
+    assert "TRAB-1" in texto and "ZORTEA CONSTRUÇÕES LTDA — 83.693.366/0012-73" in texto
+    assert "CIV-1" not in texto and "OUTRA EMPRESA SA" not in texto
 
 
 def test_so_cliente_nome_do_arquivo(client):
@@ -292,3 +362,19 @@ def test_requisicao_gera_linha_em_logs_acesso(client):
     with Session(database.engine) as s:
         paths = [log.path for log in s.exec(select(LogsAcesso))]
     assert any(p.startswith("/reports/processos") for p in paths), paths
+
+
+def test_so_cliente_assistente_ve_o_rotulo_mas_nao_o_valor(client):
+    cid = _criar_cliente(client)
+    _seed_processo(cid, _seed_reclamado(), valor=Decimal("100000.00"))
+    _seed_usuario(USUARIO_A2, ESCRITORIO_A, "Assis Tente", papel="assistente",
+                  role=Role.ASSISTENTE)
+    _login_como(USUARIO_A2, ESCRITORIO_A, role="assistente")
+
+    r = _relatorio(client, id_cliente=cid)
+
+    assert r.status_code == 200, r.text
+    texto = _texto(r.content)
+    assert "Processos por Cliente" in texto
+    assert "Valor da causa" in texto
+    assert "100.000,00" not in texto
