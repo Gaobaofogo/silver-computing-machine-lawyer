@@ -69,8 +69,8 @@ from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
     UnreadablePartyError,
+    build_advogado_emissor,
     build_objeto_contrato,
-    build_outorgado,
     build_processos_por_reclamado,
     build_relatorio_processo,
     build_report_inputs,
@@ -989,7 +989,7 @@ def relatorio_contrato(
     # No contrato, as Observações da ficha são as do Processo, não as do Cliente.
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
-        timbre, contratante, build_outorgado(advogado, escritorio), objeto,
+        timbre, contratante, build_advogado_emissor(advogado), objeto,
         TextosContrato(**{f.name: getattr(escritorio, f.name)
                           for f in dataclasses.fields(TextosContrato)}),
         _agora_fortaleza(),

@@ -27,9 +27,9 @@ from apps.api.src.services.access_report import (
     TITLE_SIZE,
     VALUE_GREY,
     BaselineParagraph,
+    DadosAdvogadoEmissor,
     DadosCliente,
     DadosObjetoContrato,
-    DadosOutorgado,
     FieldStyle,
     Flow,
     Page,
@@ -277,7 +277,7 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
 
 
 def generate_contrato_por_cliente(
-    timbre: TimbreEscritorio, contratante: DadosCliente, contratado: DadosOutorgado,
+    timbre: TimbreEscritorio, contratante: DadosCliente, contratado: DadosAdvogadoEmissor,
     objeto: DadosObjetoContrato, textos: TextosContrato, generated_at: datetime,
 ) -> bytes:
     """Timbre + contratante + advogado emissor (legenda de assinatura) + objeto + textos

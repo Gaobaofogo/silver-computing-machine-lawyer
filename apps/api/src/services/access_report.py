@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
-from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color, HexColor, black
 from reportlab.lib.enums import TA_JUSTIFY
@@ -79,14 +78,11 @@ class DadosCliente:
 
 
 @dataclass(frozen=True)
-class DadosOutorgado:
-    """Advogado que recebe os poderes: strings prontas para exibição, vazias se ausentes."""
+class DadosAdvogadoEmissor:
+    """Advogado que emite o Contrato (legenda da assinatura): strings prontas, vazias se ausentes."""
     nome: str
     oab_uf: str
     oab_numero: str
-    endereco_profissional: str
-    telefone: str
-    email: str
 
 
 @dataclass(frozen=True)
@@ -368,32 +364,14 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
-# --- Qualificação do advogado (Procuração e Contrato) --------------------------
-# Parágrafo de acordo que segue a qualificação nos dois relatórios (palavra por
-# palavra do Access; erros mantidos de propósito).
+# --- Textos comuns da Procuração e do Contrato -------------------------------
+# Parágrafo de acordo que segue o texto do Outorgado/Contratado nos dois
+# relatórios (palavra por palavra do Access; erros mantidos de propósito).
 AGREEMENT_TEXT = (
     "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
     "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
     "e sucessores:"
 )
-
-
-def qualification_markup(o: DadosOutorgado, bold_font: str, ending: str = ".") -> str:
-    """Frase de qualificação do advogado (markup do Paragraph; valores escapados).
-
-    "Fone" e "e-mail" são omitidos quando vazios; `ending` fecha a frase.
-    """
-    clauses = [
-        f'<font name="{bold_font}">{escape(o.nome.upper())}</font>',
-        "advogado(a)",
-        f"inscrito(a) na OAB/{escape(o.oab_uf)} sob o nº {escape(o.oab_numero)}",
-        f"com escritório profissional situado à {escape(o.endereco_profissional)}",
-    ]
-    if o.telefone:
-        clauses.append(f"Fone: {escape(o.telefone)}")
-    if o.email:
-        clauses.append(f"e-mail {escape(o.email)}")
-    return ", ".join(clauses) + ending
 
 
 def text_paragraphs(texto: str | None) -> list[str]:
@@ -513,18 +491,15 @@ def build_report_inputs(
     return timbre, declarante
 
 
-def build_outorgado(user: User, escritorio: Escritorio) -> DadosOutorgado:
-    """User + Escritório → outorgado da procuração (endereço e contatos do Escritório).
+def build_advogado_emissor(user: User) -> DadosAdvogadoEmissor:
+    """User → advogado emissor do Contrato (nome e OAB da assinatura).
 
     A OAB é texto puro hoje; se passar a ser cifrada, a decifração entra aqui.
     """
-    return DadosOutorgado(
+    return DadosAdvogadoEmissor(
         nome=user.nome or "",
         oab_uf=user.oab_uf or "",
         oab_numero=user.oab_numero or "",
-        endereco_profissional=escritorio.endereco or "",
-        telefone=format_phone(escritorio.telefone),
-        email=escritorio.email or "",
     )
 
 
