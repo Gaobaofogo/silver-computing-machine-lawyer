@@ -16,7 +16,7 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Toast';
-import { ClientePicker, ReclamadoPicker } from './PartyPickers';
+import { ClientePicker, ReclamadoPicker } from '../processos/PartyPickers';
 
 const ENDPOINT = '/processos';
 /** Filtros na URL; cada nome é também o parâmetro de `GET /processos`. */

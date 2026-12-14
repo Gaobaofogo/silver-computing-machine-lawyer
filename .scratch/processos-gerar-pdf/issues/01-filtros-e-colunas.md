@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ✅ DONE
 
 ## What to build
 
@@ -16,13 +16,13 @@ The Cliente/Reclamado pickers move into the processos feature with the same beha
 
 ## Acceptance criteria
 
-- [ ] With no filter the page lists the Escritório's Processos with party names, labels, formatted dates/values and the total.
-- [ ] Typing in Cliente searches the server by name or CPF; picking one writes `id_cliente` to the URL, returns to page 1 and refetches.
-- [ ] Reclamado searches name + razão social, or CPF + CNPJ, and combines with Cliente and Área.
-- [ ] Clearing a picker removes the filter and widens the list.
-- [ ] Área, Rito, De and Até apply on change and are written to the URL.
-- [ ] De later than Até shows "A data "De" não pode ser posterior à data "Até"." and doesn't query.
-- [ ] A URL with filters, page and party ids restores them, and the pickers show the party labels. An id from another Escritório shows no label and no data.
-- [ ] The empty state reads "Nenhum processo encontrado para os filtros informados.".
-- [ ] Row "Exportar PDF", its error alert, row click navigation, status badge and "Novo Processo" behave as before.
-- [ ] The `ProcessoList` tests cover the above; the old free-text filter tests are replaced. Relatórios tests still pass.
+- [x] With no filter the page lists the Escritório's Processos with party names, labels, formatted dates/values and the total.
+- [x] Typing in Cliente searches the server by name or CPF; picking one writes `id_cliente` to the URL, returns to page 1 and refetches.
+- [x] Reclamado searches name + razão social, or CPF + CNPJ, and combines with Cliente and Área.
+- [x] Clearing a picker removes the filter and widens the list.
+- [x] Área, Rito, De and Até apply on change and are written to the URL.
+- [x] De later than Até shows "A data "De" não pode ser posterior à data "Até"." and doesn't query.
+- [x] A URL with filters, page and party ids restores them, and the pickers show the party labels. An id from another Escritório shows no label and no data.
+- [x] The empty state reads "Nenhum processo encontrado para os filtros informados.".
+- [x] Row "Exportar PDF", its error alert, row click navigation, status badge and "Novo Processo" behave as before.
+- [x] The `ProcessoList` tests cover the above; the old free-text filter tests are replaced. Relatórios tests still pass.
