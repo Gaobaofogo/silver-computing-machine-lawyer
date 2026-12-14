@@ -149,17 +149,9 @@ export const ProcessoList: React.FC = () => {
 
   return (
     <section className="p-6 space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <header>
         <h1 className="text-2xl font-semibold text-primary">Processos</h1>
-        <Button
-          type="button"
-          onClick={gerarPdf}
-          disabled={downloading !== null || intervaloInvalido || list.isLoading || list.total === 0}
-          aria-busy={gerandoLista}
-        >
-          {gerandoLista ? 'Gerando...' : 'Gerar PDF'}
-        </Button>
-      </div>
+      </header>
 
       <FormProvider {...form}>
         <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
@@ -178,6 +170,14 @@ export const ProcessoList: React.FC = () => {
       </FormProvider>
 
       <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          onClick={gerarPdf}
+          disabled={downloading !== null || intervaloInvalido || list.isLoading || list.total === 0}
+          aria-busy={gerandoLista}
+        >
+          {gerandoLista ? 'Gerando...' : 'Gerar PDF'}
+        </Button>
         <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>Novo Processo</Button>
       </div>
 
