@@ -2,6 +2,7 @@
 
 > **Status:** `ready-for-agent`
 > **Area:** the Processos list page (`/processos`) and `GET /processos`.
+> **Filter bar superseded by [`processos-gerar-pdf.md`](processos-gerar-pdf.md):** the free-text Cliente/Reclamado inputs, the hand-rolled controls and the "Filtrar" button were replaced by the Cliente/Reclamado pickers and the instant-apply filters of the former Relatórios screen. The per-row "Exportar PDF" stays.
 
 ## Problem Statement
 
@@ -79,6 +80,8 @@ In the table:
 - Gains `cliente` and `reclamado` keyword arguments and applies the joins/conditions above. Other callers (the `/reports` processos summary) keep working without passing them.
 
 ### Frontend — Processos list page
+
+> The filter bar described here is superseded by [`processos-gerar-pdf.md`](processos-gerar-pdf.md).
 
 - The list's filter keys become `area`, `rito`, `data_autuacao_de`, `data_autuacao_ate`, `cliente`, `reclamado`; `id_reclamado` is dropped from the page. `useEntityList` already syncs filter keys with the URL and the query string, so no hook change is needed.
 - Filter bar order: Área, Rito, De, Até, **Cliente**, **Reclamado**, then "Filtrar". The fields are plain text inputs with visible labels "Cliente" and "Reclamado" (accessible names the same), styled like the existing controls.
