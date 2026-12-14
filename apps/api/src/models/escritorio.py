@@ -59,6 +59,9 @@ class Escritorio(SQLModel, table=True):
     telefone: str | None = Field(default=None, min_length=8, max_length=20)
     email: str | None = Field(default=None, min_length=5, max_length=120)
     responsavel_id: UUID = Field(index=True)
+    # Chave do logo no armazenamento de objetos (ADR-0013), nunca os bytes;
+    # convenção `escritorios/<escritorio_id>/logo`. Nunca exposta na API.
+    logo: str | None = Field(default=None, max_length=200)
     # Textos livres dos relatórios (sem limite, não cifrados: boilerplate do
     # escritório não é dado pessoal — ADR-0009).
     declaracao_hipossuficiencia: str | None = Field(default=None, sa_column=Column(Text, nullable=True))

@@ -5,6 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import { AdminEscritorioForm } from './AdminEscritorioForm';
 import { ToastProvider } from '../../ui/Toast';
+import { ConfirmProvider } from '../../ui/useConfirm';
+
+const Providers: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <ToastProvider>
+    <ConfirmProvider>{children}</ConfirmProvider>
+  </ToastProvider>
+);
 
 const okJson = (o: unknown, status = 201) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -19,7 +26,7 @@ const renderForm = () => render(
       <AdminEscritorioForm />
     </MemoryRouter>
   </QueryClientProvider>,
-  { wrapper: ToastProvider },
+  { wrapper: Providers },
 );
 
 describe('AdminEscritorioForm — máscaras e integração', () => {
@@ -128,7 +135,7 @@ const renderEdit = () => render(
       </Routes>
     </MemoryRouter>
   </QueryClientProvider>,
-  { wrapper: ToastProvider },
+  { wrapper: Providers },
 );
 
 const notifications = () => screen.getByRole('region', { name: /Notificações/ });
@@ -257,7 +264,7 @@ const renderCreate = () => render(
       </Routes>
     </MemoryRouter>
   </QueryClientProvider>,
-  { wrapper: ToastProvider },
+  { wrapper: Providers },
 );
 
 const createFetch = () =>
@@ -348,5 +355,121 @@ describe('AdminEscritorioForm — criação', () => {
     fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
 
     expect(await screen.findByText('CNPJ inválido.')).toBeInTheDocument();
+  });
+});
+
+const COM_LOGO = {
+  ...ESCRITORIO,
+  logo_url: '/escritorios/esc-1/logo',
+  updated_at: '2026-12-14T10:00:00+00:00',
+};
+
+type FetchCall = [string, RequestInit?];
+
+/** fetch de edição: GET do Escritório devolve `atual`; o resto vem de `logoResposta`. */
+const editFetch = (atual: object, logoResposta: (init?: RequestInit) => Response) =>
+  vi.fn(async (url: string, init?: RequestInit) =>
+    url === '/users'
+      ? okJson(USERS, 200)
+      : url === '/escritorios/esc-1/logo'
+      ? logoResposta(init)
+      : okJson({ status: 'consultado', escritorio: atual }, 200));
+
+const escolherArquivo = async (file: File) => {
+  const input = await screen.findByLabelText('Enviar logo');
+  fireEvent.change(input, { target: { files: [file] } });
+};
+
+const png = () => new File([new Uint8Array([137, 80, 78, 71])], 'logo.png', { type: 'image/png' });
+
+describe('AdminEscritorioForm — logo', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('mostra o logo atual pela API, com parâmetro de cache-busting', async () => {
+    vi.stubGlobal('fetch', editFetch(COM_LOGO, () => okJson({}, 404)));
+    renderEdit();
+
+    const img = await screen.findByRole('img', { name: 'Logo do Escritório' });
+    expect(img.getAttribute('src')).toBe(
+      `/escritorios/esc-1/logo?v=${encodeURIComponent(COM_LOGO.updated_at)}`,
+    );
+  });
+
+  it('sem logo não mostra imagem nem o botão de remover', async () => {
+    vi.stubGlobal('fetch', editFetch({ ...ESCRITORIO, logo_url: null }, () => okJson({}, 404)));
+    renderEdit();
+
+    expect(await screen.findByText('Nenhum logo enviado.')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Logo do Escritório' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remover logo' })).not.toBeInTheDocument();
+  });
+
+  it('enviar um arquivo faz PUT multipart no endpoint do logo e avisa', async () => {
+    const fetchMock = editFetch({ ...ESCRITORIO, logo_url: null }, () =>
+      okJson({ status: 'atualizado', escritorio: COM_LOGO }, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    renderEdit();
+
+    const file = png();
+    await escolherArquivo(file);
+
+    expect(await within(notifications()).findByText('Logo atualizado.')).toBeInTheDocument();
+    const put = (fetchMock.mock.calls as unknown as FetchCall[]).find(
+      ([url, init]) => url === '/escritorios/esc-1/logo' && init?.method === 'PUT',
+    );
+    const body = put?.[1]?.body;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('arquivo')).toBe(file);
+  });
+
+  it('erro da API no envio aparece no aviso com a mensagem do servidor', async () => {
+    vi.stubGlobal('fetch', editFetch({ ...ESCRITORIO, logo_url: null }, () =>
+      okJson({ detail: 'logo excede 2 MB' }, 413)));
+    renderEdit();
+
+    await escolherArquivo(png());
+
+    expect(await within(notifications()).findByText('logo excede 2 MB')).toBeInTheDocument();
+  });
+
+  it('remover pede confirmação e chama DELETE no endpoint do logo', async () => {
+    const fetchMock = editFetch(COM_LOGO, () =>
+      okJson({ status: 'atualizado', escritorio: { ...COM_LOGO, logo_url: null } }, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    renderEdit();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remover logo' }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /remover logo/i });
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Remover' }));
+
+    expect(await within(notifications()).findByText('Logo removido.')).toBeInTheDocument();
+    expect((fetchMock.mock.calls as unknown as FetchCall[]).some(
+      ([url, init]) => url === '/escritorios/esc-1/logo' && init?.method === 'DELETE',
+    )).toBe(true);
+  });
+
+  it('cancelar a confirmação não remove o logo', async () => {
+    const fetchMock = editFetch(COM_LOGO, () => okJson({}, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    renderEdit();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remover logo' }));
+    const confirmacao = await screen.findByRole('alertdialog', { name: /remover logo/i });
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect((fetchMock.mock.calls as unknown as FetchCall[]).some(
+      ([, init]) => init?.method === 'DELETE',
+    )).toBe(false);
+  });
+
+  it('na criação explica que o logo é enviado depois de salvar', () => {
+    vi.stubGlobal('fetch', createFetch());
+    renderCreate();
+
+    expect(screen.getByText('O logo pode ser enviado depois de salvar o Escritório.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Enviar logo')).not.toBeInTheDocument();
   });
 });
