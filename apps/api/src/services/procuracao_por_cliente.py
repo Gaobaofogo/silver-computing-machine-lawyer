@@ -145,23 +145,15 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
         draw_title=_title, draw_footer=_footer,
     )
 
-    # Régua 2 + "2 - OUTORGADO" + primeiro parágrafo: um só bloco, o título da
-    # seção nunca fica separado do seu primeiro parágrafo. Sem texto, o bloco é
-    # só a régua e o título.
-    paragraphs = [_body_paragraph(p, escape(t)) for t in text_paragraphs(outorgado)]
-    first = paragraphs[0] if paragraphs else None
-
-    def outorgado_block(y):
+    # Régua 2 + "2 - OUTORGADO" + texto do Escritório; sem texto, só a régua e o título.
+    def outorgado_heading(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
-        heading_y = y + _RULE_TO_HEADING
-        p.text(_OUTORGADO_X, heading_y, OUTORGADO_HEADING, p.regular, _HEADING_SIZE, LABEL_GREY)
-        if first is not None:
-            first.draw(heading_y + _HEADING_TO_BODY)
+        p.text(_OUTORGADO_X, y + _RULE_TO_HEADING, OUTORGADO_HEADING,
+               p.regular, _HEADING_SIZE, LABEL_GREY)
 
-    heading_depth = _RULE_TO_HEADING + (_HEADING_TO_BODY + first.depth if first else 0)
-    flow.block(_AUTHOR_TO_RULE, heading_depth, outorgado_block)
-    for paragraph in paragraphs[1:]:
-        flow.block(_BODY_LEADING + _PARAGRAPH_GAP, paragraph.depth, paragraph.draw)
+    flow.section(_AUTHOR_TO_RULE, outorgado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
+                 [_body_paragraph(p, escape(t)) for t in text_paragraphs(outorgado)],
+                 _BODY_LEADING + _PARAGRAPH_GAP, empty_depth=_RULE_TO_HEADING)
 
     agreement = _body_paragraph(p, escape(AGREEMENT_TEXT))
     flow.block(_BODY_LEADING + _PARAGRAPH_GAP, agreement.depth, agreement.draw)

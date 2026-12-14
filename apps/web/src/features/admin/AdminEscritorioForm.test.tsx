@@ -473,3 +473,30 @@ describe('AdminEscritorioForm — logo', () => {
     expect(screen.queryByLabelText('Enviar logo')).not.toBeInTheDocument();
   });
 });
+
+describe('AdminEscritorioForm — logo não descarta edições', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('enviar um logo mantém o texto digitado e ainda não salvo', async () => {
+    let atual: object = { ...ESCRITORIO, logo_url: null };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/users') return okJson(USERS, 200);
+      if (url === '/escritorios/esc-1/logo' && init?.method === 'PUT') {
+        atual = COM_LOGO;
+        return okJson({ status: 'atualizado', escritorio: COM_LOGO }, 200);
+      }
+      return okJson({ status: 'consultado', escritorio: atual }, 200);
+    }));
+    renderEdit();
+
+    await screen.findByDisplayValue('Silva & Associados Ltda');
+    const foro = screen.getByRole('textbox', { name: 'Foro' });
+    fireEvent.change(foro, { target: { value: 'Comarca de Mossoró, ainda não salvo.' } });
+    await escolherArquivo(png());
+
+    expect(await screen.findByRole('img', { name: 'Logo do Escritório' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Foro' })).toHaveValue('Comarca de Mossoró, ainda não salvo.');
+  });
+});

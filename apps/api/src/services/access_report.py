@@ -15,8 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Literal
-from xml.sax.saxutils import escape
+from typing import Literal, Protocol
 
 from reportlab.lib.colors import Color, HexColor, black
 from reportlab.lib.enums import TA_JUSTIFY
@@ -79,14 +78,11 @@ class DadosCliente:
 
 
 @dataclass(frozen=True)
-class DadosOutorgado:
-    """Advogado que recebe os poderes: strings prontas para exibição, vazias se ausentes."""
+class DadosAdvogadoEmissor:
+    """Advogado que emite o Contrato (legenda da assinatura): strings prontas, vazias se ausentes."""
     nome: str
     oab_uf: str
     oab_numero: str
-    endereco_profissional: str
-    telefone: str
-    email: str
 
 
 @dataclass(frozen=True)
@@ -96,6 +92,18 @@ class DadosObjetoContrato:
     reclamado_nome: str
     reclamado_documento: str
     area: str
+
+
+@dataclass(frozen=True)
+class TextosContrato:
+    """Textos do Escritório que o contrato imprime, como cadastrados (nulo = seção vazia)."""
+    contratado: str | None = None
+    atividade: str | None = None
+    das_despesas: str | None = None
+    atos_processuais: str | None = None
+    honorarios: str | None = None
+    duracao_e_rescisao: str | None = None
+    foro: str | None = None
 
 
 @dataclass(frozen=True)
@@ -368,32 +376,14 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
-# --- Qualificação do advogado (Procuração e Contrato) --------------------------
-# Parágrafo de acordo que segue a qualificação nos dois relatórios (palavra por
-# palavra do Access; erros mantidos de propósito).
+# --- Textos comuns da Procuração e do Contrato -------------------------------
+# Parágrafo de acordo que segue o texto do Outorgado/Contratado nos dois
+# relatórios (palavra por palavra do Access; erros mantidos de propósito).
 AGREEMENT_TEXT = (
     "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
     "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
     "e sucessores:"
 )
-
-
-def qualification_markup(o: DadosOutorgado, bold_font: str, ending: str = ".") -> str:
-    """Frase de qualificação do advogado (markup do Paragraph; valores escapados).
-
-    "Fone" e "e-mail" são omitidos quando vazios; `ending` fecha a frase.
-    """
-    clauses = [
-        f'<font name="{bold_font}">{escape(o.nome.upper())}</font>',
-        "advogado(a)",
-        f"inscrito(a) na OAB/{escape(o.oab_uf)} sob o nº {escape(o.oab_numero)}",
-        f"com escritório profissional situado à {escape(o.endereco_profissional)}",
-    ]
-    if o.telefone:
-        clauses.append(f"Fone: {escape(o.telefone)}")
-    if o.email:
-        clauses.append(f"e-mail {escape(o.email)}")
-    return ", ".join(clauses) + ending
 
 
 def text_paragraphs(texto: str | None) -> list[str]:
@@ -404,6 +394,14 @@ def text_paragraphs(texto: str | None) -> list[str]:
     if not texto:
         return []
     return [linha.strip() for linha in texto.splitlines() if linha.strip()]
+
+
+class FlowParagraph(Protocol):
+    """Parágrafo que o `Flow` sabe posicionar (ex.: `BaselineParagraph`)."""
+
+    depth: float  # extensão abaixo da primeira linha base
+
+    def draw(self, first_baseline: float) -> None: ...
 
 
 # Paginação: o conteúdo após a ficha flui em blocos indivisíveis. Um bloco que
@@ -442,6 +440,28 @@ class Flow:
             y = self._continuation_top_y
         draw(y)
         self.y = y + height
+
+    def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
+                paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
+                empty_depth: float = 0) -> None:
+        """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
+        da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
+        abaixo do anterior.
+
+        `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
+        a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
+        parágrafos, o bloco é só o título, com extensão `empty_depth`.
+        """
+        first, *rest = paragraphs or [None]
+
+        def head(y):
+            heading(y)
+            if first is not None:
+                first.draw(y + body_offset)
+
+        self.block(gap, body_offset + first.depth if first is not None else empty_depth, head)
+        for paragraph in rest:
+            self.block(paragraph_gap, paragraph.depth, paragraph.draw)
 
 
 def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], int]) -> bytes:
@@ -513,18 +533,28 @@ def build_report_inputs(
     return timbre, declarante
 
 
-def build_outorgado(user: User, escritorio: Escritorio) -> DadosOutorgado:
-    """User + Escritório → outorgado da procuração (endereço e contatos do Escritório).
+def build_advogado_emissor(user: User) -> DadosAdvogadoEmissor:
+    """User → advogado emissor do Contrato (nome e OAB da assinatura).
 
     A OAB é texto puro hoje; se passar a ser cifrada, a decifração entra aqui.
     """
-    return DadosOutorgado(
+    return DadosAdvogadoEmissor(
         nome=user.nome or "",
         oab_uf=user.oab_uf or "",
         oab_numero=user.oab_numero or "",
-        endereco_profissional=escritorio.endereco or "",
-        telefone=format_phone(escritorio.telefone),
-        email=escritorio.email or "",
+    )
+
+
+def build_textos_contrato(escritorio: Escritorio) -> TextosContrato:
+    """Escritório → textos que o Contrato imprime, como cadastrados."""
+    return TextosContrato(
+        contratado=escritorio.contratado,
+        atividade=escritorio.atividade,
+        das_despesas=escritorio.das_despesas,
+        atos_processuais=escritorio.atos_processuais,
+        honorarios=escritorio.honorarios,
+        duracao_e_rescisao=escritorio.duracao_e_rescisao,
+        foro=escritorio.foro,
     )
 
 

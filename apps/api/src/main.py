@@ -64,26 +64,24 @@ from apps.api.src.utils.lgpd_mask import mascara_cpf, mascara_cnpj, mascara_recl
 from apps.api.src.services.object_storage import (
     ObjectStore, StorageUnavailable, escritorio_logo_key, get_object_store,
 )
-from apps.api.src.services.escritorio_logo import LOGO_MAX_BYTES, logo_content_type
+from apps.api.src.services.escritorio_logo import LogoNotImage, LogoTooLarge, read_logo
 from zoneinfo import ZoneInfo
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
     UnreadablePartyError,
+    build_advogado_emissor,
     build_objeto_contrato,
-    build_outorgado,
     build_processos_por_reclamado,
     build_relatorio_processo,
     build_report_inputs,
+    build_textos_contrato,
     build_timbre,
     read_escritorio_logo,
     reclamado_display_name,
 )
 from apps.api.src.services.declaracao_hipossuficiencia import generate_declaracao_hipossuficiencia
 from apps.api.src.services.procuracao_por_cliente import generate_procuracao_por_cliente
-from apps.api.src.services.contrato_por_cliente import (
-    TextosContrato,
-    generate_contrato_por_cliente,
-)
+from apps.api.src.services.contrato_por_cliente import generate_contrato_por_cliente
 from apps.api.src.services.processos_por_reclamado import (
     TITLE as TITLE_POR_RECLAMADO,
     TITLE_POR_CLIENTE,
@@ -579,15 +577,15 @@ async def enviar_logo_escritorio(
     row = get_escritorio(db, id)
     if row is None:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
-    data = await arquivo.read(LOGO_MAX_BYTES + 1)
-    if len(data) > LOGO_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="logo excede 2 MB")
-    content_type = logo_content_type(data)
-    if content_type is None:
-        raise HTTPException(status_code=422, detail="logo deve ser PNG ou JPEG")
+    try:
+        logo = await read_logo(arquivo)
+    except LogoTooLarge as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except LogoNotImage as e:
+        raise HTTPException(status_code=422, detail=str(e))
     key = escritorio_logo_key(row.escritorio_id)
     try:
-        store.put(key, data, content_type)
+        store.put(key, logo.data, logo.content_type)
     except StorageUnavailable:
         raise HTTPException(status_code=503, detail=_STORAGE_DOWN)
     row = set_escritorio_logo(db, row, key)
@@ -610,7 +608,7 @@ def remover_logo_escritorio(
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
 
-@app.get("/escritorios/{id}/logo", dependencies=[Depends(current_user)])
+@app.get("/escritorios/{id}/logo")
 def obter_logo_escritorio(
     id: str,
     user=Depends(current_user),
@@ -989,9 +987,8 @@ def relatorio_contrato(
     # No contrato, as Observações da ficha são as do Processo, não as do Cliente.
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
-        timbre, contratante, build_outorgado(advogado, escritorio), objeto,
-        TextosContrato(**{f.name: getattr(escritorio, f.name)
-                          for f in dataclasses.fields(TextosContrato)}),
+        timbre, contratante, build_advogado_emissor(advogado), objeto,
+        build_textos_contrato(escritorio),
         _agora_fortaleza(),
     )
 
