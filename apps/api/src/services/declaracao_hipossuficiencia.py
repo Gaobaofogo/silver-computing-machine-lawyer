@@ -115,6 +115,20 @@ def _author_block(p: Page, d: DadosDeclarante) -> float:
     return draw_author_block(p, _FIELD_STYLE, list(zip(_LABEL_ROWS_Y, rows)))
 
 
+class _DeclarationParagraph:
+    """Parágrafo da declaração (texto simples quebrado na largura do corpo)."""
+
+    def __init__(self, p: Page, text: str):
+        self._p = p
+        self._text = text
+        lines = simpleSplit(text, p.regular, _DECLARATION_SIZE, _DECLARATION_WIDTH)
+        self.depth = max(len(lines) - 1, 0) * _DECLARATION_LEADING
+
+    def draw(self, first_baseline: float) -> None:
+        self._p.paragraph(_LEFT_COL, first_baseline, _DECLARATION_WIDTH, self._text,
+                          self._p.regular, _DECLARATION_SIZE, _DECLARATION_LEADING)
+
+
 def _draw(p: Page, timbre, declarante, declaracao, generated_at, total) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
@@ -125,30 +139,16 @@ def _draw(p: Page, timbre, declarante, declaracao, generated_at, total) -> int:
         draw_title=_title, draw_footer=_footer,
     )
 
-    # Régua 2 + 1º parágrafo da declaração formam um só bloco: a régua nunca
-    # fica sozinha no fim de uma página enquanto o texto vai para a seguinte.
-    # Texto vazio: a régua e o espaço do corpo ficam, sem parágrafo.
-    first, *rest = text_paragraphs(declaracao) or [""]
-
-    def lines(text):
-        return len(simpleSplit(text, p.regular, _DECLARATION_SIZE, _DECLARATION_WIDTH))
-
-    def draw_paragraph(text):
-        return lambda y: p.paragraph(_LEFT_COL, y, _DECLARATION_WIDTH, text,
-                                     p.regular, _DECLARATION_SIZE, _DECLARATION_LEADING)
-
-    def rule_and_first_paragraph(y):
-        p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
-        draw_paragraph(first)(y + _RULE_TO_DECLARATION)
-
-    flow.block(
+    # Régua 2 + texto do Escritório: a régua nunca fica sozinha no fim de uma
+    # página. Texto vazio: a régua e o espaço do corpo ficam, sem parágrafo.
+    flow.section(
         _AUTHOR_TO_RULE,
-        _RULE_TO_DECLARATION + max(lines(first) - 1, 0) * _DECLARATION_LEADING,
-        rule_and_first_paragraph,
+        lambda y: p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH),
+        _RULE_TO_DECLARATION,
+        [_DeclarationParagraph(p, t) for t in text_paragraphs(declaracao)],
+        _DECLARATION_LEADING + _PARAGRAPH_GAP,
+        empty_depth=_RULE_TO_DECLARATION,
     )
-    for paragraph in rest:
-        flow.block(_DECLARATION_LEADING + _PARAGRAPH_GAP,
-                   (lines(paragraph) - 1) * _DECLARATION_LEADING, draw_paragraph(paragraph))
 
     date_line = f"{PLACE}, {generated_at.strftime(_DATE_FORMAT)}"
     flow.block(_DECLARATION_TO_DATE, 0,

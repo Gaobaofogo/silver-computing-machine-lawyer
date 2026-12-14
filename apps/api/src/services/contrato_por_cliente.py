@@ -167,21 +167,9 @@ def _heading(p: Page, y: float, text: str) -> None:
 
 
 def _section(flow: Flow, p: Page, gap: float, heading: str, texto: str | None) -> None:
-    """Título + 1º parágrafo num bloco; cada parágrafo seguinte em seu próprio bloco.
-
-    Sem texto, só o título.
-    """
-    first, *rest = _paragraphs(p, texto) or [None]
-
-    def heading_block(y):
-        _heading(p, y, heading)
-        if first is not None:
-            first.draw(y + _SECTION_HEADING_TO_BODY)
-
-    flow.block(gap, _SECTION_HEADING_TO_BODY + first.depth if first is not None else 0,
-               heading_block)
-    for para in rest:
-        flow.block(_SECTION_PARAGRAPH_STEP, para.depth, para.draw)
+    """Seção 3 a 8: título + texto do Escritório (sem texto, só o título)."""
+    flow.section(gap, lambda y: _heading(p, y, heading), _SECTION_HEADING_TO_BODY,
+                 _paragraphs(p, texto), _SECTION_PARAGRAPH_STEP)
 
 
 def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at,
@@ -198,19 +186,13 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
     )
 
     # 1. Régua 2 + "CONTRATADO" + texto do Escritório (cada parágrafo num bloco).
-    first, *rest = _paragraphs(p, textos.contratado) or [None]
-
-    def contratado_block(y):
+    def contratado_heading(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
         _heading(p, y + _RULE_TO_HEADING, CONTRATADO_HEADING)
-        if first is not None:
-            first.draw(y + _RULE_TO_HEADING + _HEADING_TO_BODY)
 
-    flow.block(_AUTHOR_TO_RULE,
-               _RULE_TO_HEADING + (_HEADING_TO_BODY + first.depth if first is not None else 0),
-               contratado_block)
-    for para in rest:
-        flow.block(_BODY_LEADING + _PARAGRAPH_GAP, para.depth, para.draw)
+    flow.section(_AUTHOR_TO_RULE, contratado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
+                 _paragraphs(p, textos.contratado), _BODY_LEADING + _PARAGRAPH_GAP,
+                 empty_depth=_RULE_TO_HEADING)
 
     # 2. Parágrafo de acordo + régua 3.
     agreement = _body(p, escape(AGREEMENT_TEXT))

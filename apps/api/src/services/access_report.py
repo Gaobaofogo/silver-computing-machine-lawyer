@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from reportlab.lib.colors import Color, HexColor, black
 from reportlab.lib.enums import TA_JUSTIFY
@@ -384,6 +384,14 @@ def text_paragraphs(texto: str | None) -> list[str]:
     return [linha.strip() for linha in texto.splitlines() if linha.strip()]
 
 
+class FlowParagraph(Protocol):
+    """Parágrafo que o `Flow` sabe posicionar (ex.: `BaselineParagraph`)."""
+
+    depth: float  # extensão abaixo da primeira linha base
+
+    def draw(self, first_baseline: float) -> None: ...
+
+
 # Paginação: o conteúdo após a ficha flui em blocos indivisíveis. Um bloco que
 # não cabe acima do rodapé vai para uma nova página que começa com
 # `draw_title` (sem timbre), como o cabeçalho de página do Access; com
@@ -420,6 +428,28 @@ class Flow:
             y = self._continuation_top_y
         draw(y)
         self.y = y + height
+
+    def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
+                paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
+                empty_depth: float = 0) -> None:
+        """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
+        da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
+        abaixo do anterior.
+
+        `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
+        a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
+        parágrafos, o bloco é só o título, com extensão `empty_depth`.
+        """
+        first, *rest = paragraphs or [None]
+
+        def head(y):
+            heading(y)
+            if first is not None:
+                first.draw(y + body_offset)
+
+        self.block(gap, body_offset + first.depth if first is not None else empty_depth, head)
+        for paragraph in rest:
+            self.block(paragraph_gap, paragraph.depth, paragraph.draw)
 
 
 def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], int]) -> bytes:
