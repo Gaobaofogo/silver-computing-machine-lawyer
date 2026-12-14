@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { apiFetch, apiErrorMessage } from '../../lib/api';
 import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
-import { Button } from '../../ui/Button';
+import { Button, buttonClassName } from '../../ui/Button';
 
 interface EscritorioLogoProps {
   /** Sem id (criação) o bloco só explica que o logo vem depois de salvar. */
@@ -84,7 +84,13 @@ export const EscritorioLogo: React.FC<EscritorioLogoProps> = ({ escritorioId, lo
         <p className="text-sm text-muted">Nenhum logo enviado.</p>
       )}
       <div className="flex items-center gap-2">
-        <label className="cursor-pointer rounded-md border border-text px-3 py-1.5 text-sm font-medium text-text hover:bg-text/10 focus-within:ring-2 focus-within:ring-primary">
+        {/* O input (sr-only) recebe o foco do teclado; o label mostra o anel e a cara de botão. */}
+        <label
+          className={buttonClassName(
+            'outline',
+            `focus-within:ring-2 focus-within:ring-primary ${ocupado ? 'opacity-50' : 'cursor-pointer'}`,
+          )}
+        >
           Enviar logo
           <input
             type="file"
