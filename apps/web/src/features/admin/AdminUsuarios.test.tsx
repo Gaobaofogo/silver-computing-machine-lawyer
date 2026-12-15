@@ -134,17 +134,25 @@ describe('AdminUsuarios', () => {
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
   });
 
-  test('Enter em Filtrar usuários não envia POST /users', async () => {
+  test('Enter em Filtrar usuários não envia POST /users, mesmo com o formulário de criação válido', async () => {
     renderIt();
     await waitFor(() => expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument());
     preencher('assistente');
     const filtro = screen.getByLabelText('Filtrar usuários');
     fireEvent.change(filtro, { target: { value: 'bob' } });
     fireEvent.keyDown(filtro, { key: 'Enter', code: 'Enter' });
+    fireEvent.keyPress(filtro, { key: 'Enter', code: 'Enter', charCode: 13 });
     fireEvent.submit(filtro);
     await new Promise((r) => setTimeout(r, 0));
     expect(postUsers()).toBeUndefined();
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
+
+    // Controle: o formulário estava válido, então Criar envia exatamente o que foi preenchido.
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    await waitFor(() => expect(postUsers()).toBeTruthy());
+    expect(JSON.parse(postUsers()[1].body)).toEqual({
+      login: 'caio', nome: 'Caio Novo', role: 'assistente', password: 'Secreta1!', escritorio_id: 'esc-a',
+    });
   });
 
   test('nota sob o formulário nomeia o escritório atual', async () => {
