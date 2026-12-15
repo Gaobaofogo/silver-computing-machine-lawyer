@@ -328,12 +328,15 @@ describe('ProcessoList', () => {
     expect(linhas[1]).toHaveTextContent('—');
   });
 
-  test('cabeçalho tem "Gerar PDF" ao lado do título, "Novo Processo" segue na toolbar e cada linha tem o seu "Exportar PDF"', async () => {
+  test('cabeçalho tem só o título, "Gerar PDF" fica à esquerda de "Novo Processo" na toolbar e cada linha tem o seu "Exportar PDF"', async () => {
     renderList();
     await screen.findByText('0001234-56.2026.8.06.0001');
-    expect(screen.getByRole('button', { name: 'Novo Processo' })).toBeInTheDocument();
+    const novo = screen.getByRole('button', { name: 'Novo Processo' });
+    const gerar = screen.getByRole('button', { name: 'Gerar PDF' });
     const titulo = screen.getByRole('heading', { name: 'Processos' });
-    expect(titulo.parentElement).toContainElement(screen.getByRole('button', { name: 'Gerar PDF' }));
+    expect(titulo.parentElement).not.toContainElement(gerar);
+    const toolbar = novo.parentElement as HTMLElement;
+    expect(within(toolbar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Gerar PDF', 'Novo Processo']);
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Processos' });

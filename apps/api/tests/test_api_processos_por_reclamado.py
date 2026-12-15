@@ -15,6 +15,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
+from pypdf.generic import ContentStream
 from sqlmodel import Session
 
 from apps.api.src.auth.dependencies import current_user
@@ -166,6 +167,42 @@ def _posicao(trechos, fragmento):
         if alvo in _sem_espacos(t):
             return (n, y)
     raise AssertionError(f"{fragmento!r} não encontrado no PDF")
+
+
+def _ys(trechos, texto, pagina=1):
+    """y (a partir do topo, crescente) dos trechos iguais a `texto` na página."""
+    return sorted(y for n, y, _, t in trechos if n == pagina and t == texto)
+
+
+def _reguas(pdf_bytes):
+    """Lista de (página, y a partir do topo, x1, x2) de cada segmento horizontal traçado."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    reguas = []
+    for n, page in enumerate(reader.pages, start=1):
+        altura = float(page.mediabox.height)
+        inicio = None
+        for operandos, operador in ContentStream(page.get_contents(), reader).operations:
+            if operador == b"m":
+                inicio = tuple(float(v) for v in operandos)
+            elif operador == b"l" and inicio is not None:
+                x2, y2 = (float(v) for v in operandos)
+                if abs(y2 - inicio[1]) < 0.01:
+                    reguas.append((n, altura - y2, min(inicio[0], x2), max(inicio[0], x2)))
+                inicio = None
+    return reguas
+
+
+def _separadores(pdf_bytes, titulo):
+    """(página, y) das réguas entre fichas: abaixo do título da página (o timbre
+    fica acima) e acima de algum 1º rótulo de ficha (o rodapé fica abaixo de todos)."""
+    trechos = _trechos(pdf_bytes)
+    separadores = []
+    for n, y, _, _ in _reguas(pdf_bytes):
+        titulo_y = _ys(trechos, titulo, n)[0]
+        rotulos = _ys(trechos, "Identificação do Processo", n)
+        if y > titulo_y and any(ty > y for ty in rotulos):
+            separadores.append((n, y))
+    return separadores
 
 
 # --- Fixtures -------------------------------------------------------------------
@@ -463,6 +500,11 @@ def _verifica_paginacao(pdf, numeros):
         if not (t.startswith("Página") or DATA_EXTENSO.search(t)):
             assert y < 800, (n, y, t)
     return paginas
+
+
+def test_sem_regua_entre_fichas(referencia):
+    # O separador é só do "Gerar PDF" (/reports/processos); esta réplica do Access não o tem.
+    assert _separadores(referencia.content, "Processo por Reclamado") == []
 
 
 def test_oito_processos_ocupam_varias_paginas(client):

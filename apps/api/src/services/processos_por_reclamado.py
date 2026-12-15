@@ -7,7 +7,8 @@ comuns (timbre, rodapé, paginação, fontes, DTOs) vêm de `access_report`.
 `generate_relatorio_processos*` recebem dados já formatados e decifrados:
 nunca veem o modelo ORM nem texto cifrado.
 """
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 
@@ -19,6 +20,7 @@ from apps.api.src.services.access_report import (
     LABEL_GREY,
     LABEL_SIZE,
     RIGHT_MARGIN,
+    THIN_RULE_WIDTH,
     VALUE_GREY,
     VALUE_SIZE,
     DadosProcessoReclamado,
@@ -144,11 +146,22 @@ def _group_heading(reclamado: DadosReclamadoRelatorio) -> str:
     return " — ".join(t for t in (reclamado.nome, reclamado.documento) if t)
 
 
+@dataclass(frozen=True)
+class _Opcoes:
+    """O que varia entre as variantes do relatório."""
+
+    titulo: str
+    filtros: str  # linha sob o título; vazia = sem linha
+    subtitulos: bool  # subtítulo de Reclamado no início de cada grupo
+    separar_fichas: bool  # régua fina entre fichas consecutivas
+
+
 def _draw(
     p: Page, timbre: TimbreEscritorio, grupos: Sequence[GrupoRelatorio],
-    generated_at: datetime, total: int, titulo: str, filtros: str, subtitulos: bool,
+    generated_at: datetime, total: int, opcoes: _Opcoes,
 ) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
+    titulo, filtros = opcoes.titulo, opcoes.filtros
     draw_letterhead(p, timbre)
     _title(p, _TITLE_Y, titulo)
     first_label_y = _FIRST_LABEL_Y
@@ -166,9 +179,25 @@ def _draw(
         content_limit_y=_CONTENT_LIMIT_Y, continuation_top_y=_CONTINUATION_TOP_Y,
         draw_title=lambda page: _title(page, _CONTINUATION_TITLE_Y, titulo), draw_footer=footer,
     )
+    primeira_ficha = True
+
+    def colocar_ficha(height: float, draw: Callable[[float], None]) -> None:
+        """Ficha (com ou sem subtítulo) no `Flow`; com `separar_fichas`, régua no
+        meio do vão acima dela, exceto na 1ª do documento e na que abre página."""
+        nonlocal primeira_ficha
+        separar = opcoes.separar_fichas and not primeira_ficha
+        primeira_ficha = False
+
+        def draw_with_rule(y: float) -> None:
+            if separar and not flow.opened_page:
+                p.rule(_COL_1, RIGHT_MARGIN, y - _BLOCK_GAP / 2, THIN_RULE_WIDTH, LABEL_GREY)
+            draw(y)
+
+        flow.block(_BLOCK_GAP, height, draw_with_rule)
+
     for reclamado, processos in grupos:
         blocks = [_Block(p, reclamado, d) for d in processos]
-        if subtitulos and blocks:
+        if opcoes.subtitulos and blocks:
             first, blocks = blocks[0], blocks[1:]
             heading = fit_text(_group_heading(reclamado), p.bold, _GROUP_SIZE, RIGHT_MARGIN - _COL_1)
 
@@ -178,45 +207,52 @@ def _draw(
 
             # Subtítulo + 1ª ficha formam um só bloco: o subtítulo nunca fica
             # sozinho no pé da página (keep-with-next).
-            flow.block(_BLOCK_GAP, _GROUP_TO_BLOCK + first.height, draw_heading)
-        for block in blocks:
-            flow.block(_BLOCK_GAP, block.height, block.draw)
+            colocar_ficha(_GROUP_TO_BLOCK + first.height, draw_heading)
+        for ficha in blocks:
+            colocar_ficha(ficha.height, ficha.draw)
     flow.close_page()
     return flow.page
 
 
 def generate_relatorio_processos(
     timbre: TimbreEscritorio, itens: Sequence[ItemRelatorio], generated_at: datetime,
-    *, titulo: str, filtros: str = "",
+    *, titulo: str, filtros: str = "", separar_fichas: bool = False,
 ) -> bytes:
     """Timbre + [(Reclamado, Processo)] + data/hora → bytes do PDF.
 
     Uma ficha por item, cada uma com o próprio Reclamado (o relatório sem parte
     mistura Reclamados). `filtros`, quando não vazio, sai numa linha sob o título.
+    `separar_fichas` traça uma régua fina entre fichas consecutivas.
     """
     grupos = [(reclamado, [processo]) for reclamado, processo in itens]
-    return _render(timbre, grupos, generated_at, titulo, filtros, subtitulos=False)
+    return _render(timbre, grupos, generated_at, _Opcoes(
+        titulo=titulo, filtros=filtros, subtitulos=False, separar_fichas=separar_fichas,
+    ))
 
 
 def generate_relatorio_processos_agrupado(
     timbre: TimbreEscritorio, grupos: Sequence[GrupoRelatorio], generated_at: datetime,
-    *, titulo: str = TITLE_POR_CLIENTE_AGRUPADO, filtros: str = "",
+    *, titulo: str = TITLE_POR_CLIENTE_AGRUPADO, filtros: str = "", separar_fichas: bool = False,
 ) -> bytes:
     """Timbre + [(Reclamado, [Processos])] + data/hora → bytes do PDF.
 
     Cada grupo abre com um subtítulo (nome e documento do Reclamado) seguido das
     fichas dos seus Processos. Grupos e fichas saem na ordem recebida.
+    `separar_fichas` traça uma régua fina entre fichas consecutivas, inclusive
+    acima do subtítulo de cada grupo após o primeiro.
     """
-    return _render(timbre, grupos, generated_at, titulo, filtros, subtitulos=True)
+    return _render(timbre, grupos, generated_at, _Opcoes(
+        titulo=titulo, filtros=filtros, subtitulos=True, separar_fichas=separar_fichas,
+    ))
 
 
 def _render(
     timbre: TimbreEscritorio, grupos: Sequence[GrupoRelatorio], generated_at: datetime,
-    titulo: str, filtros: str, *, subtitulos: bool,
+    opcoes: _Opcoes,
 ) -> bytes:
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
-        titulo, fonts,
-        lambda p, total: _draw(p, timbre, grupos, generated_at, total, titulo, filtros, subtitulos),
+        opcoes.titulo, fonts,
+        lambda p, total: _draw(p, timbre, grupos, generated_at, total, opcoes),
     )
