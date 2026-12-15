@@ -12,7 +12,7 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
 import { useToast } from '../../ui/Toast';
-import { useCurrentOffice } from '../../contexts/OfficeContext';
+import { useCurrentOffice, type Office, type Vinculo } from '../../contexts/OfficeContext';
 
 interface FormValues { login: string; nome: string; role: string; password: string }
 const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '' };
@@ -21,6 +21,16 @@ const ROLE_OPTIONS = [
   { value: 'assistente', label: 'assistente' },
   { value: 'admin', label: 'admin' },
 ];
+
+/** Resposta do POST /users: o usuário criado e o vínculo feito junto (ou null). */
+interface UserCriado extends UserOut { vinculo: Vinculo | null }
+
+/** Corpo do POST /users: o papel advogado/assistente leva o escritório atual, se houver. */
+const criarBody = (v: FormValues, office: Office | null) => {
+  const body: Record<string, string> = { login: v.login, nome: v.nome, role: v.role, password: v.password };
+  if (office && v.role !== 'admin') body.escritorio_id = office.escritorio_id;
+  return body;
+};
 
 const ENDPOINT = '/users';
 const FILTERS = ['busca'] as const;
@@ -51,8 +61,13 @@ export const AdminUsuarios: React.FC = () => {
   };
 
   const criar = useMutation({
-    mutationFn: (v: FormValues) => apiFetch('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) }),
-    onSuccess: () => { toast.success('Usuário criado.'); reset(); refetchUsers(); },
+    mutationFn: ({ v, office }: { v: FormValues; office: Office | null }) =>
+      apiFetch<UserCriado>('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(criarBody(v, office)) }),
+    onSuccess: (r, { office }) => {
+      toast.success(r?.vinculo && office ? `Usuário criado e vinculado a ${office.nome_fantasia}.` : 'Usuário criado.');
+      reset();
+      refetchUsers();
+    },
     onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
   const desativar = useMutation({
@@ -96,7 +111,7 @@ export const AdminUsuarios: React.FC = () => {
         </div>
       )}
       <FormProvider {...form}>
-        <form noValidate onSubmit={handleSubmit((v) => criar.mutate(v))} className="flex flex-wrap gap-2 items-end">
+        <form noValidate onSubmit={handleSubmit((v) => criar.mutate({ v, office: currentOffice }))} className="flex flex-wrap gap-2 items-end">
           <Field name="login" label="Login" required autoComplete="off" />
           <Field name="nome" label="Nome" required />
           <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />

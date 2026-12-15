@@ -26,6 +26,15 @@ const USERS = [
   { user_id: 'uuid-bob', login: 'bob', nome: 'Bob Adv', role: 'advogado', ativo: false },
 ];
 
+/** Resposta do POST /users como o backend a devolve: o usuário e o vínculo criado (ou null). */
+const criado = (body: { login: string; nome: string; role: string; escritorio_id?: string }) => ({
+  status: 'ok',
+  user_id: 'uuid-novo', login: body.login, nome: body.nome, role: body.role, ativo: true,
+  vinculo: body.escritorio_id && body.role !== 'admin'
+    ? { vinculo_id: 'vin-novo', user_id: 'uuid-novo', escritorio_id: body.escritorio_id, role: body.role, created_at: null }
+    : null,
+});
+
 const renderIt = (url = '/admin/usuarios') => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
     <ToastProvider>
@@ -45,14 +54,14 @@ describe('AdminUsuarios', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url === '/users' && method === 'GET') return Promise.resolve(okJson({ users: USERS }));
-      if (url === '/users' && method === 'POST') return Promise.resolve(okJson({ status: 'ok' }, 201));
+      if (url === '/users' && method === 'POST') return Promise.resolve(okJson(criado(JSON.parse(String(init?.body))), 201));
       if (url.endsWith('/desativar')) return Promise.resolve(okJson({ detail: 'último admin ativo' }, 409));
       if (url.endsWith('/resetar-senha')) return Promise.resolve(okJson({ login: 'ana', senha_temporaria: 'TEMP123' }));
       return Promise.resolve(okJson({ detail: 'nf' }, 404));
     }) as any;
   });
 
-  test('lista usuários e cria com POST body correto', async () => {
+  test('cria assistente vinculado ao escritório atual, sem OAB, e o aviso nomeia o escritório', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText(/login/i), { target: { value: 'caio' } });
@@ -63,9 +72,11 @@ describe('AdminUsuarios', () => {
     await waitFor(() => {
       const post = (global.fetch as any).mock.calls.find(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
       expect(post).toBeTruthy();
-      expect(JSON.parse(post[1].body)).toEqual({ login: 'caio', nome: 'Caio Novo', role: 'assistente', password: 'Secreta1!' });
+      expect(JSON.parse(post[1].body)).toEqual({
+        login: 'caio', nome: 'Caio Novo', role: 'assistente', password: 'Secreta1!', escritorio_id: 'esc-a',
+      });
     });
-    expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
+    expect(await within(notifications()).findByText('Usuário criado e vinculado a Escritório A.')).toBeInTheDocument();
   });
 
   test('campos obrigatórios vazios mostram erro inline e não enviam', async () => {
