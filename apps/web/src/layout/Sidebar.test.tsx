@@ -21,8 +21,8 @@ const fakeBackend = async (path: string) => {
 const authWith = (user: { user_id: string; nome: string; role: string } | null) =>
   ({ user, isAuthenticated: !!user, loading: false, logoutError: null, login: vi.fn(), logout: vi.fn() }) as any;
 
-const tree = () => (
-  <MemoryRouter>
+const tree = (url = '/') => (
+  <MemoryRouter initialEntries={[url]}>
     <OfficeProvider>
       <Sidebar>
         <p>conteúdo</p>
@@ -78,5 +78,73 @@ describe('Sidebar', () => {
     render(tree());
     expect(await screen.findByRole('link', { name: 'Processos' })).toHaveAttribute('href', '/processos');
     expect(screen.queryByRole('link', { name: 'Relatórios' })).not.toBeInTheDocument();
+  });
+
+  describe('link ativo', () => {
+    const activeLinks = () =>
+      screen.getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page');
+
+    test('em /clientes só "Clientes" é a página atual', async () => {
+      vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
+      render(tree('/clientes'));
+      const clientes = await screen.findByRole('link', { name: 'Clientes' });
+      expect(clientes).toHaveAttribute('aria-current', 'page');
+      expect(activeLinks()).toEqual([clientes]);
+    });
+
+    test('em /processos/123 "Processos" continua ativo', async () => {
+      vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
+      render(tree('/processos/123'));
+      const processos = await screen.findByRole('link', { name: 'Processos' });
+      expect(activeLinks()).toEqual([processos]);
+    });
+
+    test('em /dashboard só "Dashboard" é ativo', async () => {
+      vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
+      render(tree('/dashboard'));
+      const dashboard = await screen.findByRole('link', { name: 'Dashboard' });
+      expect(activeLinks()).toEqual([dashboard]);
+    });
+
+    test('admin em /admin/auditoria vê "Auditoria" ativo', async () => {
+      vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
+      render(tree('/admin/auditoria'));
+      const auditoria = await screen.findByRole('link', { name: 'Auditoria' });
+      expect(activeLinks()).toEqual([auditoria]);
+    });
+
+    test('link ativo tem as mesmas classes de token do hover, sem hover', async () => {
+      vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
+      render(tree('/clientes'));
+      const clientes = await screen.findByRole('link', { name: 'Clientes' });
+      expect(clientes).toHaveClass('bg-primary/5', 'text-primary');
+      const reclamados = screen.getByRole('link', { name: 'Reclamados' });
+      expect(reclamados).not.toHaveClass('bg-primary/5');
+      expect(reclamados).toHaveClass('hover:bg-primary/5', 'hover:text-primary');
+    });
+
+    test('foco de teclado tem anel visível', async () => {
+      vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
+      render(tree('/clientes'));
+      const clientes = await screen.findByRole('link', { name: 'Clientes' });
+      expect(clientes).toHaveClass('focus-visible:ring-2');
+    });
+  });
+
+  test('cada link tem ícone decorativo e mantém o nome acessível', async () => {
+    vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
+    render(tree('/dashboard'));
+    const nomes = [
+      'Dashboard', 'Processos', 'Movimentações', 'Clientes', 'Reclamados',
+      'Escritórios', 'Auditoria', 'Usuários', 'Vínculos',
+    ];
+    await screen.findByRole('link', { name: 'Dashboard' });
+    for (const nome of nomes) {
+      const link = screen.getByRole('link', { name: nome });
+      const svg = link.querySelector('svg');
+      expect(svg).not.toBeNull();
+      expect(svg).toHaveAttribute('aria-hidden', 'true');
+    }
+    expect(screen.getAllByRole('link')).toHaveLength(nomes.length);
   });
 });
