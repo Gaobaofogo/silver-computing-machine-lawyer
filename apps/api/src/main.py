@@ -671,11 +671,10 @@ def criar_vinculo(payload: VinculoEscritorioSchema, user=Depends(current_user), 
 
 @app.delete("/vinculos/{id}", dependencies=[Depends(require_role("admin"))])
 def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    # ADR-0008 §5: o admin só administra os escritórios dos quais é responsável;
-    # vínculo de escritório alheio responde 404 para não vazar existência.
+    # ADR-0008 §5: vínculo de escritório que o admin não administra responde
+    # 404 para não vazar existência.
     row = get_vinculo(db, id)
-    escritorio = get_escritorio(db, str(row.escritorio_id)) if row else None
-    if escritorio is None or str(escritorio.responsavel_id) != str(user["user_id"]):
+    if row is None or not admin_administra_escritorio(db, user["user_id"], row.escritorio_id):
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
     success = delete_vinculo(db, id)
     if not success:

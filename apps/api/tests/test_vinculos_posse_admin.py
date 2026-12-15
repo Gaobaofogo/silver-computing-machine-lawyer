@@ -99,3 +99,71 @@ def test_admin_que_nao_administra_o_escritorio_nao_cria_vinculo(env):
     assert r.status_code == 404
     assert r.json()["detail"] == "escritorio nao encontrado"
     assert ids["adv"] not in _users_do_escritorio(client, ids["e"])
+
+
+def test_responsavel_cria_vinculo(env):
+    client, ids = env
+    r = _vincular(client, "resp@test", ids["adv"], ids["e"])
+    assert r.status_code == 201
+    assert r.json()["vinculo"]["escritorio_id"] == ids["e"]
+    assert ids["adv"] in _users_do_escritorio(client, ids["e"])
+
+
+def test_admin_com_vinculo_que_nao_e_responsavel_cria_vinculo(env):
+    client, ids = env
+    r = _vincular(client, "membro@test", ids["adv"], ids["e"])
+    assert r.status_code == 201
+    assert ids["adv"] in _users_do_escritorio(client, ids["e"])
+
+
+def test_escritorio_inexistente_responde_404(env):
+    client, ids = env
+    r = _vincular(client, "resp@test", ids["adv"], INEXISTENTE)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "escritorio nao encontrado"
+
+
+def test_usuario_inexistente_responde_404(env):
+    client, ids = env
+    r = _vincular(client, "resp@test", INEXISTENTE, ids["e"])
+    assert r.status_code == 404
+    assert r.json()["detail"] == "usuario nao encontrado"
+
+
+def test_advogado_sem_oab_responde_422(env):
+    client, ids = env
+    r = _vincular(client, "resp@test", ids["sem_oab"], ids["e"], role="advogado")
+    assert r.status_code == 422
+    assert r.json()["detail"] == "vinculo com papel advogado exige oab preenchida"
+    assert ids["sem_oab"] not in _users_do_escritorio(client, ids["e"])
+
+
+def test_vinculo_duplicado_responde_409(env):
+    client, ids = env
+    r = _vincular(client, "resp@test", ids["ass"], ids["e"], role="assistente")
+    assert r.status_code == 409
+    assert r.json()["detail"] == "vinculo ja existe"
+
+
+# --- DELETE /vinculos/{id} ------------------------------------------------
+
+def test_responsavel_remove_vinculo(env):
+    client, ids = env
+    r = client.delete(f"/vinculos/{ids['v_ass']}", cookies=_login(client, "resp@test"))
+    assert r.status_code == 200
+    assert ids["ass"] not in _users_do_escritorio(client, ids["e"])
+
+
+def test_admin_membro_que_nao_e_responsavel_remove_vinculo(env):
+    client, ids = env
+    r = client.delete(f"/vinculos/{ids['v_ass']}", cookies=_login(client, "membro@test"))
+    assert r.status_code == 200
+    assert ids["ass"] not in _users_do_escritorio(client, ids["e"])
+
+
+def test_admin_de_outro_escritorio_nao_remove_vinculo(env):
+    client, ids = env
+    r = client.delete(f"/vinculos/{ids['v_ass']}", cookies=_login(client, "estranho@test"))
+    assert r.status_code == 404
+    assert r.json()["detail"] == "vinculo nao encontrado"
+    assert ids["ass"] in _users_do_escritorio(client, ids["e"])
