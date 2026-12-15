@@ -215,3 +215,18 @@ def test_admin_com_vinculo_sem_ser_responsavel_pode_vincular(ctx):
     r = _post_user(ctx, role="assistente", escritorio_id=membro)
     assert r.status_code == 201
     assert r.json()["vinculo"]["escritorio_id"] == membro
+
+
+@pytest.mark.parametrize("oab", ["   ", ""])
+def test_oab_numero_em_branco_422_e_nao_grava_user(ctx, oab):
+    r = _post_user(ctx, role="advogado", escritorio_id=ctx["escritorio_id"],
+                   oab_numero=oab, oab_uf="CE")
+    assert r.status_code == 422
+    assert _user(ctx, "novo@test") is None
+
+
+def test_oab_numero_com_espacos_nas_pontas_e_aparado(ctx):
+    r = _post_user(ctx, role="advogado", escritorio_id=ctx["escritorio_id"],
+                   oab_numero="  123456 ", oab_uf="CE")
+    assert r.status_code == 201
+    assert r.json()["oab_numero"] == "123456"

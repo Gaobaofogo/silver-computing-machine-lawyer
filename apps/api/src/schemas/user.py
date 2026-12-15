@@ -25,6 +25,16 @@ class UserCreate(BaseModel):
     oab_numero: Optional[str] = Field(default=None, max_length=20)
     oab_uf: Optional[str] = Field(default=None, pattern=r"^[A-Za-z]{2}$")
 
+    @field_validator("oab_numero")
+    @classmethod
+    def strip_oab_numero(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("oab_numero nao pode ficar em branco")
+        return v
+
     @field_validator("oab_uf")
     @classmethod
     def upper_oab_uf(cls, v: Optional[str]) -> Optional[str]:
