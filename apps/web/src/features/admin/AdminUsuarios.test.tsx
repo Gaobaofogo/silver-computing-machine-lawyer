@@ -134,6 +134,19 @@ describe('AdminUsuarios', () => {
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
   });
 
+  test('Enter em Filtrar usuários não envia POST /users', async () => {
+    renderIt();
+    await waitFor(() => expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument());
+    preencher('assistente');
+    const filtro = screen.getByLabelText('Filtrar usuários');
+    fireEvent.change(filtro, { target: { value: 'bob' } });
+    fireEvent.keyDown(filtro, { key: 'Enter', code: 'Enter' });
+    fireEvent.submit(filtro);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(postUsers()).toBeUndefined();
+    expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
+  });
+
   test('nota sob o formulário nomeia o escritório atual', async () => {
     renderIt();
     expect(await screen.findByText('O usuário será vinculado ao escritório Escritório A.')).toBeInTheDocument();
