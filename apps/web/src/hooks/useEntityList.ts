@@ -37,8 +37,12 @@ export interface EntityList<TRow, K extends string = string> {
   isLoading: boolean;
   error: unknown;
   filters: EntityListFilters<K>;
-  /** Altera filtros (valor vazio remove da URL) e volta para a página 1. */
-  setFilters: (changes: Partial<EntityListFilters<K>>) => void;
+  /**
+   * Altera filtros (valor vazio remove da URL) e volta para a página 1. Com
+   * `{ replace: true }` troca a entrada atual do histórico em vez de empilhar
+   * outra (filtro a cada tecla).
+   */
+  setFilters: (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => void;
   /** Remove todos os filtros e volta para a página 1. */
   clearFilters: () => void;
   setPage: (page: number) => void;
@@ -127,7 +131,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   const active = isServer ? serverQuery : clientQuery;
 
   const setFilters = useCallback(
-    (changes: Partial<EntityListFilters<K>>) =>
+    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) =>
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         for (const [name, value] of Object.entries(changes) as [string, string | undefined][]) {
@@ -136,7 +140,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
         }
         next.delete('page');
         return next;
-      }),
+      }, { replace: options?.replace }),
     [setSearchParams],
   );
 
