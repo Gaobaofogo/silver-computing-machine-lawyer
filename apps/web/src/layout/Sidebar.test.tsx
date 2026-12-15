@@ -11,7 +11,7 @@ vi.mock('../lib/api', async (importOriginal) => ({
   apiFetch: vi.fn(),
 }));
 
-type FakeOffice = { escritorio_id: string; nome_fantasia: string; logo_url?: string | null; updated_at?: string | null };
+type FakeOffice = { escritorio_id: string; nome_fantasia: string; razao_social?: string; logo_url?: string | null; updated_at?: string | null };
 type FakeVinculo = { escritorio_id: string; role: 'advogado' | 'assistente' };
 
 const ESC_1: FakeOffice = { escritorio_id: 'esc-1', nome_fantasia: 'Escritório Principal' };
@@ -220,6 +220,14 @@ describe('Sidebar', () => {
       expect(await screen.findByRole('img', { name: 'Logo de Filial Norte' })).toHaveAttribute(
         'src', '/escritorios/esc-3/logo?v=2024-06-01',
       );
+    });
+
+    test('Escritório sem nome fantasia usa a razão social no cartão e no seletor', async () => {
+      backend.offices = [{ escritorio_id: 'esc-1', nome_fantasia: '', razao_social: 'Silva & Souza Ltda' }];
+      advogada();
+      render(tree());
+      expect(await screen.findByRole('img', { name: 'Silva & Souza Ltda sem logo' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Silva & Souza Ltda' })).toHaveValue('esc-1');
     });
 
     test('advogado vê "Advogado" e nenhum "Role"', async () => {

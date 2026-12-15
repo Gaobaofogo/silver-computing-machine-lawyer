@@ -76,7 +76,7 @@ export const EscritorioLogo: React.FC<EscritorioLogoProps> = ({ escritorioId, lo
     if (ok) await executar({ method: 'DELETE' }, 'Logo removido.', 'Erro ao remover o logo.');
   };
 
-  const src = escritorioLogoSrc(logoUrl, updatedAt);
+  const src = escritorioLogoSrc({ logo_url: logoUrl, updated_at: updatedAt });
 
   return (
     <fieldset className="space-y-2">
