@@ -1,27 +1,94 @@
 // Sidebar — layout lateral fixo com estilo Apple HIG (glass effect, rounded corners, shadow).
 // Substitui o antigo Sidebar e o NavBar (desktop + mobile sidebar unificado).
 // Recebe children (conteúdo das rotas) e os renderiza dentro da área principal.
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
-import { useCurrentOffice } from '../contexts/OfficeContext';
+import { useCurrentOffice, type Office, type Vinculo } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
+import { escritorioLogoSrc } from '../lib/escritorioLogo';
+import { Badge } from '../ui/Badge';
+import {
+  ActivityIcon,
+  BriefcaseIcon,
+  BuildingIcon,
+  DashboardIcon,
+  FolderIcon,
+  LinkIcon,
+  ScalesIcon,
+  ShieldIcon,
+  UserIcon,
+  UsersIcon,
+} from './icons';
 
 interface SidebarProps {
   children: React.ReactNode;
 }
 
-const NAV_LINKS: ReadonlyArray<{ path: string; label: string; admin?: boolean }> = [
-  { path: '/dashboard', label: 'Dashboard' },
-  { path: '/processos', label: 'Processos' },
-  { path: '/movimentacoes', label: 'Movimentações' },
-  { path: '/clientes', label: 'Clientes' },
-  { path: '/reclamados', label: 'Reclamados' },
-  { path: '/admin/escritorios', label: 'Escritórios', admin: true },
-  { path: '/admin/auditoria', label: 'Auditoria', admin: true },
-  { path: '/admin/usuarios', label: 'Usuarios', admin: true },
-  { path: '/admin/vinculos', label: 'Vinculos', admin: true },
+const NAV_LINKS: ReadonlyArray<{
+  path: string;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+  admin?: boolean;
+}> = [
+  { path: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
+  { path: '/processos', label: 'Processos', icon: FolderIcon },
+  { path: '/movimentacoes', label: 'Movimentações', icon: ActivityIcon },
+  { path: '/clientes', label: 'Clientes', icon: UserIcon },
+  { path: '/reclamados', label: 'Reclamados', icon: BuildingIcon },
+  { path: '/admin/escritorios', label: 'Escritórios', icon: BriefcaseIcon, admin: true },
+  { path: '/admin/auditoria', label: 'Auditoria', icon: ShieldIcon, admin: true },
+  { path: '/admin/usuarios', label: 'Usuários', icon: UsersIcon, admin: true },
+  { path: '/admin/vinculos', label: 'Vínculos', icon: LinkIcon, admin: true },
 ];
+
+// Destaque do link: o link ativo usa exatamente os tokens do hover (ficam lado a lado para
+// não divergirem). Strings literais porque o Tailwind só gera classes que lê no código-fonte.
+const HIGHLIGHT = {
+  hover: 'hover:bg-primary/5 hover:text-primary',
+  active: 'bg-primary/5 text-primary',
+} as const;
+const NAV_LINK_BASE =
+  'flex items-center gap-3 px-3 py-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  `${NAV_LINK_BASE} ${HIGHLIGHT.hover} ${isActive ? HIGHLIGHT.active : 'text-text'}`;
+
+const PAPEL_LABEL: Record<Vinculo['role'], string> = {
+  advogado: 'Advogado',
+  assistente: 'Assistente',
+};
+
+/** Nome do Escritório na sidebar (cartão e seletor): nome fantasia → razão social → id. */
+const officeDisplayName = (office: Office): string =>
+  office.nome_fantasia || office.razao_social || office.escritorio_id;
+
+const LOGO_SQUARE = 'h-14 w-14 shrink-0 rounded-lg border border-border bg-card';
+
+/** Quadrado do logo: a imagem do Escritório ou, sem logo, a balança. */
+const OfficeLogo: React.FC<{ src: string | null; officeName: string }> = ({ src, officeName }) => {
+  // Guarda a URL que falhou, não um booleano: outra URL (troca de Escritório, logo novo) tenta de novo.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (src && src !== failedSrc) {
+    return (
+      <img
+        src={src}
+        alt={`Logo de ${officeName}`}
+        onError={() => setFailedSrc(src)}
+        className={`${LOGO_SQUARE} object-contain p-1`}
+      />
+    );
+  }
+  return (
+    <div
+      role="img"
+      aria-label={`${officeName || 'Escritório'} sem logo`}
+      className={`${LOGO_SQUARE} flex items-center justify-center text-primary`}
+    >
+      <ScalesIcon className="h-8 w-8" />
+    </div>
+  );
+};
 
 export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
   // Todos os hooks antes de qualquer return condicional (regras de hooks).
@@ -30,8 +97,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
     useCurrentOffice();
   if (!user) return <>{children}</>;
 
-  const role = currentVinculo?.role ?? 'sem vinculo';
   const isAdmin = user.role === 'admin';
+  const officeName = currentOffice ? officeDisplayName(currentOffice) : '';
+  const logoSrc = escritorioLogoSrc(currentOffice);
 
   if (officeLoading) {
     return (
@@ -52,10 +120,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
         </div>
 
         <div className="mb-6 space-y-3">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
-            Escritorio
-          </div>
+          <OfficeLogo src={logoSrc} officeName={officeName} />
           <select
+            aria-label="Selecionar escritório"
             value={currentOffice?.escritorio_id ?? (offices.length > 0 ? offices[0].escritorio_id : '')}
             onChange={(e) => setCurrentOffice(e.target.value)}
             className={controlClass}
@@ -65,30 +132,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             ) : null}
             {offices.map((o) => (
               <option key={o.escritorio_id} value={o.escritorio_id}>
-                {o.nome_fantasia || o.escritorio_id}
+                {officeDisplayName(o)}
               </option>
             ))}
           </select>
-        </div>
-
-        <div className="mb-6">
-          <div className="text-xs font-semibold uppercase text-muted mb-2">
-            Role no escritorio
-          </div>
-          <div className="bg-primary/10 border border-primary/20 px-2 py-1 rounded text-primary text-xs text-center">
-            Role: {role}
+          <div className="flex flex-wrap gap-2">
+            <Badge tone="info">{currentVinculo ? PAPEL_LABEL[currentVinculo.role] : 'Sem vínculo'}</Badge>
+            {isAdmin && <Badge tone="neutral">Admin</Badge>}
           </div>
         </div>
 
         <nav className="space-y-2">
-          {NAV_LINKS.filter((l) => !l.admin || isAdmin).map((link) => (
-            <Link
-              key={link.path}
-              to={link.path}
-              className="block px-3 py-2 rounded-lg hover:bg-primary/5 hover:text-primary transition-colors text-primary font-medium"
-            >
-              {link.label}
-            </Link>
+          {NAV_LINKS.filter((l) => !l.admin || isAdmin).map(({ path, label, icon: Icon }) => (
+            <NavLink key={path} to={path} className={navLinkClass}>
+              <Icon className="h-5 w-5 shrink-0" />
+              <span>{label}</span>
+            </NavLink>
           ))}
         </nav>
       </aside>
