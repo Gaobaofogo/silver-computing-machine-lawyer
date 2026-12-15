@@ -167,6 +167,56 @@ describe('AdminUsuarios', () => {
     expect(await within(notifications()).findByText('Usuário criado e vinculado a Escritório A.')).toBeInTheDocument();
   });
 
+  test('trocar advogado por assistente esconde os campos de OAB e não os envia', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    preencher('advogado');
+    fireEvent.change(screen.getByLabelText(/^OAB nº/), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText(/^papel/i), { target: { value: 'assistente' } });
+    expect(screen.queryByLabelText(/^OAB nº/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^UF da OAB/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    await waitFor(() => expect(postUsers()).toBeTruthy());
+    const body = JSON.parse(postUsers()[1].body);
+    expect(body).not.toHaveProperty('oab_numero');
+    expect(body).not.toHaveProperty('oab_uf');
+  });
+
+  test('admin é criado sem escritorio_id e a nota diz que administradores não recebem vínculo', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    preencher('admin');
+    expect(screen.getByText(/Administradores não recebem vínculo\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    await waitFor(() => expect(postUsers()).toBeTruthy());
+    expect(JSON.parse(postUsers()[1].body)).toEqual({ login: 'caio', nome: 'Caio Novo', role: 'admin', password: 'Secreta1!' });
+    expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
+  });
+
+  test('sem escritório atual o assistente é criado sem escritorio_id', async () => {
+    withOffice(null);
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    preencher('assistente');
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    await waitFor(() => expect(postUsers()).toBeTruthy());
+    expect(JSON.parse(postUsers()[1].body)).not.toHaveProperty('escritorio_id');
+    expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
+  });
+
+  test.each([
+    [422, 'vinculo com papel advogado exige oab preenchida'],
+    [404, 'escritorio nao encontrado'],
+  ])('erro %i da API ao criar → aviso com o detail', async (status, detail) => {
+    vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ users: USERS })));
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ detail }, status)));
+    preencher('assistente');
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    expect(await within(notifications()).findByText(detail)).toBeInTheDocument();
+  });
+
   test('reset senha exibe senha_temporaria e oculta após ação', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());

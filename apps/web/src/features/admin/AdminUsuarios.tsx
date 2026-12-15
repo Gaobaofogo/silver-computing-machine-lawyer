@@ -34,6 +34,13 @@ const criarBody = (v: FormValues, office: Office | null) => {
   return body;
 };
 
+/** Diz, sob o formulário, onde o novo usuário vai ficar. */
+const notaVinculo = (role: string, office: Office | null) => {
+  if (role === 'admin') return 'O usuário será criado sem vínculo. Administradores não recebem vínculo.';
+  if (!office) return 'Sem escritório ativo: o usuário será criado sem vínculo.';
+  return `O usuário será vinculado ao escritório ${office.nome_fantasia}.`;
+};
+
 const ENDPOINT = '/users';
 const FILTERS = ['busca'] as const;
 type Filtros = EntityListFilters<(typeof FILTERS)[number]>;
@@ -128,9 +135,7 @@ export const AdminUsuarios: React.FC = () => {
           <button type="submit" className="bg-primary text-on-primary px-3 py-1 rounded">Criar</button>
         </form>
         <p className="text-sm text-muted">
-          {currentOffice
-            ? `O usuário será vinculado ao escritório ${currentOffice.nome_fantasia}.`
-            : 'Sem escritório ativo: o usuário será criado sem vínculo.'}
+          {notaVinculo(role, currentOffice)}
         </p>
       </FormProvider>
       <form
