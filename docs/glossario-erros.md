@@ -74,6 +74,37 @@ Racional:
   `ValueError`; as rotas `POST /vinculos` e `POST /users` (com
   `escritorio_id`) mapeiam esse erro para `422`.
 
+## Vínculos
+
+Rotas `POST /vinculos`, `DELETE /vinculos/{id}` e `GET /vinculos/escritorio/{id}`
+(spec `docs/specs/vinculos-escritorio-atual.md`). Regra única de posse
+(ADR-0008 §5, `services/vinculo.py::admin_administra_escritorio`): o admin
+administra um Escritório quando é o responsável **ou** tem Vínculo nele. Fora
+dela o Escritório responde como inexistente (anti-enumeração).
+
+**`POST /vinculos`** (só admin; checagens nesta ordem):
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
+| 404 | `usuario nao encontrado` | `user_id` inexistente | Recurso inexistente |
+| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de Escritório que o admin não administra | Anti-enumeração |
+| 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` para User sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
+| 409 | `vinculo ja existe` | O User já tem Vínculo nesse Escritório | Conflito com o estado atual do recurso |
+
+**`DELETE /vinculos/{id}`** (só admin):
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
+| 404 | `vinculo nao encontrado` | Vínculo inexistente **ou** de Escritório que o admin não administra | Anti-enumeração |
+
+**`GET /vinculos/escritorio/{id}`** (qualquer usuário autenticado):
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 404 | `escritorio nao encontrado` | Admin que não administra o Escritório; não-admin sem Vínculo nele; Escritório inexistente | Anti-enumeração |
+
 ## Usuários (cadastro)
 
 Rota `POST /users` (só admin; spec
@@ -84,7 +115,7 @@ abaixo não grava nem um nem outro.
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
-| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de um Escritório de que o admin não é responsável nem tem Vínculo (ADR-0008 §5) | Anti-enumeração: escritório alheio responde como inexistente |
+| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de um Escritório que o admin não administra (regra única de posse, ver Vínculos) | Anti-enumeração: escritório alheio responde como inexistente |
 | 409 | `login ja existe` | `login` já cadastrado | Conflito com o estado atual do recurso |
 | 422 | lista de regras da senha | Senha fora de `password_policy` | Requisição semanticamente inválida |
 | 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` com `escritorio_id` e sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |

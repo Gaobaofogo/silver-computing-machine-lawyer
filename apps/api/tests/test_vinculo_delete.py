@@ -2,7 +2,8 @@
 
 RBAC (ADR-0007): só o admin global gerencia vínculos.
 Tenant (ADR-0008 §5): o admin só administra os escritórios dos quais é
-responsável; vínculo de escritório alheio responde 404 (não vaza existência).
+responsável ou em que tem Vínculo; vínculo de escritório alheio responde 404
+(não vaza existência).
 """
 import pytest
 from fastapi.testclient import TestClient

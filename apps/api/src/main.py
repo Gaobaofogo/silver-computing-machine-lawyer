@@ -55,8 +55,10 @@ from apps.api.src.services.auth import (
     password_policy, create_user,
 )
 from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
-from apps.api.src.services.usuario import (
-    EscritorioNaoEncontrado, LoginJaExiste, OabObrigatoria, SenhaFraca, create_user_with_vinculo,
+from apps.api.src.services.usuario import LoginJaExiste, SenhaFraca, create_user_with_vinculo
+from apps.api.src.services.vinculo import (
+    EscritorioNaoEncontrado, OabObrigatoria, UsuarioNaoEncontrado, VinculoJaExiste,
+    admin_administra_escritorio, create_vinculo_as_admin,
 )
 from sqlalchemy.exc import IntegrityError
 from apps.api.src.models.auth import User as _UserModel
@@ -544,7 +546,12 @@ def consultar_escritorio(id: str, user=Depends(current_user), db: Session = Depe
 
 @app.get("/vinculos/escritorio/{id}", dependencies=[Depends(current_user)])
 def listar_vinculos_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    if not _membro_ou_admin(user, id, db):
+    # ADR-0008 §5: admin só lista Escritório que administra; os demais, só como membro.
+    if user["role"] == "admin":
+        permitido = admin_administra_escritorio(db, user["user_id"], id)
+    else:
+        permitido = _membro_ou_admin(user, id, db)
+    if not permitido:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     rows = list_vinculos_by_escritorio(db, id)
     return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
@@ -650,31 +657,29 @@ def obter_logo_escritorio(
     )
 
 @app.post("/vinculos", status_code=201, dependencies=[Depends(require_role("admin"))])
-def criar_vinculo(payload: VinculoEscritorioSchema, db: Session = Depends(get_db)):
-    from apps.api.src.services.vinculo import create_vinculo_checked
-    from uuid import UUID
-    alvo = db.get(_UserModel, payload.user_id)
-    if alvo is None:
-        raise HTTPException(status_code=404, detail="usuario nao encontrado")
-    from apps.api.src.infra.database import get_escritorio as _get_esc
-    if _get_esc(db, str(payload.escritorio_id)) is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+def criar_vinculo(payload: VinculoEscritorioSchema, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Regras em `services/vinculo.py::create_vinculo_as_admin`."""
     try:
-        row = create_vinculo_checked(db, alvo, payload.escritorio_id, payload.role)
-    except ValueError as exc:
+        row = create_vinculo_as_admin(
+            db, user["user_id"], payload.user_id, payload.escritorio_id, payload.role
+        )
+    except UsuarioNaoEncontrado:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    except EscritorioNaoEncontrado:
+        # ADR-0008 §5: escritório alheio responde como inexistente (anti-enumeração).
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    except OabObrigatoria as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    except IntegrityError:
-        db.rollback()
+    except VinculoJaExiste:
         raise HTTPException(status_code=409, detail="vinculo ja existe")
     return {"status": "criado", "vinculo": vinculo_to_dict(row)}
 
 @app.delete("/vinculos/{id}", dependencies=[Depends(require_role("admin"))])
 def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    # ADR-0008 §5: o admin só administra os escritórios dos quais é responsável;
-    # vínculo de escritório alheio responde 404 para não vazar existência.
+    # ADR-0008 §5: vínculo de escritório que o admin não administra responde
+    # 404 para não vazar existência.
     row = get_vinculo(db, id)
-    escritorio = get_escritorio(db, str(row.escritorio_id)) if row else None
-    if escritorio is None or str(escritorio.responsavel_id) != str(user["user_id"]):
+    if row is None or not admin_administra_escritorio(db, user["user_id"], row.escritorio_id):
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
     success = delete_vinculo(db, id)
     if not success:
