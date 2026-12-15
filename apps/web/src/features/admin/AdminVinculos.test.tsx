@@ -218,4 +218,19 @@ describe('AdminVinculos', () => {
     expect(calls((_u, m) => m === 'DELETE')).toHaveLength(0);
     expect(linhas()).toHaveLength(2);
   });
+  test('sem escritório atual: formulário desabilitado, aviso explica e a tabela não é buscada', async () => {
+    withOffice(null);
+    renderIt();
+    await screen.findByText('Gestão de Vínculos');
+    const SEM = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
+    const nota = screen.getAllByText(SEM).find((el) => !tabela().contains(el));
+    expect(nota).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /vincular/i })).toBeDisabled();
+    expect(within(tabela()).getByText(SEM)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });
+    fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(postVinculos()).toHaveLength(0);
+    expect(listGets()).toHaveLength(0);
+  });
 });

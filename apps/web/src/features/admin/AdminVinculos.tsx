@@ -190,7 +190,7 @@ export const AdminVinculos: React.FC = () => {
           <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
           <button
             type="submit"
-            disabled={carregando}
+            disabled={carregando || !currentOffice}
             className="rounded bg-primary text-on-primary py-2 px-4 disabled:opacity-60"
           >
             {carregando ? 'Vinculando…' : 'Vincular'}
@@ -219,7 +219,7 @@ export const AdminVinculos: React.FC = () => {
         rowKey={(v) => v.vinculo_id}
         isLoading={list.isLoading}
         error={list.error ? listLoadError(list.error, 'vínculos') : null}
-        emptyState={<EmptyState title="Nenhum vínculo encontrado." />}
+        emptyState={<EmptyState title={currentOffice ? 'Nenhum vínculo encontrado.' : SEM_ESCRITORIO} />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
     </section>
