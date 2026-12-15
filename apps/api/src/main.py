@@ -60,7 +60,6 @@ from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, UsuarioNaoEncontrado, VinculoJaExiste,
     admin_administra_escritorio, create_vinculo_as_admin, pode_listar_vinculos_escritorio,
 )
-from sqlalchemy.exc import IntegrityError
 from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
 from fastapi import Request
@@ -685,8 +684,7 @@ def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(g
 @app.post("/escritorios/{id}/ativar", dependencies=[Depends(current_user)])
 def ativar_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     """Marca o escritório como ativo para a sessão (cookie HttpOnly)."""
-    from apps.api.src.infra.database import get_escritorio as _get_esc
-    if _get_esc(db, id) is None:
+    if get_escritorio(db, id) is None:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     if not _membro_ou_admin(user, id, db):
         raise HTTPException(status_code=403, detail="sem acesso ao escritorio")
