@@ -70,6 +70,14 @@ export const AdminUsuarios: React.FC = () => {
     void qc.invalidateQueries({ queryKey: ['users'] });
   };
 
+  /** O novo usuário pode ter ganho um vínculo: a lista de Vínculos (/vinculos/me, /vinculos/escritorio/...) fica velha. */
+  const refetchVinculos = () => {
+    void qc.invalidateQueries({ queryKey: ['vinculos'] });
+    void qc.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] === 'entity-list' && String(queryKey[1]).startsWith('/vinculos'),
+    });
+  };
+
   const criar = useMutation({
     mutationFn: ({ v, office }: { v: FormValues; office: Office | null }) =>
       apiFetch<UserCriado>('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(criarBody(v, office)) }),
@@ -77,6 +85,7 @@ export const AdminUsuarios: React.FC = () => {
       toast.success(r?.vinculo && office ? `Usuário criado e vinculado a ${office.nome_fantasia}.` : 'Usuário criado.');
       reset();
       refetchUsers();
+      refetchVinculos();
     },
     onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
