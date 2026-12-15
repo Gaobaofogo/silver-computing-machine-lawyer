@@ -424,16 +424,23 @@ class Flow:
         self._continuation_top_y = continuation_top_y
         self._draw_title = draw_title
         self._draw_footer = draw_footer
+        # True enquanto o bloco atual (o último passado a `block`) abriu uma
+        # página de continuação; já vale dentro de `draw(y)`.
+        self.opened_page = False
 
     def close_page(self) -> None:
         self._draw_footer(self.p, self.page, self.total)
         self.p.c.showPage()
 
-    def block(self, gap: float, height: float, draw: Callable[[float], object]) -> None:
+    def block(self, gap: float, height: float, draw: Callable[[float], object]) -> bool:
         """Desenha um bloco `gap` abaixo do anterior; `height` é sua extensão
-        abaixo da linha base inicial. Nunca divide o bloco entre páginas."""
+        abaixo da linha base inicial. Nunca divide o bloco entre páginas.
+
+        Devolve (e expõe em `opened_page`, já durante `draw`) se o bloco abriu
+        uma página de continuação."""
         y = self.y + gap
-        if y + height > self._content_limit_y:
+        self.opened_page = y + height > self._content_limit_y
+        if self.opened_page:
             self.close_page()
             self.page += 1
             if self._draw_title is not None:
@@ -441,6 +448,7 @@ class Flow:
             y = self._continuation_top_y
         draw(y)
         self.y = y + height
+        return self.opened_page
 
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,

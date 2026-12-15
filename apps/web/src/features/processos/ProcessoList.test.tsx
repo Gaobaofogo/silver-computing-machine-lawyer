@@ -336,9 +336,7 @@ describe('ProcessoList', () => {
     const titulo = screen.getByRole('heading', { name: 'Processos' });
     expect(titulo.parentElement).not.toContainElement(gerar);
     const toolbar = novo.parentElement as HTMLElement;
-    expect(toolbar).toContainElement(gerar);
     expect(within(toolbar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Gerar PDF', 'Novo Processo']);
-    expect(gerar.compareDocumentPosition(novo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Processos' });

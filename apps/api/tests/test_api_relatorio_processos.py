@@ -32,6 +32,7 @@ from apps.api.tests.test_api_processos_por_reclamado import (
     _separadores,
     _texto,
     _trechos,
+    _ys,
 )
 
 
@@ -192,10 +193,6 @@ def test_so_cliente_subtitulo_nunca_fica_sozinho_no_fim_da_pagina(client):
 # --- Separador entre fichas -----------------------------------------------------
 
 
-def _ys(trechos, texto, pagina=1):
-    return sorted(y for n, y, _, t in trechos if n == pagina and t == texto)
-
-
 def test_regua_entre_cada_duas_fichas_da_mesma_pagina(client):
     cid = _criar_cliente(client)
     rid = _seed_reclamado()
@@ -267,6 +264,31 @@ def test_so_cliente_regua_entre_fichas_do_grupo_e_acima_do_subtitulo_seguinte(cl
     # Nenhuma acima do 1º subtítulo; uma entre P-0 e P-1; uma acima do 2º subtítulo.
     assert sub_1 < observacoes[0] < separadores[0] < identificacoes[1] < p1
     assert observacoes[1] < separadores[1] < sub_2
+
+
+def test_so_cliente_subtitulo_que_abre_pagina_de_continuacao_nao_tem_regua_acima(client):
+    cid = _criar_cliente(client)
+    primeiro = _seed_reclamado(razao="AAA PRIMEIRO LTDA")
+    segundo = _seed_reclamado(razao="BBB SEGUNDO LTDA", cnpj="33000167000101")
+    # Fichas suficientes do 1º grupo para empurrar o 2º subtítulo à página 2.
+    for n in range(3):
+        _seed_processo(cid, primeiro, numero=f"P-{n}", data_autua=date(2025, 1, 1 + n))
+    for n in range(2):
+        _seed_processo(cid, segundo, numero=f"S-{n}", data_autua=date(2025, 1, 1 + n))
+
+    r = _relatorio(client, id_cliente=cid)
+
+    assert r.status_code == 200, r.text
+    paginas = _paginas(r.content)
+    assert len(paginas) == 2
+    trechos = _trechos(r.content)
+    pagina, subtitulo = _posicao(trechos, "BBB SEGUNDO LTDA — 33.000.167/0001-01")
+    assert pagina == 2
+    separadores = _separadores(r.content, "Processos por Cliente")
+    assert len(separadores) == 5 - 2, separadores
+    # Na página 2, só a régua entre S-1 e S-0, abaixo do subtítulo.
+    na_pagina_2 = [y for n, y in separadores if n == 2]
+    assert len(na_pagina_2) == 1 and na_pagina_2[0] > subtitulo, separadores
 
 
 def test_so_cliente_filtros_extras_estreitam_e_reclamado_sem_processo_nao_tem_subtitulo(client):
