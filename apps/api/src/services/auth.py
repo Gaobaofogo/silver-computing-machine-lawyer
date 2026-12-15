@@ -73,14 +73,23 @@ from sqlmodel import Session, select
 from apps.api.src.models.auth import Role, User
 
 
-def create_user(session, login: str, nome: str, role, password: str) -> User:
+def create_user(session, login: str, nome: str, role, password: str, *,
+                oab_numero: str | None = None, oab_uf: str | None = None,
+                commit: bool = True) -> User:
+    """Cria o User. Com `commit=False` só faz flush, para quem fecha a transação
+    junto com outra escrita (ex.: o Vínculo criado em `POST /users`)."""
     row = User(
         login=login,
         nome=nome,
         role=role,
         senha_hash=hash_password(password),
+        oab_numero=oab_numero,
+        oab_uf=oab_uf,
     )
     session.add(row)
+    if not commit:
+        session.flush()
+        return row
     session.commit()
     session.refresh(row)
     return row
