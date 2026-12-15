@@ -167,3 +167,39 @@ def test_admin_de_outro_escritorio_nao_remove_vinculo(env):
     assert r.status_code == 404
     assert r.json()["detail"] == "vinculo nao encontrado"
     assert ids["ass"] in _users_do_escritorio(client, ids["e"])
+
+
+# --- GET /vinculos/escritorio/{id} ----------------------------------------
+
+def _listar(client, as_login, escritorio_id):
+    return client.get(f"/vinculos/escritorio/{escritorio_id}", cookies=_login(client, as_login))
+
+
+def test_admin_que_administra_lista_todos_os_vinculos_do_escritorio(env):
+    client, ids = env
+    for login in ("resp@test", "membro@test"):
+        r = _listar(client, login, ids["e"])
+        assert r.status_code == 200
+        assert {v["role"] for v in r.json()["vinculos"]} == {"advogado", "assistente"}
+        assert ids["ass"] in {v["user_id"] for v in r.json()["vinculos"]}
+
+
+def test_admin_que_nao_administra_nao_lista_vinculos(env):
+    client, ids = env
+    r = _listar(client, "estranho@test", ids["e"])
+    assert r.status_code == 404
+    assert r.json()["detail"] == "escritorio nao encontrado"
+
+
+def test_membro_nao_admin_lista_vinculos_do_proprio_escritorio(env):
+    client, ids = env
+    r = _listar(client, "ass@test", ids["e"])
+    assert r.status_code == 200
+    assert len(r.json()["vinculos"]) == 2
+
+
+def test_nao_membro_nao_lista_vinculos(env):
+    client, ids = env
+    r = _listar(client, "fora@test", ids["e"])
+    assert r.status_code == 404
+    assert r.json()["detail"] == "escritorio nao encontrado"

@@ -546,7 +546,12 @@ def consultar_escritorio(id: str, user=Depends(current_user), db: Session = Depe
 
 @app.get("/vinculos/escritorio/{id}", dependencies=[Depends(current_user)])
 def listar_vinculos_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    if not _membro_ou_admin(user, id, db):
+    # ADR-0008 §5: admin só lista Escritório que administra; os demais, só como membro.
+    if user["role"] == "admin":
+        permitido = admin_administra_escritorio(db, user["user_id"], id)
+    else:
+        permitido = _membro_ou_admin(user, id, db)
+    if not permitido:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     rows = list_vinculos_by_escritorio(db, id)
     return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
