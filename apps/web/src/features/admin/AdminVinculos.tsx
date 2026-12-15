@@ -182,16 +182,15 @@ export const AdminVinculos: React.FC = () => {
       )}
 
       <FormProvider {...form}>
-        <form noValidate onSubmit={form.handleSubmit(submit)} className="flex flex-wrap gap-4 items-end max-w-lg">
-          <Field name="login" label="Login do usuário" required autoComplete="off" />
-          <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
-          <button
-            type="submit"
-            disabled={carregando || !currentOffice}
-            className="rounded bg-primary text-on-primary py-2 px-4 disabled:opacity-60"
-          >
-            {carregando ? 'Vinculando…' : 'Vincular'}
-          </button>
+        <form noValidate onSubmit={form.handleSubmit(submit)} className="max-w-lg">
+          {/* Sem escritório atual não há onde vincular: o formulário inteiro fica desabilitado. */}
+          <fieldset disabled={!currentOffice} className="flex flex-wrap gap-4 items-end">
+            <Field name="login" label="Login do usuário" required autoComplete="off" />
+            <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
+            <Button type="submit" disabled={carregando}>
+              {carregando ? 'Vinculando…' : 'Vincular'}
+            </Button>
+          </fieldset>
         </form>
       </FormProvider>
 
