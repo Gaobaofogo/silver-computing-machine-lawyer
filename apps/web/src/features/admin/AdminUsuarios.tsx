@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { FormProvider, useForm } from 'react-hook-form';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
-import type { ResetSenhaResponse } from '../../types/api';
+import { UFS, type ResetSenhaResponse } from '../../types/api';
 import { Field, SelectField } from '../../fields';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -14,8 +14,9 @@ import { Input } from '../../ui/Input';
 import { useToast } from '../../ui/Toast';
 import { useCurrentOffice, type Office, type Vinculo } from '../../contexts/OfficeContext';
 
-interface FormValues { login: string; nome: string; role: string; password: string }
-const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '' };
+interface FormValues { login: string; nome: string; role: string; password: string; oab_numero: string; oab_uf: string }
+const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '', oab_numero: '', oab_uf: '' };
+const UF_OPTIONS = UFS.map((uf) => ({ value: uf, label: uf }));
 const ROLE_OPTIONS = [
   { value: 'advogado', label: 'advogado' },
   { value: 'assistente', label: 'assistente' },
@@ -29,6 +30,7 @@ interface UserCriado extends UserOut { vinculo: Vinculo | null }
 const criarBody = (v: FormValues, office: Office | null) => {
   const body: Record<string, string> = { login: v.login, nome: v.nome, role: v.role, password: v.password };
   if (office && v.role !== 'admin') body.escritorio_id = office.escritorio_id;
+  if (v.role === 'advogado') { body.oab_numero = v.oab_numero; body.oab_uf = v.oab_uf; }
   return body;
 };
 
@@ -50,7 +52,8 @@ export const AdminUsuarios: React.FC = () => {
   const { currentOffice } = useCurrentOffice();
   const [senhaTemp, setSenhaTemp] = useState<{ login: string; senha: string } | null>(null);
   const form = useForm<FormValues>({ defaultValues: VAZIO });
-  const { handleSubmit, reset } = form;
+  const { handleSubmit, reset, control } = form;
+  const role = useWatch({ control, name: 'role' });
 
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectUsers, mode: 'client', matches: matchesUser });
   const [filtros, setFiltros] = useState<Filtros>(list.filters);
@@ -116,6 +119,12 @@ export const AdminUsuarios: React.FC = () => {
           <Field name="nome" label="Nome" required />
           <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
           <Field name="password" label="Senha" type="password" required autoComplete="new-password" />
+          {role === 'advogado' && (
+            <>
+              <Field name="oab_numero" label="OAB nº" required maxLength={20} />
+              <SelectField name="oab_uf" label="UF da OAB" required options={UF_OPTIONS} placeholder="Selecione" />
+            </>
+          )}
           <button type="submit" className="bg-primary text-on-primary px-3 py-1 rounded">Criar</button>
         </form>
         <p className="text-sm text-muted">

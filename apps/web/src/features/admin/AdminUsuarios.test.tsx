@@ -43,6 +43,17 @@ const renderIt = (url = '/admin/usuarios') => render(
   </QueryClientProvider>
 );
 
+const postUsers = () =>
+  (global.fetch as any).mock.calls.find(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
+
+/** Preenche login, nome, papel e senha do formulário de criação. */
+const preencher = (role: string) => {
+  fireEvent.change(screen.getByLabelText(/^login/i), { target: { value: 'caio' } });
+  fireEvent.change(screen.getByLabelText(/^nome/i), { target: { value: 'Caio Novo' } });
+  fireEvent.change(screen.getByLabelText(/^papel/i), { target: { value: role } });
+  fireEvent.change(screen.getByLabelText(/^senha/i), { target: { value: 'Secreta1!' } });
+};
+
 const tabela = () => screen.getByRole('table', { name: 'Usuários' });
 
 const notifications = () => screen.getByRole('region', { name: /Notificações/ });
@@ -129,6 +140,31 @@ describe('AdminUsuarios', () => {
     withOffice(null);
     renderIt();
     expect(await screen.findByText('Sem escritório ativo: o usuário será criado sem vínculo.')).toBeInTheDocument();
+  });
+
+  test('advogado exige OAB nº e UF da OAB: vazios mostram erro inline e não enviam', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    preencher('advogado');
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    expect(await screen.findByText('OAB nº: campo obrigatório.')).toBeInTheDocument();
+    expect(screen.getByText('UF da OAB: campo obrigatório.')).toBeInTheDocument();
+    expect(postUsers()).toBeUndefined();
+  });
+
+  test('advogado com OAB envia escritório atual, oab_numero e oab_uf', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    preencher('advogado');
+    fireEvent.change(screen.getByLabelText(/^OAB nº/), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText(/^UF da OAB/), { target: { value: 'SP' } });
+    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    await waitFor(() => expect(postUsers()).toBeTruthy());
+    expect(JSON.parse(postUsers()[1].body)).toEqual({
+      login: 'caio', nome: 'Caio Novo', role: 'advogado', password: 'Secreta1!',
+      escritorio_id: 'esc-a', oab_numero: '123456', oab_uf: 'SP',
+    });
+    expect(await within(notifications()).findByText('Usuário criado e vinculado a Escritório A.')).toBeInTheDocument();
   });
 
   test('reset senha exibe senha_temporaria e oculta após ação', async () => {
