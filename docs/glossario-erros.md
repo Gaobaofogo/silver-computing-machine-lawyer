@@ -69,11 +69,29 @@ Racional:
 - A mensagem **não vaza** dados sensíveis: não informa se o `User` tem OAB
   parcial (só número, só UF), não repete o login nem o OAB existente; apenas
   nomeia o requisito do papel.
-- A guarda vive no serviço (`services/vinculo.py::create_vinculo_checked`) e
-  levanta `ValueError`; **não existe rota HTTP de vínculos hoje** (só GETs de
-  listagem em `main.py`), então o mapeamento `ValueError → 422` fica a cargo
-  do adaptador HTTP quando a rota for criada — escalada registrada no
-  relatório da 04g.
+- A guarda vive no serviço (`services/vinculo.py::check_papel_permitido`,
+  usada por `create_vinculo_checked` e por `services/usuario.py`) e levanta
+  `ValueError`; as rotas `POST /vinculos` e `POST /users` (com
+  `escritorio_id`) mapeiam esse erro para `422`.
+
+## Usuários (cadastro)
+
+Rota `POST /users` (só admin; spec
+`docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md`). Com
+`escritorio_id`, cria o `User` e o Vínculo no mesmo commit; qualquer erro
+abaixo não grava nem um nem outro.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
+| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de um Escritório de que o admin não é responsável nem tem Vínculo (ADR-0008 §5) | Anti-enumeração: escritório alheio responde como inexistente |
+| 409 | `login ja existe` | `login` já cadastrado | Conflito com o estado atual do recurso |
+| 422 | lista de regras da senha | Senha fora de `password_policy` | Requisição semanticamente inválida |
+| 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` com `escritorio_id` e sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
+| 422 | (validação do Pydantic) | `oab_numero` vazio ou só com espaços; `oab_uf` fora de duas letras | Requisição semanticamente inválida |
+
+O papel `admin` nunca recebe Vínculo: `escritorio_id` é ignorado e nenhum dos
+erros de escritório/OAB acima se aplica.
 
 ## Relatórios (Procuração por Cliente)
 

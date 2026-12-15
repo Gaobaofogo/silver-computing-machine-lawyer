@@ -43,6 +43,11 @@ export function buildRules(
 ): RegisterOptions {
   const { validate: extra, ...rest } = rules ?? {};
   const validate: Record<string, Validate<string, Record<string, unknown>>> = {};
+  const requiredMessage = `${label}: campo obrigatório.`;
+  // O `required` do react-hook-form aceita "   "; campo obrigatório só com espaços conta como vazio.
+  if (required) {
+    validate.blank = (value) => (typeof value === 'string' && value !== '' && value.trim() === '' ? requiredMessage : true);
+  }
   if (maskValidate) {
     validate.mask = (value) => (value ? maskValidate(String(value)) : true);
   }
@@ -50,7 +55,7 @@ export function buildRules(
   else if (extra) Object.assign(validate, extra);
   return {
     ...rest,
-    required: required ? `${label}: campo obrigatório.` : false,
+    required: required ? requiredMessage : false,
     validate,
   } as RegisterOptions;
 }

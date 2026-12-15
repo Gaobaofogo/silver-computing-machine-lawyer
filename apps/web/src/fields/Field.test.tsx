@@ -187,6 +187,19 @@ describe.each(CASES)('Field com máscara $key', ({ key, label, typing, invalid }
 });
 
 describe('Field sem máscara', () => {
+  test('required recusa valor só com espaços', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <TestForm onSubmit={onSubmit}>
+        <Field name="numero" label="Número" required />
+      </TestForm>,
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Número' }), { target: { value: '   ' } });
+    submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Número: campo obrigatório.');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   test('aplica regras extras além de required', async () => {
     const onSubmit = vi.fn();
     render(
