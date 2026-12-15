@@ -231,6 +231,8 @@ describe('AdminVinculos', () => {
     const SEM = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
     const nota = screen.getAllByText(SEM).find((el) => !tabela().contains(el));
     expect(nota).toBeInTheDocument();
+    expect(screen.getByLabelText(/login do usuário/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^papel/i)).toBeDisabled();
     expect(screen.getByRole('button', { name: /vincular/i })).toBeDisabled();
     expect(within(tabela()).getByText(SEM)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });

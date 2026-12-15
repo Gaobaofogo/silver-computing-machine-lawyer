@@ -21,7 +21,7 @@ from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.schemas.user import UserCreate
 from apps.api.src.services.auth import get_user_by_login, new_user, password_policy
 from apps.api.src.services.vinculo import (
-    EscritorioNaoEncontrado, OabObrigatoria, admin_administra_escritorio, check_papel_permitido,
+    EscritorioNaoEncontrado, admin_administra_escritorio, check_papel_permitido,
 )
 
 
@@ -56,10 +56,7 @@ def create_user_with_vinculo(session: Session, data: UserCreate, admin_id) -> Us
                     oab_numero=data.oab_numero, oab_uf=data.oab_uf)
     vinculo = None
     if escritorio_id is not None:
-        try:
-            check_papel_permitido(user, role.value)
-        except ValueError as exc:
-            raise OabObrigatoria(str(exc)) from exc
+        check_papel_permitido(user, role.value)
         vinculo = VinculoEscritorio(user_id=user.user_id, escritorio_id=escritorio_id, role=role.value)
 
     session.add(user)

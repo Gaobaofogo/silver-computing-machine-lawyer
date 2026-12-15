@@ -58,9 +58,8 @@ from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import LoginJaExiste, SenhaFraca, create_user_with_vinculo
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, UsuarioNaoEncontrado, VinculoJaExiste,
-    admin_administra_escritorio, create_vinculo_as_admin,
+    admin_administra_escritorio, create_vinculo_as_admin, pode_listar_vinculos_escritorio,
 )
-from sqlalchemy.exc import IntegrityError
 from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
 from fastapi import Request
@@ -546,12 +545,8 @@ def consultar_escritorio(id: str, user=Depends(current_user), db: Session = Depe
 
 @app.get("/vinculos/escritorio/{id}", dependencies=[Depends(current_user)])
 def listar_vinculos_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    # ADR-0008 §5: admin só lista Escritório que administra; os demais, só como membro.
-    if user["role"] == "admin":
-        permitido = admin_administra_escritorio(db, user["user_id"], id)
-    else:
-        permitido = _membro_ou_admin(user, id, db)
-    if not permitido:
+    # ADR-0008 §5: regra em `services/vinculo.py::pode_listar_vinculos_escritorio`.
+    if not pode_listar_vinculos_escritorio(db, user, id):
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     rows = list_vinculos_by_escritorio(db, id)
     return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
@@ -689,8 +684,7 @@ def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(g
 @app.post("/escritorios/{id}/ativar", dependencies=[Depends(current_user)])
 def ativar_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     """Marca o escritório como ativo para a sessão (cookie HttpOnly)."""
-    from apps.api.src.infra.database import get_escritorio as _get_esc
-    if _get_esc(db, id) is None:
+    if get_escritorio(db, id) is None:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     if not _membro_ou_admin(user, id, db):
         raise HTTPException(status_code=403, detail="sem acesso ao escritorio")

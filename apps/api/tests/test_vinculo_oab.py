@@ -1,7 +1,7 @@
 """Issue 04g: OAB exigida na criação do vínculo com papel 'advogado' (ADR-0008).
 
 Cobre os três ramos da guarda de serviço:
-- advogado sem OAB -> rejeição (ValueError, mensagem LGPD-friendly);
+- advogado sem OAB -> rejeição (OabObrigatoria, mensagem LGPD-friendly);
 - advogado com OAB preenchida -> vínculo criado;
 - assistente sem OAB -> vínculo criado (OAB só exigida para advogado).
 """
@@ -13,7 +13,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from apps.api.src.models.auth import Role, User
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
-from apps.api.src.services.vinculo import create_vinculo_checked
+from apps.api.src.services.vinculo import OabObrigatoria, create_vinculo_checked
 
 eng = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
 SQLModel.metadata.create_all(eng)
@@ -40,7 +40,7 @@ def _user(login: str, oab_numero=None, oab_uf=None) -> User:
 def test_vinculo_advogado_sem_oab_rejeitado():
     u = _user("sem.oab")
     with Session(eng) as s:
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(OabObrigatoria) as excinfo:
             create_vinculo_checked(s, u, ESCRITORIO_ID, PapelVinculo.ADVOGADO)
         msg = str(excinfo.value).lower()
         assert "oab" in msg and "advogado" in msg
