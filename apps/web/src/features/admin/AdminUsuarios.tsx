@@ -12,6 +12,7 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
 import { useToast } from '../../ui/Toast';
+import { useCurrentOffice } from '../../contexts/OfficeContext';
 
 interface FormValues { login: string; nome: string; role: string; password: string }
 const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '' };
@@ -36,6 +37,7 @@ const matchesUser = (u: UserOut, { busca }: Filtros) => {
 export const AdminUsuarios: React.FC = () => {
   const qc = useQueryClient();
   const toast = useToast();
+  const { currentOffice } = useCurrentOffice();
   const [senhaTemp, setSenhaTemp] = useState<{ login: string; senha: string } | null>(null);
   const form = useForm<FormValues>({ defaultValues: VAZIO });
   const { handleSubmit, reset } = form;
@@ -101,6 +103,11 @@ export const AdminUsuarios: React.FC = () => {
           <Field name="password" label="Senha" type="password" required autoComplete="new-password" />
           <button type="submit" className="bg-primary text-on-primary px-3 py-1 rounded">Criar</button>
         </form>
+        <p className="text-sm text-muted">
+          {currentOffice
+            ? `O usuário será vinculado ao escritório ${currentOffice.nome_fantasia}.`
+            : 'Sem escritório ativo: o usuário será criado sem vínculo.'}
+        </p>
       </FormProvider>
       <form
         onSubmit={(e) => { e.preventDefault(); list.setFilters(filtros); }}

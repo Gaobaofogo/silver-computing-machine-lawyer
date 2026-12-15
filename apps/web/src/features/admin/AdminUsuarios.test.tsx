@@ -5,6 +5,18 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminUsuarios } from './AdminUsuarios';
 import { ToastProvider } from '../../ui/Toast';
+import { useCurrentOffice, type Office } from '../../contexts/OfficeContext';
+
+vi.mock('../../contexts/OfficeContext', () => ({ useCurrentOffice: vi.fn() }));
+
+const ESCRITORIO_A: Office = {
+  escritorio_id: 'esc-a', razao_social: 'Escritório A Ltda', nome_fantasia: 'Escritório A', cnpj: '12.345.678/0001-12',
+};
+
+const withOffice = (office: Office | null) => vi.mocked(useCurrentOffice).mockReturnValue({
+  offices: office ? [office] : [], currentOffice: office, currentVinculo: null, loading: false, error: null,
+  setCurrentOffice: async () => {}, refresh: async () => {},
+});
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -28,6 +40,7 @@ const notifications = () => screen.getByRole('region', { name: /Notificações/ 
 
 describe('AdminUsuarios', () => {
   beforeEach(() => {
+    withOffice(ESCRITORIO_A);
     global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
@@ -94,6 +107,17 @@ describe('AdminUsuarios', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
     await waitFor(() => expect(within(tabela()).queryByText('Ana Admin')).not.toBeInTheDocument());
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
+  });
+
+  test('nota sob o formulário nomeia o escritório atual', async () => {
+    renderIt();
+    expect(await screen.findByText('O usuário será vinculado ao escritório Escritório A.')).toBeInTheDocument();
+  });
+
+  test('sem escritório atual a nota avisa que o usuário será criado sem vínculo', async () => {
+    withOffice(null);
+    renderIt();
+    expect(await screen.findByText('Sem escritório ativo: o usuário será criado sem vínculo.')).toBeInTheDocument();
   });
 
   test('reset senha exibe senha_temporaria e oculta após ação', async () => {
