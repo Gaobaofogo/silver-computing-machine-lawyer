@@ -169,6 +169,11 @@ def _posicao(trechos, fragmento):
     raise AssertionError(f"{fragmento!r} não encontrado no PDF")
 
 
+def _ys(trechos, texto, pagina=1):
+    """y (a partir do topo, crescente) dos trechos iguais a `texto` na página."""
+    return sorted(y for n, y, _, t in trechos if n == pagina and t == texto)
+
+
 def _reguas(pdf_bytes):
     """Lista de (página, y a partir do topo, x1, x2) de cada segmento horizontal traçado."""
     reader = PdfReader(io.BytesIO(pdf_bytes))
@@ -193,8 +198,8 @@ def _separadores(pdf_bytes, titulo):
     trechos = _trechos(pdf_bytes)
     separadores = []
     for n, y, _, _ in _reguas(pdf_bytes):
-        titulo_y = min(ty for m, ty, _, t in trechos if m == n and t == titulo)
-        rotulos = [ty for m, ty, _, t in trechos if m == n and t == "Identificação do Processo"]
+        titulo_y = _ys(trechos, titulo, n)[0]
+        rotulos = _ys(trechos, "Identificação do Processo", n)
         if y > titulo_y and any(ty > y for ty in rotulos):
             separadores.append((n, y))
     return separadores
