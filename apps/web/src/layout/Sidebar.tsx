@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
-import { useCurrentOffice, type Vinculo } from '../contexts/OfficeContext';
+import { useCurrentOffice, type Office, type Vinculo } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
 import { escritorioLogoSrc } from '../lib/escritorioLogo';
 import { Badge } from '../ui/Badge';
@@ -59,6 +59,10 @@ const PAPEL_LABEL: Record<Vinculo['role'], string> = {
   assistente: 'Assistente',
 };
 
+/** Nome do Escritório na sidebar (cartão e seletor): nome fantasia → razão social → id. */
+const officeDisplayName = (office: Office): string =>
+  office.nome_fantasia || office.razao_social || office.escritorio_id;
+
 const LOGO_SQUARE = 'h-14 w-14 shrink-0 rounded-lg border border-border bg-card';
 
 /** Quadrado do logo: a imagem do Escritório ou, sem logo, a balança. */
@@ -94,8 +98,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
   if (!user) return <>{children}</>;
 
   const isAdmin = user.role === 'admin';
-  const officeName = currentOffice ? currentOffice.nome_fantasia || currentOffice.razao_social : '';
-  const logoSrc = escritorioLogoSrc(currentOffice?.logo_url, currentOffice?.updated_at);
+  const officeName = currentOffice ? officeDisplayName(currentOffice) : '';
+  const logoSrc = escritorioLogoSrc(currentOffice);
 
   if (officeLoading) {
     return (
@@ -128,7 +132,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             ) : null}
             {offices.map((o) => (
               <option key={o.escritorio_id} value={o.escritorio_id}>
-                {o.nome_fantasia || o.escritorio_id}
+                {officeDisplayName(o)}
               </option>
             ))}
           </select>
