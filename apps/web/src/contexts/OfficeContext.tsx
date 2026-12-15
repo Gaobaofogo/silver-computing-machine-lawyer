@@ -25,6 +25,8 @@ export interface Office {
   telefone?: string | null;
   email?: string | null;
   responsavel_id?: string;
+  /** Caminho da API do logo (`GET /escritorios/{id}/logo`) ou null sem logo. */
+  logo_url?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
