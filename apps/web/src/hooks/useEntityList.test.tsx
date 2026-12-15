@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useEntityList, type UseEntityListOptions } from './useEntityList';
@@ -66,6 +66,40 @@ describe('useEntityList — modo servidor', () => {
     expect(new URLSearchParams(result.current.location.search).has('page')).toBe(false);
     expect(result.current.list.page).toBe(1);
     await waitFor(() => expect(fetched()).toContain('/pessoas?nome=Ana&status=Inativo&limit=20&offset=0'));
+  });
+
+  test('setFilters com replace troca a entrada do histórico e volta para a página 1', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/inicio', '/pessoas?nome=Ana&page=3']} initialIndex={1}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => ({ list: useEntityList(SERVER), location: useLocation(), navigate: useNavigate() }),
+      { wrapper },
+    );
+    act(() => result.current.list.setFilters({ nome: 'Bia' }, { replace: true }));
+    expect(result.current.location.search).toBe('?nome=Bia');
+    expect(result.current.list.page).toBe(1);
+    act(() => result.current.navigate(-1));
+    expect(result.current.location.pathname).toBe('/inicio');
+  });
+
+  test('setFilters sem replace empilha uma entrada no histórico', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/inicio', '/pessoas?nome=Ana']} initialIndex={1}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => ({ list: useEntityList(SERVER), location: useLocation(), navigate: useNavigate() }),
+      { wrapper },
+    );
+    act(() => result.current.list.setFilters({ nome: 'Bia' }));
+    act(() => result.current.navigate(-1));
+    expect(result.current.location.pathname + result.current.location.search).toBe('/pessoas?nome=Ana');
   });
 
   test('filtro vazio sai da URL', () => {

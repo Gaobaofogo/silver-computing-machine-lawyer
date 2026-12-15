@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
@@ -63,8 +63,6 @@ export const AdminUsuarios: React.FC = () => {
   const role = useWatch({ control, name: 'role' });
 
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectUsers, mode: 'client', matches: matchesUser });
-  const [filtros, setFiltros] = useState<Filtros>(list.filters);
-  useEffect(() => setFiltros(list.filters), [list.filters]);
   const refetchUsers = () => {
     void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
     void qc.invalidateQueries({ queryKey: ['users'] });
@@ -147,15 +145,8 @@ export const AdminUsuarios: React.FC = () => {
           {notaVinculo(role, currentOffice)}
         </p>
       </FormProvider>
-      <form
-        onSubmit={(e) => { e.preventDefault(); list.setFilters(filtros); }}
-        className="flex flex-wrap items-end gap-4"
-        aria-label="Filtros"
-      >
-        <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
-               value={filtros.busca} onChange={(e) => setFiltros({ ...filtros, busca: e.target.value })} />
-        <Button type="submit" variant="primary">Filtrar</Button>
-      </form>
+      <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
+             value={list.filters.busca} onChange={(e) => list.setFilters({ busca: e.target.value }, { replace: true })} />
       <DataTable
         ariaLabel="Usuários"
         columns={columns}
