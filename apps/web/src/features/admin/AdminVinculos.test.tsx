@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { vi, beforeEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminVinculos } from './AdminVinculos';
 import { ToastProvider } from '../../ui/Toast';
@@ -56,11 +56,17 @@ const VINCULOS = [
   },
 ];
 
+/** Mostra a URL atual e como se chegou nela (PUSH empilha no histórico, REPLACE troca). */
+const Rota = () => {
+  const { pathname, search } = useLocation();
+  return <output aria-label="rota">{`${useNavigationType()} ${pathname}${search}`}</output>;
+};
+
 const renderIt = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
     <ToastProvider>
       <ConfirmProvider>
-        <MemoryRouter initialEntries={['/admin/vinculos']}><AdminVinculos /></MemoryRouter>
+        <MemoryRouter initialEntries={['/admin/vinculos']}><AdminVinculos /><Rota /></MemoryRouter>
       </ConfirmProvider>
     </ToastProvider>
   </QueryClientProvider>
@@ -232,5 +238,19 @@ describe('AdminVinculos', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(postVinculos()).toHaveLength(0);
     expect(listGets()).toHaveLength(0);
+  });
+  test('Filtrar por papel aplica ao mudar, na URL sem empilhar histórico; sem botão Filtrar nem filtro de escritório', async () => {
+    renderIt();
+    await findLinha('outra.pessoa');
+    expect(screen.queryByRole('button', { name: 'Filtrar' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filtrar por escritório')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filtrar por papel'), { target: { value: 'assistente' } });
+    await waitFor(() => expect(linhas()).toHaveLength(1));
+    expect(within(tabela()).getByText('outra.pessoa')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'rota' })).toHaveTextContent('REPLACE /admin/vinculos?role=assistente');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por papel'), { target: { value: '' } });
+    await waitFor(() => expect(linhas()).toHaveLength(2));
   });
 });

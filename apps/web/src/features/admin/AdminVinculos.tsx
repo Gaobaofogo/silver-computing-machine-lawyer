@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
@@ -57,7 +57,7 @@ export const AdminVinculos: React.FC = () => {
   const form = useForm<VinculoForm>({ defaultValues: VAZIO });
   const { currentOffice } = useCurrentOffice();
   // A tabela lista os vínculos do escritório atual (de todos os usuários dele).
-  const endpoint = `/vinculos/escritorio/${currentOffice?.escritorio_id ?? ''}`;
+  const endpoint = `/vinculos/escritorio/${encodeURIComponent(currentOffice?.escritorio_id ?? '')}`;
 
   const list = useEntityList({
     endpoint,
@@ -67,8 +67,6 @@ export const AdminVinculos: React.FC = () => {
     mode: 'client',
     matches: matchesVinculo,
   });
-  const [filtros, setFiltros] = useState<Filtros>(list.filters);
-  useEffect(() => setFiltros(list.filters), [list.filters]);
   const refetchVinculos = () => {
     void qc.invalidateQueries({ queryKey: ['entity-list', endpoint] });
     void qc.invalidateQueries({ queryKey: ['vinculos'] });
@@ -127,11 +125,10 @@ export const AdminVinculos: React.FC = () => {
       }
 
       if (!currentOffice) return;
-      const escritorio_id = currentOffice.escritorio_id;
 
       // A OAB vive no cadastro do usuário (ADR-0008 §3): o backend recusa (422)
       // vínculo advogado de usuário sem OAB, e o erro aparece como aviso (useToast).
-      await criar.mutateAsync({ user_id, escritorio_id, role: formValues.role });
+      await criar.mutateAsync({ user_id, escritorio_id: currentOffice.escritorio_id, role: formValues.role });
     } catch {
       // erro tratado pelo onError da mutation
     } finally {
@@ -198,19 +195,13 @@ export const AdminVinculos: React.FC = () => {
         </form>
       </FormProvider>
 
-      <form
-        onSubmit={(e) => { e.preventDefault(); list.setFilters(filtros); }}
-        className="flex flex-wrap items-end gap-4"
-        aria-label="Filtros"
-      >
-        <label className="flex flex-col text-sm font-medium text-muted">Filtrar por papel
-          <select className={controlClass} value={filtros.role} onChange={(e) => setFiltros({ ...filtros, role: e.target.value })}>
-            <option value="">Todos</option>
-            {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </label>
-        <Button type="submit" variant="primary">Filtrar</Button>
-      </form>
+      <label className="flex flex-col text-sm font-medium text-muted max-w-xs">Filtrar por papel
+        <select className={controlClass} value={list.filters.role}
+                onChange={(e) => list.setFilters({ role: e.target.value }, { replace: true })}>
+          <option value="">Todos</option>
+          {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </label>
 
       <DataTable
         ariaLabel="Vínculos"
