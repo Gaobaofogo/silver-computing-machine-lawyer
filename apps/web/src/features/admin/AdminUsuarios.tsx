@@ -14,10 +14,11 @@ import { Input } from '../../ui/Input';
 import { useToast } from '../../ui/Toast';
 import { useCurrentOffice, type Office, type Vinculo } from '../../contexts/OfficeContext';
 
-interface FormValues { login: string; nome: string; role: string; password: string; oab_numero: string; oab_uf: string }
+type Role = UserOut['role'];
+interface FormValues { login: string; nome: string; role: Role; password: string; oab_numero: string; oab_uf: string }
 const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '', oab_numero: '', oab_uf: '' };
 const UF_OPTIONS = UFS.map((uf) => ({ value: uf, label: uf }));
-const ROLE_OPTIONS = [
+const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'advogado', label: 'advogado' },
   { value: 'assistente', label: 'assistente' },
   { value: 'admin', label: 'admin' },
@@ -26,16 +27,27 @@ const ROLE_OPTIONS = [
 /** Resposta do POST /users: o usuário criado e o vínculo feito junto (ou null). */
 interface UserCriado extends UserOut { vinculo: Vinculo | null }
 
+/** Corpo do POST /users. */
+interface UserCreateBody {
+  login: string;
+  nome: string;
+  role: Role;
+  password: string;
+  escritorio_id?: string;
+  oab_numero?: string;
+  oab_uf?: string;
+}
+
 /** Corpo do POST /users: o papel advogado/assistente leva o escritório atual, se houver. */
-const criarBody = (v: FormValues, office: Office | null) => {
-  const body: Record<string, string> = { login: v.login, nome: v.nome, role: v.role, password: v.password };
-  if (office && v.role !== 'admin') body.escritorio_id = office.escritorio_id;
-  if (v.role === 'advogado') { body.oab_numero = v.oab_numero; body.oab_uf = v.oab_uf; }
+const criarBody = (values: FormValues, office: Office | null): UserCreateBody => {
+  const body: UserCreateBody = { login: values.login, nome: values.nome, role: values.role, password: values.password };
+  if (office && values.role !== 'admin') body.escritorio_id = office.escritorio_id;
+  if (values.role === 'advogado') { body.oab_numero = values.oab_numero; body.oab_uf = values.oab_uf; }
   return body;
 };
 
 /** Diz, sob o formulário, onde o novo usuário vai ficar. */
-const notaVinculo = (role: string, office: Office | null) => {
+const notaVinculo = (role: Role, office: Office | null) => {
   if (role === 'admin') return 'O usuário será criado sem vínculo. Administradores não recebem vínculo.';
   if (!office) return 'Sem escritório ativo: o usuário será criado sem vínculo.';
   return `O usuário será vinculado ao escritório ${office.nome_fantasia}.`;
@@ -77,8 +89,8 @@ export const AdminUsuarios: React.FC = () => {
   };
 
   const criar = useMutation({
-    mutationFn: ({ v, office }: { v: FormValues; office: Office | null }) =>
-      apiFetch<UserCriado>('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(criarBody(v, office)) }),
+    mutationFn: ({ values, office }: { values: FormValues; office: Office | null }) =>
+      apiFetch<UserCriado>('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(criarBody(values, office)) }),
     onSuccess: (r, { office }) => {
       toast.success(r?.vinculo && office ? `Usuário criado e vinculado a ${office.nome_fantasia}.` : 'Usuário criado.');
       reset();
@@ -128,7 +140,7 @@ export const AdminUsuarios: React.FC = () => {
         </div>
       )}
       <FormProvider {...form}>
-        <form noValidate onSubmit={handleSubmit((v) => criar.mutate({ v, office: currentOffice }))} className="flex flex-wrap gap-2 items-end">
+        <form noValidate onSubmit={handleSubmit((values) => criar.mutate({ values, office: currentOffice }))} className="flex flex-wrap gap-2 items-end">
           <Field name="login" label="Login" required autoComplete="off" />
           <Field name="nome" label="Nome" required />
           <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
