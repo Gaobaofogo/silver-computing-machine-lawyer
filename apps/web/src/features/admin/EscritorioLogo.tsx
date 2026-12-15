@@ -4,6 +4,7 @@ import { apiFetch, apiErrorMessage } from '../../lib/api';
 import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
 import { Button, buttonClassName } from '../../ui/Button';
+import { escritorioLogoSrc } from '../../lib/escritorioLogo';
 
 interface EscritorioLogoProps {
   /** Sem id (criação) o bloco só explica que o logo vem depois de salvar. */
@@ -71,9 +72,7 @@ export const EscritorioLogo: React.FC<EscritorioLogoProps> = ({ escritorioId, lo
     if (ok) await executar({ method: 'DELETE' }, 'Logo removido.', 'Erro ao remover o logo.');
   };
 
-  const src = logoUrl
-    ? `${logoUrl}${updatedAt ? `?v=${encodeURIComponent(updatedAt)}` : ''}`
-    : null;
+  const src = escritorioLogoSrc(logoUrl, updatedAt);
 
   return (
     <fieldset className="space-y-2">
