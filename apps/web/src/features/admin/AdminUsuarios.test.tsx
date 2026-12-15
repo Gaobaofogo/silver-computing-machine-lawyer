@@ -121,13 +121,16 @@ describe('AdminUsuarios', () => {
     });
   });
 
-  test('tabela mostra situação e filtra por login ou nome', async () => {
+  test('tabela mostra situação e filtra por login ou nome enquanto digita, sem botão Filtrar', async () => {
     renderIt();
     await waitFor(() => expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument());
     expect(within(tabela()).getByText('Inativo')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Filtrar' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Filtrar usuários'), { target: { value: 'BOB' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
-    await waitFor(() => expect(within(tabela()).queryByText('Ana Admin')).not.toBeInTheDocument());
+    expect(within(tabela()).queryByText('Ana Admin')).not.toBeInTheDocument();
+    expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filtrar usuários'), { target: { value: '' } });
+    expect(within(tabela()).getByText('Ana Admin')).toBeInTheDocument();
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
   });
 
