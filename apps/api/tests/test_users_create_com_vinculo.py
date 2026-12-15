@@ -172,3 +172,46 @@ def test_assistente_criado_com_vinculo_acessa_rota_de_negocio(ctx):
     cookie = _login(ctx["client"], "novo@test", NEW_PW)
     r = ctx["client"].get("/clientes", cookies={"access_token": cookie})
     assert r.status_code == 200
+
+
+# ADR-0008 §5: o admin só enxerga os escritórios de que é responsável ou em que
+# tem Vínculo; escritório alheio responde como inexistente (anti-enumeração).
+
+def _novo_escritorio(ctx, cnpj, responsavel_login, vincular_login=None):
+    with Session(ctx["engine"]) as s:
+        resp = s.exec(select(User).where(User.login == responsavel_login)).first()
+        if resp is None:
+            resp = create_user(s, responsavel_login, "Outro Admin", Role.ADMIN, PW)
+        esc = Escritorio(
+            razao_social=f"Escritório {cnpj}", nome_fantasia=f"Esc {cnpj}", cnpj=cnpj,
+            endereco="Rua de Teste, 456", telefone="(11) 22222-2222", email="c@d.com",
+            responsavel_id=resp.user_id,
+        )
+        s.add(esc); s.flush()
+        if vincular_login:
+            u = s.exec(select(User).where(User.login == vincular_login)).first()
+            s.add(VinculoEscritorio(user_id=u.user_id, escritorio_id=esc.escritorio_id, role="advogado"))
+        s.commit()
+        return str(esc.escritorio_id)
+
+
+def test_escritorio_alheio_404_e_nao_grava_user(ctx):
+    alheio = _novo_escritorio(ctx, "22.222.222/2222-22", "outro@test")
+    r = _post_user(ctx, role="assistente", escritorio_id=alheio)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "escritorio nao encontrado"
+    assert _user(ctx, "novo@test") is None
+
+
+def test_admin_responsavel_sem_vinculo_pode_vincular(ctx):
+    proprio = _novo_escritorio(ctx, "33.333.333/3333-33", "admin@test")
+    r = _post_user(ctx, role="assistente", escritorio_id=proprio)
+    assert r.status_code == 201
+    assert r.json()["vinculo"]["escritorio_id"] == proprio
+
+
+def test_admin_com_vinculo_sem_ser_responsavel_pode_vincular(ctx):
+    membro = _novo_escritorio(ctx, "44.444.444/4444-44", "outro@test", vincular_login="admin@test")
+    r = _post_user(ctx, role="assistente", escritorio_id=membro)
+    assert r.status_code == 201
+    assert r.json()["vinculo"]["escritorio_id"] == membro

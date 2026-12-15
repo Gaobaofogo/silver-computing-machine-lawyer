@@ -73,12 +73,10 @@ from sqlmodel import Session, select
 from apps.api.src.models.auth import Role, User
 
 
-def create_user(session, login: str, nome: str, role, password: str, *,
-                oab_numero: str | None = None, oab_uf: str | None = None,
-                commit: bool = True) -> User:
-    """Cria o User. Com `commit=False` só faz flush, para quem fecha a transação
-    junto com outra escrita (ex.: o Vínculo criado em `POST /users`)."""
-    row = User(
+def new_user(login: str, nome: str, role, password: str, *,
+             oab_numero: str | None = None, oab_uf: str | None = None) -> User:
+    """Monta o User (senha já em hash) sem gravar: quem chama decide a transação."""
+    return User(
         login=login,
         nome=nome,
         role=role,
@@ -86,10 +84,11 @@ def create_user(session, login: str, nome: str, role, password: str, *,
         oab_numero=oab_numero,
         oab_uf=oab_uf,
     )
+
+
+def create_user(session, login: str, nome: str, role, password: str) -> User:
+    row = new_user(login, nome, role, password)
     session.add(row)
-    if not commit:
-        session.flush()
-        return row
     session.commit()
     session.refresh(row)
     return row

@@ -1,4 +1,6 @@
 """Schema Pydantic — Vínculo Escritório (ADR-0008)."""
+from datetime import datetime
+from typing import Optional
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 

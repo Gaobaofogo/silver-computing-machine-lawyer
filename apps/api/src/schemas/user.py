@@ -10,8 +10,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.api.src.models.auth import Role
+from apps.api.src.schemas.vinculo import VinculoEscritorioOut
 
-__all__ = ["UserCreate", "UserOut"]
+__all__ = ["UserCreate", "UserCriadoOut", "UserOut"]
 
 class UserCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -47,3 +48,17 @@ class UserOut(BaseModel):
     ativo: bool
     oab_numero: Optional[str] = None
     oab_uf: Optional[str] = None
+
+
+class UserCriadoOut(UserOut):
+    """Resposta de `POST /users`: o User criado e o Vínculo feito junto, ou null."""
+
+    vinculo: Optional[VinculoEscritorioOut] = None
+
+    @classmethod
+    def from_models(cls, user, vinculo=None) -> "UserCriadoOut":
+        return cls(
+            user_id=user.user_id, login=user.login, nome=user.nome, role=user.role.value,
+            ativo=user.ativo, oab_numero=user.oab_numero, oab_uf=user.oab_uf,
+            vinculo=VinculoEscritorioOut.model_validate(vinculo, from_attributes=True) if vinculo else None,
+        )

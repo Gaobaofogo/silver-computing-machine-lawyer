@@ -54,7 +54,10 @@ from apps.api.src.services.auth import (
     decode_token, encode_token, get_user_by_login, hash_password, verify_password,
     password_policy, create_user,
 )
-from apps.api.src.schemas.user import UserCreate, UserOut
+from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
+from apps.api.src.services.usuario import (
+    EscritorioNaoEncontrado, LoginJaExiste, OabObrigatoria, SenhaFraca, create_user_with_vinculo,
+)
 from sqlalchemy.exc import IntegrityError
 from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
@@ -759,40 +762,23 @@ def me(request: Request, db: Session = Depends(get_db)):
         "escritorio_id": escritorio_id,
     }
 
-@app.post("/users", status_code=201, dependencies=[Depends(require_role("admin"))])
-def criar_usuario(payload: UserCreate, db: Session = Depends(get_db)):
+@app.post("/users", status_code=201, response_model=UserCriadoOut,
+          dependencies=[Depends(require_role("admin"))])
+def criar_usuario(payload: UserCreate, user=Depends(current_user), db: Session = Depends(get_db)):
     """Cria o User e, para advogado/assistente com `escritorio_id`, o Vínculo
-    no mesmo commit: uma falha no Vínculo não deixa o User gravado."""
-    from apps.api.src.services.vinculo import create_vinculo_checked
-    issues = password_policy(payload.password)
-    if issues:
-        raise HTTPException(status_code=422, detail=issues)
-    if get_user_by_login(db, payload.login) is not None:
-        raise HTTPException(status_code=409, detail="login ja existe")
-    role = UserRole(payload.role)
-    # O admin global nunca recebe Vínculo (glossário): escritorio_id é ignorado.
-    escritorio_id = payload.escritorio_id if role != UserRole.ADMIN else None
-    if escritorio_id is not None and get_escritorio(db, str(escritorio_id)) is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    no mesmo commit (regras em `services/usuario.py`)."""
     try:
-        row = create_user(db, payload.login, payload.nome, role, payload.password,
-                          oab_numero=payload.oab_numero, oab_uf=payload.oab_uf, commit=False)
-        vinculo = None
-        if escritorio_id is not None:
-            vinculo = create_vinculo_checked(db, row, escritorio_id, role.value, commit=False)
-        db.commit()
-    except ValueError as exc:
-        db.rollback()
-        raise HTTPException(status_code=422, detail=str(exc))
-    except IntegrityError:
-        db.rollback()
+        criado = create_user_with_vinculo(db, payload, user["user_id"])
+    except SenhaFraca as exc:
+        raise HTTPException(status_code=422, detail=exc.issues)
+    except LoginJaExiste:
         raise HTTPException(status_code=409, detail="login ja existe")
-    db.refresh(row)
-    if vinculo is not None:
-        db.refresh(vinculo)
-    out = UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
-    out["vinculo"] = vinculo_to_dict(vinculo) if vinculo is not None else None
-    return out
+    except EscritorioNaoEncontrado:
+        # ADR-0008 §5: escritório alheio responde como inexistente (anti-enumeração).
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    except OabObrigatoria as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return UserCriadoOut.from_models(criado.user, criado.vinculo)
 
 @app.get("/users", dependencies=[Depends(require_role("admin"))])
 def listar_usuarios(db: Session = Depends(get_db)):
