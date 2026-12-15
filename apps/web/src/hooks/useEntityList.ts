@@ -25,6 +25,8 @@ export interface UseEntityListOptions<TRow, TBody, K extends string = string> {
   mode?: 'server' | 'client';
   /** Modo cliente: predicado de filtro em memória. Sem ele, nada é filtrado. */
   matches?: (row: TRow, filters: EntityListFilters<K>) => boolean;
+  /** `false` não busca a lista (ex.: falta o contexto do endpoint). Padrão `true`. */
+  enabled?: boolean;
 }
 
 export interface EntityList<TRow, K extends string = string> {
@@ -64,7 +66,7 @@ const queryString = (params: URLSearchParams) => {
 export function useEntityList<TRow, TBody, K extends string = string>(
   options: UseEntityListOptions<TRow, TBody, K>,
 ): EntityList<TRow, K> {
-  const { endpoint, filters: filterNames, selectRows, mode = 'server', matches } = options;
+  const { endpoint, filters: filterNames, selectRows, mode = 'server', matches, enabled = true } = options;
   const [searchParams, setSearchParams] = useSearchParams();
 
   const filterKey = filterNames.map((name) => `${name}=${searchParams.get(name) ?? ''}`).join('&');
@@ -105,12 +107,12 @@ export function useEntityList<TRow, TBody, K extends string = string>(
       return fetchList<TBody & Envelope>(`${endpoint}${queryString(params)}`);
     },
     placeholderData: keepPreviousData,
-    enabled: isServer,
+    enabled: enabled && isServer,
   });
   const clientQuery = useQuery({
     queryKey: ['entity-list', endpoint, 'all'],
     queryFn: () => fetchList<TBody>(endpoint),
-    enabled: !isServer,
+    enabled: enabled && !isServer,
   });
 
   const clientFiltered = useMemo(() => {

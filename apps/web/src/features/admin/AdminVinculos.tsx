@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useUsers } from './useUsers';
+import { useCurrentOffice } from '../../contexts/OfficeContext';
 import { controlClass, Field, SelectField } from '../../fields';
 import { Button } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
@@ -25,47 +26,27 @@ interface VinculosEscritorioResponse {
   vinculos: VinculoRow[];
 }
 
-interface Escritorio {
-  escritorio_id: string;
-  razao_social: string;
-  nome_fantasia: string;
-  cnpj: string;
-  endereco?: string;
-  telefone?: string | null;
-  email?: string | null;
-  responsavel_id?: string;
-  created_at?: string | null;
-  updated_at?: string | null;
-}
-
-interface EscritoriosResponse {
-  status: string;
-  escritorios: Escritorio[];
-}
-
 type RoleOption = 'advogado' | 'assistente';
 
 interface VinculoForm {
   login: string;
   role: RoleOption;
-  escritorio_id: string;
 }
 
-const VAZIO: VinculoForm = { login: '', role: 'advogado', escritorio_id: '' };
+const VAZIO: VinculoForm = { login: '', role: 'advogado' };
 const ROLE_OPTIONS = [
   { value: 'advogado', label: 'advogado' },
   { value: 'assistente', label: 'assistente' },
 ];
 
-// A tabela lista /vinculos/me (os vínculos do próprio admin; ver ticket 04).
-const ENDPOINT = '/vinculos/me';
-const FILTERS = ['role', 'escritorio_id'] as const;
+const FILTERS = ['role'] as const;
 type Filtros = EntityListFilters<(typeof FILTERS)[number]>;
+
+const SEM_ESCRITORIO = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
 
 const selectVinculos = (body: VinculosEscritorioResponse) => body.vinculos;
 
-const matchesVinculo = (v: VinculoRow, f: Filtros) =>
-  (!f.role || v.role === f.role) && (!f.escritorio_id || v.escritorio_id === f.escritorio_id);
+const matchesVinculo = (v: VinculoRow, f: Filtros) => !f.role || v.role === f.role;
 
 export const AdminVinculos: React.FC = () => {
   const qc = useQueryClient();
@@ -74,33 +55,22 @@ export const AdminVinculos: React.FC = () => {
   const toast = useToast();
   const [carregando, setCarregando] = useState(false);
   const form = useForm<VinculoForm>({ defaultValues: VAZIO });
+  const { currentOffice } = useCurrentOffice();
+  // A tabela lista os vínculos do escritório atual (de todos os usuários dele).
+  const endpoint = `/vinculos/escritorio/${encodeURIComponent(currentOffice?.escritorio_id ?? '')}`;
 
   const list = useEntityList({
-    endpoint: ENDPOINT,
+    endpoint,
+    enabled: currentOffice !== null,
     filters: FILTERS,
     selectRows: selectVinculos,
     mode: 'client',
     matches: matchesVinculo,
   });
-  const [filtros, setFiltros] = useState<Filtros>(list.filters);
-  useEffect(() => setFiltros(list.filters), [list.filters]);
   const refetchVinculos = () => {
-    void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
+    void qc.invalidateQueries({ queryKey: ['entity-list', endpoint] });
     void qc.invalidateQueries({ queryKey: ['vinculos'] });
   };
-
-  // Lista de escritórios disponíveis para seleção
-  const { data: escritoriosData, isLoading: isLoadingEscritorios } = useQuery<EscritoriosResponse>({
-    queryKey: ['escritorios'],
-    queryFn: () => apiFetch<EscritoriosResponse>('/escritorios'),
-    retry: false,
-  });
-
-  const escritorios = escritoriosData?.escritorios ?? [];
-  const nomeEscritorio = useMemo(
-    () => new Map(escritorios.map((e) => [e.escritorio_id, e.nome_fantasia])),
-    [escritorios],
-  );
 
   // Lista de usuários (para login → UUID)
   const { data: usersData, isLoading: isUsersLoading } = useUsers();
@@ -154,16 +124,11 @@ export const AdminVinculos: React.FC = () => {
         return;
       }
 
-      const escritorio_id = formValues.escritorio_id || (escritorios.length > 0 ? escritorios[0].escritorio_id : '');
-      if (!escritorio_id) {
-        setErro('Nenhum escritório disponível para seleção.');
-        setCarregando(false);
-        return;
-      }
+      if (!currentOffice) return;
 
       // A OAB vive no cadastro do usuário (ADR-0008 §3): o backend recusa (422)
       // vínculo advogado de usuário sem OAB, e o erro aparece como aviso (useToast).
-      await criar.mutateAsync({ user_id, escritorio_id, role: formValues.role });
+      await criar.mutateAsync({ user_id, escritorio_id: currentOffice.escritorio_id, role: formValues.role });
     } catch {
       // erro tratado pelo onError da mutation
     } finally {
@@ -174,7 +139,6 @@ export const AdminVinculos: React.FC = () => {
   const columns: DataTableColumn<VinculoRow>[] = [
     { header: 'Usuário', cell: (v) => loginDe.get(v.user_id) ?? v.user_id },
     { header: 'Papel', cell: (v) => v.role },
-    { header: 'Escritório', cell: (v) => nomeEscritorio.get(v.escritorio_id) ?? v.escritorio_id },
     { header: 'Criado em', cell: (v) => formatDate(v.created_at), className: 'whitespace-nowrap' },
     {
       header: 'Ações',
@@ -195,7 +159,7 @@ export const AdminVinculos: React.FC = () => {
     },
   ];
 
-  if (isUsersLoading || isLoadingEscritorios) {
+  if (isUsersLoading) {
     return <p className="p-6">Carregando vínculos…</p>;
   }
 
@@ -204,6 +168,11 @@ export const AdminVinculos: React.FC = () => {
       <h1 className="text-2xl font-bold text-primary">Gestão de Vínculos</h1>
       <p className="text-muted text-sm">
         Vincule usuários ao escritório atual. O papel determina as permissões dentro deste escritório.
+      </p>
+      <p className="text-sm">
+        {currentOffice
+          ? <>Os vínculos são criados no escritório <strong>{currentOffice.nome_fantasia}</strong>.</>
+          : SEM_ESCRITORIO}
       </p>
 
       {erro && (
@@ -216,16 +185,9 @@ export const AdminVinculos: React.FC = () => {
         <form noValidate onSubmit={form.handleSubmit(submit)} className="flex flex-wrap gap-4 items-end max-w-lg">
           <Field name="login" label="Login do usuário" required autoComplete="off" />
           <SelectField name="role" label="Papel" options={ROLE_OPTIONS} />
-          <SelectField
-            name="escritorio_id"
-            label="Escritório"
-            placeholder="Selecione um escritório"
-            options={escritorios.map((esc) => ({ value: esc.escritorio_id, label: esc.nome_fantasia }))}
-            disabled={escritorios.length === 0}
-          />
           <button
             type="submit"
-            disabled={carregando}
+            disabled={carregando || !currentOffice}
             className="rounded bg-primary text-on-primary py-2 px-4 disabled:opacity-60"
           >
             {carregando ? 'Vinculando…' : 'Vincular'}
@@ -233,25 +195,13 @@ export const AdminVinculos: React.FC = () => {
         </form>
       </FormProvider>
 
-      <form
-        onSubmit={(e) => { e.preventDefault(); list.setFilters(filtros); }}
-        className="flex flex-wrap items-end gap-4"
-        aria-label="Filtros"
-      >
-        <label className="flex flex-col text-sm font-medium text-muted">Filtrar por papel
-          <select className={controlClass} value={filtros.role} onChange={(e) => setFiltros({ ...filtros, role: e.target.value })}>
-            <option value="">Todos</option>
-            {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col text-sm font-medium text-muted">Filtrar por escritório
-          <select className={controlClass} value={filtros.escritorio_id} onChange={(e) => setFiltros({ ...filtros, escritorio_id: e.target.value })}>
-            <option value="">Todos</option>
-            {escritorios.map((esc) => <option key={esc.escritorio_id} value={esc.escritorio_id}>{esc.nome_fantasia}</option>)}
-          </select>
-        </label>
-        <Button type="submit" variant="primary">Filtrar</Button>
-      </form>
+      <label className="flex flex-col text-sm font-medium text-muted max-w-xs">Filtrar por papel
+        <select className={controlClass} value={list.filters.role}
+                onChange={(e) => list.setFilters({ role: e.target.value }, { replace: true })}>
+          <option value="">Todos</option>
+          {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </label>
 
       <DataTable
         ariaLabel="Vínculos"
@@ -260,7 +210,7 @@ export const AdminVinculos: React.FC = () => {
         rowKey={(v) => v.vinculo_id}
         isLoading={list.isLoading}
         error={list.error ? listLoadError(list.error, 'vínculos') : null}
-        emptyState={<EmptyState title="Nenhum vínculo encontrado." />}
+        emptyState={<EmptyState title={currentOffice ? 'Nenhum vínculo encontrado.' : SEM_ESCRITORIO} />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
     </section>
