@@ -12,11 +12,17 @@ from apps.api.src.models.auth import User
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
 
 
-def create_vinculo_checked(session: Session, user: User, escritorio_id, papel: str) -> VinculoEscritorio:
+def create_vinculo_checked(session: Session, user: User, escritorio_id, papel: str, *,
+                           commit: bool = True) -> VinculoEscritorio:
+    """Com `commit=False` só faz flush: quem chama fecha a transação (ex.: o User
+    e o Vínculo criados juntos em `POST /users`)."""
     if papel == PapelVinculo.ADVOGADO and not (user.oab_numero and user.oab_uf):
         raise ValueError("vinculo com papel advogado exige oab preenchida")
     vin = VinculoEscritorio(user_id=user.user_id, escritorio_id=escritorio_id, role=papel)
     session.add(vin)
+    if not commit:
+        session.flush()
+        return vin
     session.commit()
     session.refresh(vin)
     return vin

@@ -20,6 +20,14 @@ class UserCreate(BaseModel):
     nome: str = Field(min_length=1, max_length=200)
     role: str
     password: str
+    escritorio_id: Optional[UUID] = None
+    oab_numero: Optional[str] = Field(default=None, max_length=20)
+    oab_uf: Optional[str] = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+
+    @field_validator("oab_uf")
+    @classmethod
+    def upper_oab_uf(cls, v: Optional[str]) -> Optional[str]:
+        return v.upper() if v is not None else v
 
     @field_validator("role")
     @classmethod
