@@ -9,8 +9,8 @@ Escritório conta como inexistente.
 Guarda de criação: vínculo com papel `advogado` exige `oab_numero` e `oab_uf`
 preenchidos no `User`. Vínculo `assistente` não exige OAB.
 
-As rotas `POST /vinculos` e `POST /users` mapeiam este `ValueError` para
-HTTP 422 (ver docs/glossario-erros.md).
+`check_papel_permitido` levanta `OabObrigatoria`, que as rotas `POST /vinculos`
+e `POST /users` mapeiam para HTTP 422 (ver docs/glossario-erros.md).
 """
 from uuid import UUID
 
@@ -55,9 +55,9 @@ def admin_administra_escritorio(session: Session, admin_id, escritorio_id) -> bo
 
 
 def check_papel_permitido(user: User, papel: str) -> None:
-    """Vínculo `advogado` exige OAB completa no User; levanta `ValueError` se faltar."""
+    """Vínculo `advogado` exige OAB completa no User; levanta `OabObrigatoria` se faltar."""
     if papel == PapelVinculo.ADVOGADO and not (user.oab_numero and user.oab_uf):
-        raise ValueError("vinculo com papel advogado exige oab preenchida")
+        raise OabObrigatoria("vinculo com papel advogado exige oab preenchida")
 
 
 def create_vinculo_checked(session: Session, user: User, escritorio_id, papel: str) -> VinculoEscritorio:
@@ -81,5 +81,3 @@ def create_vinculo_as_admin(session: Session, admin_id, user_id, escritorio_id, 
     except IntegrityError:
         session.rollback()
         raise VinculoJaExiste()
-    except ValueError as exc:
-        raise OabObrigatoria(str(exc)) from exc
