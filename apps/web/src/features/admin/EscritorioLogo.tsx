@@ -5,6 +5,7 @@ import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
 import { Button, buttonClassName } from '../../ui/Button';
 import { escritorioLogoSrc } from '../../lib/escritorioLogo';
+import { useCurrentOffice } from '../../contexts/OfficeContext';
 
 interface EscritorioLogoProps {
   /** Sem id (criação) o bloco só explica que o logo vem depois de salvar. */
@@ -23,6 +24,8 @@ export const EscritorioLogo: React.FC<EscritorioLogoProps> = ({ escritorioId, lo
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
+  // O contexto do Escritório não é React Query: a sidebar só vê o logo novo com refresh().
+  const { refresh: refreshOffices } = useCurrentOffice();
   const [ocupado, setOcupado] = useState(false);
 
   if (!escritorioId) {
@@ -43,6 +46,7 @@ export const EscritorioLogo: React.FC<EscritorioLogoProps> = ({ escritorioId, lo
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['escritorio', escritorioId] }),
         qc.invalidateQueries({ queryKey: ['escritorios'] }),
+        refreshOffices(),
       ]);
       toast.success(sucesso);
     } catch (e) {
