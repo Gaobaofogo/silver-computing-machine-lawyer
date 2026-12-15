@@ -12,12 +12,10 @@ preenchidos no `User`. Vínculo `assistente` não exige OAB.
 `check_papel_permitido` levanta `OabObrigatoria`, que as rotas `POST /vinculos`
 e `POST /users` mapeiam para HTTP 422 (ver docs/glossario-erros.md).
 """
-from uuid import UUID
-
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from apps.api.src.infra.database import get_escritorio
+from apps.api.src.infra.database import get_escritorio, get_vinculo_by_user_escritorio
 from apps.api.src.models.auth import User
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
 
@@ -45,13 +43,14 @@ def admin_administra_escritorio(session: Session, admin_id, escritorio_id) -> bo
         return False
     if str(escritorio.responsavel_id) == str(admin_id):
         return True
-    vinculo = session.exec(
-        select(VinculoEscritorio).where(
-            VinculoEscritorio.user_id == UUID(str(admin_id)),
-            VinculoEscritorio.escritorio_id == escritorio.escritorio_id,
-        )
-    ).first()
-    return vinculo is not None
+    return get_vinculo_by_user_escritorio(session, admin_id, escritorio.escritorio_id) is not None
+
+
+def pode_listar_vinculos_escritorio(session: Session, user: dict, escritorio_id) -> bool:
+    """`GET /vinculos/escritorio/{id}`: admin segue a regra de posse; os demais só como membro."""
+    if user["role"] == "admin":
+        return admin_administra_escritorio(session, user["user_id"], escritorio_id)
+    return get_vinculo_by_user_escritorio(session, user["user_id"], escritorio_id) is not None
 
 
 def check_papel_permitido(user: User, papel: str) -> None:
