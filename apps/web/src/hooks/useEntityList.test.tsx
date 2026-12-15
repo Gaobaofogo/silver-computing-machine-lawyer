@@ -196,3 +196,23 @@ describe('useEntityList — resposta sem lista', () => {
     expect(result.current.list.total).toBe(0);
   });
 });
+
+describe('useEntityList — desligado', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', pessoas: [] }))) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each([
+    ['servidor', SERVER],
+    ['cliente', { ...SERVER, mode: 'client' as const }],
+  ])('modo %s com enabled false não faz requisição e não fica carregando', async (_modo, options) => {
+    const { result } = setup({ ...options, enabled: false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetched()).toEqual([]);
+    expect(result.current.list.isLoading).toBe(false);
+    expect(result.current.list.rows).toEqual([]);
+  });
+});
