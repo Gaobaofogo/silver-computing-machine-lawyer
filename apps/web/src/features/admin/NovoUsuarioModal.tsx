@@ -4,7 +4,7 @@
  */
 import React, { useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
 import { UFS } from '../../types/api';
@@ -58,14 +58,13 @@ const notaVinculo = (role: Role, office: Office | null) => {
 const FORM_ID = 'novo-usuario-form';
 
 export interface NovoUsuarioModalProps {
-  /** Chamado depois que o Usuário foi criado e as listas invalidadas. */
+  /** Chamado depois que o Usuário foi criado; quem abre o modal recarrega as listas. */
   onSuccess: () => void;
   /** Chamado quando o admin fecha o modal sem salvar. */
   onCancel: () => void;
 }
 
 export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, onCancel }) => {
-  const qc = useQueryClient();
   const toast = useToast();
   const { currentOffice } = useCurrentOffice();
   const [apiError, setApiError] = useState<string | null>(null);
@@ -78,22 +77,20 @@ export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, o
       apiFetch<UserCriado>('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(criarBody(values, office)) }),
     onSuccess: (r, { office }) => {
       toast.success(r?.vinculo && office ? `Usuário criado e vinculado a ${office.nome_fantasia}.` : 'Usuário criado.');
-      void qc.invalidateQueries({ queryKey: ['entity-list', '/users'] });
-      void qc.invalidateQueries({ queryKey: ['users'] });
-      // O novo usuário pode ter ganho um vínculo: a lista de Vínculos (/vinculos/me, /vinculos/escritorio/...) fica velha.
-      void qc.invalidateQueries({ queryKey: ['vinculos'] });
-      void qc.invalidateQueries({
-        predicate: ({ queryKey }) => queryKey[0] === 'entity-list' && String(queryKey[1]).startsWith('/vinculos'),
-      });
       onSuccess();
     },
     onError: (e) => setApiError(apiErrorMessage(e, 'Erro ao cadastrar usuário.')),
   });
   const busy = criar.isPending;
 
+  // Toda tentativa de Criar apaga o erro anterior da API, mesmo quando a validação do formulário barra o envio.
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    setApiError(null);
+    return handleSubmit(onSubmit)(e);
+  };
+
   const onSubmit = (values: FormValues) => {
     if (busy) return;
-    setApiError(null);
     criar.mutate({ values, office: currentOffice });
   };
 
@@ -113,13 +110,13 @@ export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, o
       }
     >
       <FormProvider {...form}>
-        <form id={FORM_ID} aria-label="Novo Usuário" noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-3">
+        <form id={FORM_ID} aria-label="Novo Usuário" noValidate onSubmit={submit} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field name="login" id="novo-usuario-login" label="Login" required autoComplete="off" />
             <Field name="nome" id="novo-usuario-nome" label="Nome" required />
             <SelectField name="role" id="novo-usuario-role" label="Papel" options={ROLE_OPTIONS} />
             <Field name="password" id="novo-usuario-senha" label="Senha" type="password" required autoComplete="new-password"
-              rules={{ validate: { politica: validarSenhaPolitica } }} hint={<SenhaPolicyChecklist name="password" />} />
+              rules={{ validate: { politica: validarSenhaPolitica } }} hint={<SenhaPolicyChecklist />} />
             {role === 'advogado' && (
               <>
                 <Field name="oab_numero" id="novo-usuario-oab-numero" label="OAB nº" required maxLength={20} />

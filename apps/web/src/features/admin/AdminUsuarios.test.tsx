@@ -202,6 +202,45 @@ describe('AdminUsuarios', () => {
     expect(postUsers()).toBeUndefined();
   });
 
+  test('X do modal fecha sem salvar', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
+    preencher('assistente');
+    fireEvent.click(noModal().getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(postUsers()).toBeUndefined();
+  });
+
+  test('clique no fundo fecha o modal sem salvar', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
+    preencher('assistente');
+    // O fundo (overlay) é irmão do diálogo no portal do Radix; não tem papel acessível.
+    const fundo = dialogo().previousElementSibling as HTMLElement;
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.pointerDown(fundo);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(postUsers()).toBeUndefined();
+  });
+
+  test('erro da API some quando um novo Criar falha na validação do formulário', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ detail: 'login ja existe' }, 409)));
+    await abrir();
+    preencher('assistente');
+    criar();
+    expect(await noModal().findByText('login ja existe')).toBeInTheDocument();
+    fireEvent.change(noModal().getByLabelText(/^login/i), { target: { value: '' } });
+    criar();
+    expect(await noModal().findByText('Login: campo obrigatório.')).toBeInTheDocument();
+    expect(noModal().queryByText('login ja existe')).not.toBeInTheDocument();
+    const posts = (global.fetch as any).mock.calls.filter(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
+    expect(posts).toHaveLength(1);
+  });
+
   test('campos obrigatórios vazios mostram erro inline e não enviam', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());

@@ -35,6 +35,15 @@ export const AdminUsuarios: React.FC = () => {
     void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
     void qc.invalidateQueries({ queryKey: ['users'] });
   };
+  /** Depois de criar: o novo usuário pode ter ganho um vínculo, e a lista de Vínculos (/vinculos/me, /vinculos/escritorio/...) fica velha. */
+  const onUsuarioCriado = () => {
+    refetchUsers();
+    void qc.invalidateQueries({ queryKey: ['vinculos'] });
+    void qc.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] === 'entity-list' && String(queryKey[1]).startsWith('/vinculos'),
+    });
+    setNovoAberto(false);
+  };
 
   const desativar = useMutation({
     mutationFn: (u: UserOut) => apiFetch(`/users/${encodeURIComponent(u.user_id)}/desativar`, { method: 'PATCH' }),
@@ -91,7 +100,7 @@ export const AdminUsuarios: React.FC = () => {
         emptyState={<EmptyState title="Nenhum usuário encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
-      {novoAberto && <NovoUsuarioModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />}
+      {novoAberto && <NovoUsuarioModal onSuccess={onUsuarioCriado} onCancel={() => setNovoAberto(false)} />}
     </section>
   );
 };
