@@ -113,3 +113,39 @@ export function validarCnj(cnj: string): { valid: boolean; formatOk: boolean } {
   const resto = [...reordenado].reduce((r, c) => (r * 10 + Number(c)) % 97, 0);
   return { valid: resto === 1, formatOk: true };
 }
+
+/**
+ * Política de senha (ADR-0006 §5), espelho de `password_policy` em apps/api/src/services/auth.py.
+ * Se a política mudar, os dois lados mudam juntos.
+ */
+export type SenhaRegraId = 'tamanho' | 'numero' | 'simbolo' | 'maiuscula';
+
+export interface SenhaRegra {
+  id: SenhaRegraId;
+  label: string;
+  atende: (senha: string) => boolean;
+}
+
+export const SENHA_REGRAS: readonly SenhaRegra[] = [
+  // Python `len(plain) >= 10`; aqui conta unidades UTF-16 (caracteres astrais contam 2, caso aceito).
+  { id: 'tamanho', label: 'Ao menos 10 caracteres', atende: (s) => s.length >= 10 },
+  // Python `c.isdigit()`.
+  { id: 'numero', label: 'Ao menos 1 número', atende: (s) => /\p{Nd}/u.test(s) },
+  // Python `not c.isalnum()`: espaço e qualquer caractere que não seja letra nem número contam.
+  { id: 'simbolo', label: 'Ao menos 1 símbolo', atende: (s) => /[^\p{L}\p{N}]/u.test(s) },
+  // Python `c.isupper()`: maiúsculas acentuadas contam.
+  { id: 'maiuscula', label: 'Ao menos 1 letra maiúscula', atende: (s) => /\p{Lu}/u.test(s) },
+];
+
+/** Regras da política que a senha atende. */
+export function regrasSenhaAtendidas(senha: string): Set<SenhaRegraId> {
+  return new Set(SENHA_REGRAS.filter((r) => r.atende(senha)).map((r) => r.id));
+}
+
+export const SENHA_POLITICA_ERRO = 'Senha não atende à política de senha.';
+
+/** Validação do campo Senha: vazio fica para o `required`. */
+export function validarSenhaPolitica(senha: string): true | string {
+  if (!senha) return true;
+  return regrasSenhaAtendidas(senha).size === SENHA_REGRAS.length ? true : SENHA_POLITICA_ERRO;
+}

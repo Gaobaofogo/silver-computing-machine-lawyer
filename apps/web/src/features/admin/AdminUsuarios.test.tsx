@@ -72,6 +72,30 @@ const tabela = () => screen.getByRole('table', { name: 'Usuários' });
 
 const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
+const REGRAS = ['Ao menos 10 caracteres', 'Ao menos 1 número', 'Ao menos 1 símbolo', 'Ao menos 1 letra maiúscula'];
+
+/** Lista de regras da política de senha que a descrição acessível do campo Senha referencia. */
+const checklist = () => {
+  const senha = noModal().getByLabelText(/^senha/i);
+  const ids = (senha.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+  const lista = ids
+    .map((id) => document.getElementById(id))
+    .map((el) => (el?.tagName === 'UL' ? el : el?.querySelector('ul')))
+    .find(Boolean);
+  expect(lista).toBeTruthy();
+  return lista as HTMLElement;
+};
+
+/** Item da checklist com o texto da regra. */
+const regra = (texto: string) =>
+  within(checklist()).getAllByRole('listitem').find((li) => li.textContent?.includes(texto))!;
+
+/** Estado anunciado do item: "atendido" ou "não atendido". */
+const estado = (texto: string) => (regra(texto).textContent?.includes('não atendido') ? 'não atendido' : 'atendido');
+
+const digitarSenha = (valor: string) =>
+  fireEvent.change(noModal().getByLabelText(/^senha/i), { target: { value: valor } });
+
 describe('AdminUsuarios', () => {
   beforeEach(() => {
     withOffice(ESCRITORIO_A);
@@ -344,6 +368,67 @@ describe('AdminUsuarios', () => {
     expect(noModal().getByLabelText(/^nome/i)).toHaveValue('Caio Novo');
     expect(noModal().getByLabelText(/^papel/i)).toHaveValue('assistente');
     expect(noModal().getByLabelText(/^senha/i)).toHaveValue(SENHA);
+  });
+
+  test('abrir o modal mostra as quatro regras da política de senha, todas pendentes', async () => {
+    renderIt();
+    await abrir();
+    const itens = within(checklist()).getAllByRole('listitem');
+    expect(itens).toHaveLength(4);
+    for (const texto of REGRAS) {
+      expect(regra(texto)).toBeTruthy();
+      expect(estado(texto)).toBe('não atendido');
+    }
+  });
+
+  test('digitar a senha marca cada regra como atendida e apagar volta a pendente', async () => {
+    renderIt();
+    await abrir();
+    digitarSenha('abc');
+    expect(REGRAS.map(estado)).toEqual(['não atendido', 'não atendido', 'não atendido', 'não atendido']);
+    digitarSenha('abc1');
+    expect(estado('Ao menos 1 número')).toBe('atendido');
+    digitarSenha('abc1!');
+    expect(estado('Ao menos 1 símbolo')).toBe('atendido');
+    digitarSenha('Abc1!');
+    expect(estado('Ao menos 1 letra maiúscula')).toBe('atendido');
+    expect(estado('Ao menos 10 caracteres')).toBe('não atendido');
+    digitarSenha('Abc1!abcde');
+    expect(REGRAS.map(estado)).toEqual(['atendido', 'atendido', 'atendido', 'atendido']);
+    digitarSenha('Abc1!abcd');
+    expect(estado('Ao menos 10 caracteres')).toBe('não atendido');
+    digitarSenha('abc!abcde');
+    expect(estado('Ao menos 1 número')).toBe('não atendido');
+    expect(estado('Ao menos 1 letra maiúscula')).toBe('não atendido');
+  });
+
+  test('espaço conta como símbolo e maiúscula acentuada conta como maiúscula', async () => {
+    renderIt();
+    await abrir();
+    digitarSenha('abc def');
+    expect(estado('Ao menos 1 símbolo')).toBe('atendido');
+    digitarSenha('ção1');
+    expect(estado('Ao menos 1 símbolo')).toBe('não atendido');
+    expect(estado('Ao menos 1 letra maiúscula')).toBe('não atendido');
+    digitarSenha('Éção1');
+    expect(estado('Ao menos 1 letra maiúscula')).toBe('atendido');
+  });
+
+  test('criar com regra não atendida não envia, mostra o erro no campo e marca as regras em erro', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
+    preencher('assistente');
+    digitarSenha('secreta123');
+    criar();
+    expect(await noModal().findByText('Senha não atende à política de senha.')).toBeInTheDocument();
+    expect(noModal().getByLabelText(/^senha/i)).toHaveAttribute('aria-invalid', 'true');
+    expect(postUsers()).toBeUndefined();
+    expect(regra('Ao menos 1 símbolo')).toHaveClass('text-error');
+    expect(regra('Ao menos 1 letra maiúscula')).toHaveClass('text-error');
+    expect(regra('Ao menos 10 caracteres')).toHaveClass('text-success');
+    expect(regra('Ao menos 1 número')).toHaveClass('text-success');
+    expect(estado('Ao menos 1 símbolo')).toBe('não atendido');
   });
 
   test('reset senha exibe senha_temporaria e oculta após ação', async () => {
