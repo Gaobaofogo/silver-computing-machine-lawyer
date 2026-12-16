@@ -102,6 +102,23 @@ describe('useEntityList — modo servidor', () => {
     expect(result.current.location.pathname + result.current.location.search).toBe('/pessoas?nome=Ana');
   });
 
+  test('clearFilters com replace troca a entrada do histórico', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/inicio', '/pessoas?nome=Ana&page=3']} initialIndex={1}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => ({ list: useEntityList(SERVER), location: useLocation(), navigate: useNavigate() }),
+      { wrapper },
+    );
+    act(() => result.current.list.clearFilters({ replace: true }));
+    expect(result.current.location.search).toBe('');
+    act(() => result.current.navigate(-1));
+    expect(result.current.location.pathname).toBe('/inicio');
+  });
+
   test('filtro vazio sai da URL', () => {
     const { result } = setup(SERVER, '/pessoas?nome=Ana');
     act(() => result.current.list.setFilters({ nome: '' }));

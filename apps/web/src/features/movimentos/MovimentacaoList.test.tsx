@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import App from '../../App';
@@ -34,6 +34,25 @@ const renderList = (url = '/movimentacoes') => {
         <Routes>
           <Route path="/movimentacoes" element={<><MovimentacaoList /><LocationProbe /></>} />
           <Route path="/processos/:id" element={<div>detalhe-processo-page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+};
+
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderListAfterHome = (url: string) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+        <Routes>
+          <Route path="/inicio" element={<div>inicio-page</div>} />
+          <Route path="/movimentacoes" element={<><MovimentacaoList /><LocationProbe /><Back /></>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -210,6 +229,24 @@ describe('MovimentacaoList', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/movimentacoes?data_de=2026-11-01&data_ate=2026-11-30'));
     fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+  });
+
+  test('remover um chip troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderListAfterHome('/movimentacoes?tipo=Petição');
+    await screen.findByText('Sentença');
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Tipo: Petição' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderListAfterHome('/movimentacoes?tipo=Petição');
+    await screen.findByText('Sentença');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {

@@ -62,7 +62,7 @@ export const MovimentacaoList: React.FC = () => {
     const shown = name === 'data_de' || name === 'data_ate' ? formatDate(value) : value;
     return {
       label: `${FILTER_LABELS[name]}: ${shown}`,
-      onRemove: () => list.setFilters({ [name]: '' }),
+      onRemove: () => list.setFilters({ [name]: '' }, { replace: true }),
     };
   });
 
@@ -80,7 +80,7 @@ export const MovimentacaoList: React.FC = () => {
           placeholder="Buscar por tipo, descrição ou número do processo..."
           ariaLabel="Buscar movimentações"
           activeFilters={activeFilters}
-          onClearFilters={list.clearFilters}
+          onClearFilters={() => list.clearFilters({ replace: true })}
         />
         <div className="flex flex-wrap items-end gap-4">
           <Input id="mov-tipo" label="Tipo" placeholder="Ex.: Petição" value={list.filterInputs.tipo} onChange={(e) => editText({ tipo: e.target.value })} />

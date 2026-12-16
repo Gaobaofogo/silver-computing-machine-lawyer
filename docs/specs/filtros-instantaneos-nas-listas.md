@@ -89,7 +89,7 @@ Today each of the five pages copies the URL filters into local `form` state, syn
 **Pages**
 
 - **Clientes, Reclamados, Movimentações, Auditoria, Escritórios:** remove the "Filtrar" `Button`, the local `form`/`setForm` state, the URL→form sync effect and the old submit handler. Inputs read from `filterInputs` and write through `editFilters`. Ids, labels, placeholders, `aria-label`s and layout are unchanged.
-- **Movimentações:** the `ListToolbar` search box writes through `editFilters` (debounced). Active-filter chips keep reading **applied** filters (`filters`), not the pending inputs, so a chip only appears once its filter is really on the table. Chip removal and "Limpar filtros" keep calling `setFilters` / `clearFilters`.
+- **Movimentações:** the `ListToolbar` search box writes through `editFilters` (debounced). Active-filter chips keep reading **applied** filters (`filters`), not the pending inputs, so a chip only appears once its filter is really on the table. Chip removal and "Limpar filtros" keep calling `setFilters` / `clearFilters`, with `{ replace: true }` so they replace the history entry instead of pushing a new one.
 - **Usuários, Vínculos and Processos** already filter instantly and are not touched. They may move to `editFilters` later, but that isn't required.
 
 **No backend changes.** All endpoints, query parameters, pagination and the LGPD audit middleware stay as they are.
