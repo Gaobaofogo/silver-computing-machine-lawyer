@@ -1,7 +1,8 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
+import { TYPING_DEBOUNCE_MS } from './useDebounced';
 
 /** Itens por página das listas (ADR-0012). */
 export const PAGE_SIZE = 20;
@@ -47,6 +48,20 @@ export interface EntityList<TRow, K extends string = string> {
   setFilters: (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => void;
   /** Remove todos os filtros e volta para a página 1. */
   clearFilters: () => void;
+  /**
+   * Valores que os campos de filtro mostram: iguais a `filters` (URL), exceto
+   * enquanto um valor digitado espera a pausa de `editFilters(..., { debounce: true })`.
+   */
+  filterInputs: EntityListFilters<K>;
+  /**
+   * Edita filtros a partir dos campos. Atualiza `filterInputs` na hora. Sem
+   * `debounce`, aplica estas mudanças e as pendentes na URL de imediato (replace,
+   * página 1). Com `debounce: true`, aplica quando nenhuma outra edição com
+   * debounce chega por `TYPING_DEBOUNCE_MS`.
+   */
+  editFilters: (changes: Partial<EntityListFilters<K>>, options?: { debounce?: boolean }) => void;
+  /** Aplica já as edições pendentes (Enter no formulário de filtros). */
+  flushFilters: () => void;
   setPage: (page: number) => void;
   /** Todas as linhas filtradas, independente da página (exportação). */
   fetchAll: () => Promise<TRow[]>;
@@ -132,8 +147,27 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   }
   const active = isServer ? serverQuery : clientQuery;
 
+  // Edições dos campos ainda não aplicadas na URL (texto esperando a pausa).
+  const [pending, setPending] = useState<Partial<EntityListFilters<K>>>({});
+  const pendingRef = useRef<Partial<EntityListFilters<K>>>({});
+  const timerRef = useRef<ReturnType<typeof setTimeout>>();
+  const cancelPending = useCallback(() => {
+    clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+    if (Object.keys(pendingRef.current).length === 0) return;
+    pendingRef.current = {};
+    setPending({});
+  }, []);
+  const filterInputs = useMemo(() => ({ ...filters, ...pending }) as EntityListFilters<K>, [filters, pending]);
+
+  // Filtros mudaram na URL (Voltar, link, setFilters, aplicação das pendentes):
+  // os campos voltam a mostrar a URL. Ao desmontar, nada fica para gravar depois.
+  useEffect(() => cancelPending(), [filterKey, cancelPending]);
+  useEffect(() => cancelPending, [cancelPending]);
+
   const setFilters = useCallback(
-    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) =>
+    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => {
+      cancelPending();
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         for (const [name, value] of Object.entries(changes) as [string, string | undefined][]) {
@@ -142,20 +176,43 @@ export function useEntityList<TRow, TBody, K extends string = string>(
         }
         next.delete('page');
         return next;
-      }, { replace: options?.replace }),
-    [setSearchParams],
+      }, { replace: options?.replace });
+    },
+    [cancelPending, setSearchParams],
   );
 
-  const clearFilters = useCallback(
-    () =>
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        for (const name of filterNames) next.delete(name);
-        next.delete('page');
-        return next;
-      }),
-    [filterNames, setSearchParams],
+  const clearFilters = useCallback(() => {
+    cancelPending();
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      for (const name of filterNames) next.delete(name);
+      next.delete('page');
+      return next;
+    });
+  }, [cancelPending, filterNames, setSearchParams]);
+
+  // Aplica as pendentes + `changes` numa só escrita na URL. Via ref porque o timer
+  // precisa do setFilters atual: o de um render antigo enxerga a URL daquele render.
+  const applyRef = useRef<(changes: Partial<EntityListFilters<K>>) => void>(() => {});
+  applyRef.current = (changes) => setFilters({ ...pendingRef.current, ...changes }, { replace: true });
+
+  const editFilters = useCallback(
+    (changes: Partial<EntityListFilters<K>>, options?: { debounce?: boolean }) => {
+      if (!options?.debounce) {
+        applyRef.current(changes);
+        return;
+      }
+      pendingRef.current = { ...pendingRef.current, ...changes };
+      setPending(pendingRef.current);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => applyRef.current({}), TYPING_DEBOUNCE_MS);
+    },
+    [],
   );
+
+  const flushFilters = useCallback(() => {
+    if (Object.keys(pendingRef.current).length > 0) applyRef.current({});
+  }, []);
 
   const setPage = useCallback(
     (nextPage: number) =>
@@ -183,6 +240,9 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     filters,
     setFilters,
     clearFilters,
+    filterInputs,
+    editFilters,
+    flushFilters,
     setPage,
     fetchAll,
   };

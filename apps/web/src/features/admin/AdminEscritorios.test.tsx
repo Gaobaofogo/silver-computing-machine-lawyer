@@ -129,20 +129,29 @@ describe('AdminEscritorios — lista e filtro', () => {
     expect(editar).not.toHaveClass('underline');
   });
 
-  test('filtra por razão social, nome fantasia ou CNPJ', async () => {
+  test('não tem botão Filtrar; o formulário de filtros continua acessível', async () => {
+    renderIt();
+    await screen.findByText('Souza Lima');
+    expect(screen.queryByRole('button', { name: 'Filtrar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Filtros' })).toBeInTheDocument();
+  });
+
+  test('filtra por razão social, nome fantasia ou CNPJ a cada tecla, sem nova requisição', async () => {
     renderIt();
     await screen.findByText('Souza Lima');
     const campo = screen.getByLabelText('Filtrar escritórios');
     fireEvent.change(campo, { target: { value: 'sociedade' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
-    await waitFor(() => expect(linhas()).toHaveLength(1));
+    expect(linhas()).toHaveLength(1);
     expect(screen.getByText('Souza Lima')).toBeInTheDocument();
 
     fireEvent.change(campo, { target: { value: '44.555' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
-    await waitFor(() => expect(screen.queryByText('Souza Lima')).not.toBeInTheDocument());
+    expect(screen.queryByText('Souza Lima')).not.toBeInTheDocument();
     expect(screen.getByText('Pereira')).toBeInTheDocument();
     expect(screen.getByText('1 registro')).toBeInTheDocument();
+
+    fireEvent.change(campo, { target: { value: '' } });
+    expect(linhas()).toHaveLength(3);
+    expect((global.fetch as any).mock.calls).toHaveLength(1);
   });
 
   test('o filtro vem da URL e sem resultado mostra o estado vazio', async () => {
