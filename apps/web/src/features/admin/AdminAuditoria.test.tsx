@@ -1,6 +1,6 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, useLocation, type Location } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminAuditoria } from './AdminAuditoria';
@@ -27,6 +27,25 @@ const renderIt = (url = '/admin/auditoria') =>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
+// Abre a auditoria depois de outra página, com um botão que volta no histórico.
+const renderAfterHome = (url: string) => {
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+        <Routes>
+          <Route path="/inicio" element={<div>inicio-page</div>} />
+          <Route path="/admin/auditoria" element={<><AdminAuditoria /><Back /></>} />
+        </Routes>
+        <LocationProbe />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+};
 
 const requestedUrls = () => (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
 const buscas = () => requestedUrls().filter((u: string) => u.includes('busca='));
@@ -107,6 +126,51 @@ describe('AdminAuditoria — paginação no servidor', () => {
     fireEvent.change(campo, { target: { value: '' } });
     expect(await screen.findByText('/clientes', {}, { timeout: 2000 })).toBeInTheDocument();
     expect(location.search).toBe('');
+  });
+
+  test('Limpar filtros fica visível e habilitado mesmo sem filtro', async () => {
+    renderIt();
+    await screen.findByText('/clientes');
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeEnabled();
+  });
+
+  test('Limpar filtros esvazia a busca, pede a lista sem filtro a partir da página 1 e limpa a URL', async () => {
+    renderIt('/admin/auditoria?busca=processos&page=2');
+    await screen.findByText('/processos/1');
+    (global.fetch as any).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByLabelText('Buscar (operação ou path)')).toHaveValue('');
+    expect(await screen.findByText('/clientes')).toBeInTheDocument();
+    expect(requestedUrls()).toEqual(['/admin/logs_acesso?limit=20&offset=0']);
+    expect(location.search).toBe('');
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderAfterHome('/admin/auditoria?busca=processos');
+    await screen.findByText('/processos/1');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(location.search).toBe(''));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+  });
+
+  test('Limpar filtros com busca pendente esvazia o campo e a busca antiga não volta após a pausa', async () => {
+    renderIt('/admin/auditoria?page=2');
+    await screen.findByText('/pagina-2');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const campo = screen.getByLabelText('Buscar (operação ou path)');
+      fireEvent.change(campo, { target: { value: 'antigo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+      expect(campo).toHaveValue('');
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(await screen.findByText('/clientes')).toBeInTheDocument();
+      expect(campo).toHaveValue('');
+      expect(location.search).toBe('');
+      expect(buscas()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('erro da API aparece no estado de erro da tabela', async () => {
