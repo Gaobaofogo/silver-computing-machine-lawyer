@@ -107,8 +107,9 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
 }
 
 /**
- * Mensagem legível de um erro da API: `detail` do backend quando for texto, as `msg` de uma
- * lista de erros de validação (`detail: [{msg}]`) unidas por "; ", senão `fallback`.
+ * Mensagem legível de um erro da API: `detail` do backend quando for texto; quando for lista,
+ * seus itens texto (ex.: regras da política de senha) ou as `msg` dos erros de validação
+ * (`detail: [{msg}]`), unidos por "; "; senão `fallback`.
  */
 export const apiErrorMessage = (err: unknown, fallback: string): string => {
   if (err instanceof ApiError) {
@@ -116,7 +117,7 @@ export const apiErrorMessage = (err: unknown, fallback: string): string => {
     if (typeof detail === 'string' && detail) return detail;
     if (Array.isArray(detail)) {
       const messages = detail
-        .map((d) => (d as { msg?: unknown } | null)?.msg)
+        .map((d) => (typeof d === 'string' ? d : (d as { msg?: unknown } | null)?.msg))
         .filter((m): m is string => typeof m === 'string' && m !== '');
       if (messages.length) return messages.join('; ');
     }
