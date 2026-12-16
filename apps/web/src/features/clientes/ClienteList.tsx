@@ -10,6 +10,7 @@ import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
 import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
+import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
@@ -181,6 +182,7 @@ export const ClienteList: React.FC = () => {
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>
+        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
       </form>
 
       {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
