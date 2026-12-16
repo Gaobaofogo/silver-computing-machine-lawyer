@@ -54,8 +54,12 @@ from apps.api.src.services.auth import (
     decode_token, encode_token, get_user_by_login, hash_password, verify_password,
     password_policy, create_user,
 )
-from apps.api.src.schemas.user import UserCreate, UserOut
-from sqlalchemy.exc import IntegrityError
+from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
+from apps.api.src.services.usuario import LoginJaExiste, SenhaFraca, create_user_with_vinculo
+from apps.api.src.services.vinculo import (
+    EscritorioNaoEncontrado, OabObrigatoria, UsuarioNaoEncontrado, VinculoJaExiste,
+    admin_administra_escritorio, create_vinculo_as_admin, pode_listar_vinculos_escritorio,
+)
 from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
 from fastapi import Request
@@ -541,7 +545,8 @@ def consultar_escritorio(id: str, user=Depends(current_user), db: Session = Depe
 
 @app.get("/vinculos/escritorio/{id}", dependencies=[Depends(current_user)])
 def listar_vinculos_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    if not _membro_ou_admin(user, id, db):
+    # ADR-0008 §5: regra em `services/vinculo.py::pode_listar_vinculos_escritorio`.
+    if not pode_listar_vinculos_escritorio(db, user, id):
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     rows = list_vinculos_by_escritorio(db, id)
     return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
@@ -647,31 +652,29 @@ def obter_logo_escritorio(
     )
 
 @app.post("/vinculos", status_code=201, dependencies=[Depends(require_role("admin"))])
-def criar_vinculo(payload: VinculoEscritorioSchema, db: Session = Depends(get_db)):
-    from apps.api.src.services.vinculo import create_vinculo_checked
-    from uuid import UUID
-    alvo = db.get(_UserModel, payload.user_id)
-    if alvo is None:
-        raise HTTPException(status_code=404, detail="usuario nao encontrado")
-    from apps.api.src.infra.database import get_escritorio as _get_esc
-    if _get_esc(db, str(payload.escritorio_id)) is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+def criar_vinculo(payload: VinculoEscritorioSchema, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Regras em `services/vinculo.py::create_vinculo_as_admin`."""
     try:
-        row = create_vinculo_checked(db, alvo, payload.escritorio_id, payload.role)
-    except ValueError as exc:
+        row = create_vinculo_as_admin(
+            db, user["user_id"], payload.user_id, payload.escritorio_id, payload.role
+        )
+    except UsuarioNaoEncontrado:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    except EscritorioNaoEncontrado:
+        # ADR-0008 §5: escritório alheio responde como inexistente (anti-enumeração).
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    except OabObrigatoria as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    except IntegrityError:
-        db.rollback()
+    except VinculoJaExiste:
         raise HTTPException(status_code=409, detail="vinculo ja existe")
     return {"status": "criado", "vinculo": vinculo_to_dict(row)}
 
 @app.delete("/vinculos/{id}", dependencies=[Depends(require_role("admin"))])
 def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    # ADR-0008 §5: o admin só administra os escritórios dos quais é responsável;
-    # vínculo de escritório alheio responde 404 para não vazar existência.
+    # ADR-0008 §5: vínculo de escritório que o admin não administra responde
+    # 404 para não vazar existência.
     row = get_vinculo(db, id)
-    escritorio = get_escritorio(db, str(row.escritorio_id)) if row else None
-    if escritorio is None or str(escritorio.responsavel_id) != str(user["user_id"]):
+    if row is None or not admin_administra_escritorio(db, user["user_id"], row.escritorio_id):
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
     success = delete_vinculo(db, id)
     if not success:
@@ -681,8 +684,7 @@ def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(g
 @app.post("/escritorios/{id}/ativar", dependencies=[Depends(current_user)])
 def ativar_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     """Marca o escritório como ativo para a sessão (cookie HttpOnly)."""
-    from apps.api.src.infra.database import get_escritorio as _get_esc
-    if _get_esc(db, id) is None:
+    if get_escritorio(db, id) is None:
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     if not _membro_ou_admin(user, id, db):
         raise HTTPException(status_code=403, detail="sem acesso ao escritorio")
@@ -759,19 +761,23 @@ def me(request: Request, db: Session = Depends(get_db)):
         "escritorio_id": escritorio_id,
     }
 
-@app.post("/users", status_code=201, dependencies=[Depends(require_role("admin"))])
-def criar_usuario(payload: UserCreate, db: Session = Depends(get_db)):
-    issues = password_policy(payload.password)
-    if issues:
-        raise HTTPException(status_code=422, detail=issues)
-    if get_user_by_login(db, payload.login) is not None:
-        raise HTTPException(status_code=409, detail="login ja existe")
+@app.post("/users", status_code=201, response_model=UserCriadoOut,
+          dependencies=[Depends(require_role("admin"))])
+def criar_usuario(payload: UserCreate, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Cria o User e, para advogado/assistente com `escritorio_id`, o Vínculo
+    no mesmo commit (regras em `services/usuario.py`)."""
     try:
-        row = create_user(db, payload.login, payload.nome, UserRole(payload.role), payload.password)
-    except IntegrityError:
-        db.rollback()
+        criado = create_user_with_vinculo(db, payload, user["user_id"])
+    except SenhaFraca as exc:
+        raise HTTPException(status_code=422, detail=exc.issues)
+    except LoginJaExiste:
         raise HTTPException(status_code=409, detail="login ja existe")
-    return UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
+    except EscritorioNaoEncontrado:
+        # ADR-0008 §5: escritório alheio responde como inexistente (anti-enumeração).
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    except OabObrigatoria as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return UserCriadoOut.from_models(criado.user, criado.vinculo)
 
 @app.get("/users", dependencies=[Depends(require_role("admin"))])
 def listar_usuarios(db: Session = Depends(get_db)):

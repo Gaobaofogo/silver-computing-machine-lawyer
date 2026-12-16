@@ -1,11 +1,23 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { vi, beforeEach, afterEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { vi, beforeEach } from 'vitest';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminVinculos } from './AdminVinculos';
 import { ToastProvider } from '../../ui/Toast';
 import { ConfirmProvider } from '../../ui/useConfirm';
+import { useCurrentOffice, type Office } from '../../contexts/OfficeContext';
+
+vi.mock('../../contexts/OfficeContext', () => ({ useCurrentOffice: vi.fn() }));
+
+const ESCRITORIO_A: Office = {
+  escritorio_id: 'esc-a', razao_social: 'Escritório A Ltda', nome_fantasia: 'Escritório A', cnpj: '12.345.678/0001-12',
+};
+
+const withOffice = (office: Office | null) => vi.mocked(useCurrentOffice).mockReturnValue({
+  offices: office ? [office] : [], currentOffice: office, currentVinculo: null, loading: false, error: null,
+  setCurrentOffice: async () => {}, refresh: async () => {},
+});
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -18,46 +30,43 @@ const USERS = [
     ativo: true,
     user_id: "00000000-0000-0000-0000-000000000001",
   },
+  {
+    login: "outra.pessoa",
+    nome: "Outra Pessoa",
+    role: "assistente",
+    ativo: true,
+    user_id: "00000000-0000-0000-0000-000000000002",
+  },
 ];
 
 const VINCULOS = [
   {
     vinculo_id: "v1",
     user_id: "00000000-0000-0000-0000-000000000001",
-    escritorio_id: "e1",
+    escritorio_id: "esc-a",
     role: "advogado",
     created_at: "2023-01-01T00:00:00Z",
   },
   {
     vinculo_id: "v2",
     user_id: "00000000-0000-0000-0000-000000000002",
-    escritorio_id: "e2",
+    escritorio_id: "esc-a",
     role: "assistente",
-    created_at: "2023-01-02T00:00:00Z",
+    created_at: "2023-01-02T12:00:00Z",
   },
 ];
 
-// GET /escritorios devolve `escritorio_id` (escritorio_to_dict), não `id`.
-const ESCRITURIOS = [
-  {
-    escritorio_id: "e1",
-    razao_social: "Escritório Teste",
-    nome_fantasia: "Escritório Teste",
-    cnpj: "12.345.678/0000-01",
-  },
-  {
-    escritorio_id: "e2",
-    razao_social: "Outro Escritório Ltda",
-    nome_fantasia: "Outro Escritório",
-    cnpj: "11.222.333/0001-81",
-  },
-];
+/** Mostra a URL atual e como se chegou nela (PUSH empilha no histórico, REPLACE troca). */
+const Rota = () => {
+  const { pathname, search } = useLocation();
+  return <output aria-label="rota">{`${useNavigationType()} ${pathname}${search}`}</output>;
+};
 
 const renderIt = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
     <ToastProvider>
       <ConfirmProvider>
-        <MemoryRouter initialEntries={['/admin/vinculos']}><AdminVinculos /></MemoryRouter>
+        <MemoryRouter initialEntries={['/admin/vinculos']}><AdminVinculos /><Rota /></MemoryRouter>
       </ConfirmProvider>
     </ToastProvider>
   </QueryClientProvider>
@@ -76,25 +85,30 @@ const submitAssistente = async () => {
   await waitFor(() => expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument());
   fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });
   fireEvent.change(screen.getByLabelText(/^Papel/), { target: { value: 'assistente' } });
-  fireEvent.change(screen.getByLabelText(/^Escritório/), { target: { value: 'e1' } });
   fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
 };
 
-describe('AdminVinculos Issue 02', () => {
+const LISTA_URL = '/vinculos/escritorio/esc-a';
+const calls = (pred: (url: string, method: string) => boolean) =>
+  (global.fetch as any).mock.calls.filter((c: any[]) => pred(String(c[0]), c[1]?.method ?? 'GET'));
+const listGets = () => calls((u, m) => u.startsWith('/vinculos/escritorio') && m === 'GET');
+const postVinculos = () => calls((u, m) => u === '/vinculos' && m === 'POST');
+
+describe('AdminVinculos', () => {
   let vinculosNoServidor = VINCULOS;
 
   beforeEach(() => {
+    withOffice(ESCRITORIO_A);
     vinculosNoServidor = VINCULOS;
     global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url === '/users' && method === 'GET') return Promise.resolve(okJson({ status: "listado", users: USERS }));
-      if (url === '/vinculos/me' && method === 'GET') return Promise.resolve(okJson({ status: "listado", vinculos: vinculosNoServidor }));
+      if (url === LISTA_URL && method === 'GET') return Promise.resolve(okJson({ status: "listado", vinculos: vinculosNoServidor }));
       if (url === '/vinculos/v1' && method === 'DELETE') {
         vinculosNoServidor = vinculosNoServidor.filter((v) => v.vinculo_id !== 'v1');
         return Promise.resolve(okJson({ status: 'deletado' }));
       }
-      if (url === '/escritorios' && method === 'GET') return Promise.resolve(okJson({ status: "listado", escritorios: ESCRITURIOS }));
       if (url === '/vinculos' && method === 'POST') return Promise.resolve(okJson({ status: 'ok' }, 201));
       return Promise.resolve(okJson({ detail: 'nf' }, 404));
     }) as any;
@@ -106,104 +120,52 @@ describe('AdminVinculos Issue 02', () => {
     fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
     expect(await screen.findByText('Login do usuário: campo obrigatório.')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Login do usuário' })).toHaveAttribute('aria-invalid', 'true');
-    const posts = (global.fetch as any).mock.calls.filter((c: any[]) => String(c[0]) === '/vinculos' && c[1]?.method === 'POST');
-    expect(posts).toHaveLength(0);
+    expect(postVinculos()).toHaveLength(0);
   });
 
-  test('office selector dropdown appears in AdminVinculos form', async () => {
+  test('não tem campo Escritório: o aviso nomeia o escritório atual', async () => {
     renderIt();
-
-    await waitFor(() => {
-      expect(screen.getByText('Carregando vínculos…')).toBeInTheDocument();
-    });
-
-    // Wait for loading to complete - the form should render
-    await waitFor(() => {
-      expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument();
-    });
-
-    // Check that office selector dropdown is present
-    const officeSelector = screen.getByLabelText(/^Escritório/);
-    expect(officeSelector).toBeInTheDocument();
-    expect(officeSelector).toHaveValue('');
-    expect(officeSelector).toBeInstanceOf(HTMLSelectElement);
+    await screen.findByText('Gestão de Vínculos');
+    expect(screen.queryByLabelText(/^Escritório/)).not.toBeInTheDocument();
+    expect(screen.getByText(/os vínculos são criados no escritório/i)).toHaveTextContent(
+      'Os vínculos são criados no escritório Escritório A.',
+    );
+    expect(calls((u) => u.startsWith('/escritorios'))).toHaveLength(0);
   });
 
-  test('form submits user_id (UUID), escritorio_id and role to POST /vinculos', async () => {
-    renderIt();
-
-    await waitFor(() => {
-      expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument();
-    });
-
-    // Fill the form
-    const loginInput = screen.getByLabelText(/login do usuário/i);
-    fireEvent.change(loginInput, { target: { value: "test.login" } });
-
-    const roleSelect = screen.getByLabelText(/^Papel/);
-    fireEvent.change(roleSelect, { target: { value: "advogado" } });
-
-    const officeSelector = screen.getByLabelText(/^Escritório/);
-    // Select first office option
-    fireEvent.change(officeSelector, { target: { value: "e1" } });
-
-    const submitButton = screen.getByRole('button', { name: /vincular/i });
-    fireEvent.click(submitButton);
-
-    // Verify POST /vinculos was called with selected escritorio_id
-    await waitFor(() => {
-      const postCalls = (global.fetch as any).mock.calls.filter(
-        (call: any[]) => String(call[0]) === '/vinculos' && call[1]?.method === 'POST'
-      );
-      expect(postCalls.length).toBeGreaterThan(0);
-      const payload = JSON.parse(postCalls[0][1].body);
-      expect(payload).toEqual({
-        user_id: "00000000-0000-0000-0000-000000000001",
-        escritorio_id: "e1",
-        role: "advogado",
+  test.each(['advogado', 'assistente'])(
+    'Vincular como %s envia user_id, papel e o escritório atual a POST /vinculos',
+    async (role) => {
+      renderIt();
+      await screen.findByText('Gestão de Vínculos');
+      fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });
+      fireEvent.change(screen.getByLabelText(/^Papel/), { target: { value: role } });
+      fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
+      await waitFor(() => expect(postVinculos()).toHaveLength(1));
+      expect(JSON.parse(postVinculos()[0][1].body)).toEqual({
+        user_id: '00000000-0000-0000-0000-000000000001',
+        escritorio_id: 'esc-a',
+        role,
       });
-    });
-  });
+    },
+  );
 
-  test('form submits user_id (UUID), escritorio_id and role when papel é assistente (no OAB)', async () => {
+  test('vínculo criado mostra aviso de sucesso e busca a tabela de novo', async () => {
     renderIt();
-
-    await waitFor(() => {
-      expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument();
-    });
-
-    // Fill the form
-    const loginInput = screen.getByLabelText(/login do usuário/i);
-    fireEvent.change(loginInput, { target: { value: "test.login" } });
-
-    const roleSelect = screen.getByLabelText(/^Papel/);
-    fireEvent.change(roleSelect, { target: { value: "assistente" } });
-
-    const officeSelector = screen.getByLabelText(/^Escritório/);
-    fireEvent.change(officeSelector, { target: { value: "e1" } });
-
-    const submitButton = screen.getByRole('button', { name: /vincular/i });
-    fireEvent.click(submitButton);
-
-    // Verify POST /vinculos was called with user_id UUID, escritorio e role
-    await waitFor(() => {
-      const postCalls = (global.fetch as any).mock.calls.filter(
-        (call: any[]) => String(call[0]) === '/vinculos' && call[1]?.method === 'POST'
-      );
-      expect(postCalls.length).toBeGreaterThan(0);
-      const payload = JSON.parse(postCalls[0][1].body);
-      expect(payload).toEqual({
-        user_id: "00000000-0000-0000-0000-000000000001",
-        escritorio_id: "e1",
-        role: "assistente",
-      });
-    });
-  });
-
-  test('vínculo criado mostra aviso de sucesso', async () => {
-    renderIt();
+    await findLinha('outra.pessoa');
+    const antes = listGets().length;
     await submitAssistente();
     expect(await within(notifications()).findByText('Vínculo criado.')).toBeInTheDocument();
+    await waitFor(() => expect(listGets().length).toBeGreaterThan(antes));
+  });
+
+  test('login desconhecido mostra "Usuário não encontrado" e não envia', async () => {
+    renderIt();
+    await screen.findByText('Gestão de Vínculos');
+    fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'ninguem' } });
+    fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Usuário não encontrado');
+    expect(postVinculos()).toHaveLength(0);
   });
 
   test('erro da API ao vincular aparece como aviso de erro', async () => {
@@ -226,62 +188,71 @@ describe('AdminVinculos Issue 02', () => {
     expect(screen.queryByLabelText(/OAB UF/i)).not.toBeInTheDocument();
   });
 
+  test('tabela lista os vínculos do escritório atual, inclusive de outros usuários, sem coluna Escritório', async () => {
+    renderIt();
+    const outra = await findLinha('outra.pessoa');
+    expect(within(outra).getByText('assistente')).toBeInTheDocument();
+    expect(within(outra).getByText('02/01/2023')).toBeInTheDocument();
+    const minha = await findLinha('test.login');
+    expect(within(minha).getByText('advogado')).toBeInTheDocument();
+    expect(screen.getByText('2 registros')).toBeInTheDocument();
+    expect(within(tabela()).queryByRole('columnheader', { name: 'Escritório' })).not.toBeInTheDocument();
+    expect(listGets().map((c: any[]) => String(c[0]))).toContain(LISTA_URL);
+    expect(calls((u) => u === '/vinculos/me')).toHaveLength(0);
+  });
+
   test('"Remover" confirmado envia DELETE /vinculos/{id} e a linha some da lista', async () => {
     renderIt();
-
-    await screen.findByText('Gestão de Vínculos');
-    const linhaV1 = await findLinha('Escritório Teste');
+    const linhaV1 = await findLinha('test.login');
 
     fireEvent.click(within(linhaV1).getByRole('button', { name: /remover/i }));
     const confirmacao = await screen.findByRole('alertdialog', { name: /remover este vínculo/i });
     fireEvent.click(within(confirmacao).getByRole('button', { name: 'Remover' }));
 
-    await waitFor(() => {
-      const deleteCalls = (global.fetch as any).mock.calls.filter(
-        (call: any[]) => String(call[0]) === '/vinculos/v1' && call[1]?.method === 'DELETE'
-      );
-      expect(deleteCalls).toHaveLength(1);
-    });
+    await waitFor(() => expect(calls((u, m) => u === '/vinculos/v1' && m === 'DELETE')).toHaveLength(1));
     await waitFor(() => expect(linhas()).toHaveLength(1));
-    expect(within(tabela()).queryByText('Escritório Teste')).not.toBeInTheDocument();
+    expect(within(tabela()).queryByText('test.login')).not.toBeInTheDocument();
   });
 
   test('"Remover" cancelado na confirmação não envia DELETE', async () => {
     renderIt();
-
-    await screen.findByText('Gestão de Vínculos');
-    fireEvent.click(within(await findLinha('Escritório Teste')).getByRole('button', { name: /remover/i }));
+    fireEvent.click(within(await findLinha('test.login')).getByRole('button', { name: /remover/i }));
     const confirmacao = await screen.findByRole('alertdialog', { name: /remover este vínculo/i });
     fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 
-    const deleteCalls = (global.fetch as any).mock.calls.filter(
-      (call: any[]) => call[1]?.method === 'DELETE'
-    );
-    expect(deleteCalls).toHaveLength(0);
+    expect(calls((_u, m) => m === 'DELETE')).toHaveLength(0);
     expect(linhas()).toHaveLength(2);
   });
-
-  test('tabela mostra login, nome do escritório e papel de cada vínculo', async () => {
+  test('sem escritório atual: formulário desabilitado, aviso explica e a tabela não é buscada', async () => {
+    withOffice(null);
     renderIt();
-    const linha = await findLinha('Escritório Teste');
-    expect(within(linha).getByText('test.login')).toBeInTheDocument();
-    expect(within(linha).getByText('advogado')).toBeInTheDocument();
-    expect(screen.getByText('2 registros')).toBeInTheDocument();
+    await screen.findByText('Gestão de Vínculos');
+    const SEM = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
+    const nota = screen.getAllByText(SEM).find((el) => !tabela().contains(el));
+    expect(nota).toBeInTheDocument();
+    expect(screen.getByLabelText(/login do usuário/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^papel/i)).toBeDisabled();
+    expect(screen.getByRole('button', { name: /vincular/i })).toBeDisabled();
+    expect(within(tabela()).getByText(SEM)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });
+    fireEvent.click(screen.getByRole('button', { name: /vincular/i }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(postVinculos()).toHaveLength(0);
+    expect(listGets()).toHaveLength(0);
   });
-
-  test('filtra vínculos por papel e por escritório', async () => {
+  test('Filtrar por papel aplica ao mudar, na URL sem empilhar histórico; sem botão Filtrar nem filtro de escritório', async () => {
     renderIt();
-    await findLinha('Escritório Teste');
+    await findLinha('outra.pessoa');
+    expect(screen.queryByRole('button', { name: 'Filtrar' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filtrar por escritório')).not.toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText('Filtrar por papel'), { target: { value: 'assistente' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
     await waitFor(() => expect(linhas()).toHaveLength(1));
-    expect(within(tabela()).getByText('Outro Escritório')).toBeInTheDocument();
+    expect(within(tabela()).getByText('outra.pessoa')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'rota' })).toHaveTextContent('REPLACE /admin/vinculos?role=assistente');
 
     fireEvent.change(screen.getByLabelText('Filtrar por papel'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Filtrar por escritório'), { target: { value: 'e1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
-    await waitFor(() => expect(within(tabela()).queryByText('Outro Escritório')).not.toBeInTheDocument());
-    expect(linhas()).toHaveLength(1);
+    await waitFor(() => expect(linhas()).toHaveLength(2));
   });
 });

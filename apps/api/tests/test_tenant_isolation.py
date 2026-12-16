@@ -187,7 +187,8 @@ class TestEscritorioAdminOuMembro:
         r = client.get(f"/vinculos/escritorio/{ids['e_b']}", cookies=_login(client, "adv-a@test"))
         assert r.status_code == 404
 
-    def test_admin_lista_vinculos_de_qualquer_escritorio(self, env):
+    def test_admin_lista_vinculos_de_escritorio_que_administra(self, env):
+        # admin é responsável por e_b sem ter Vínculo nele (ADR-0008 §5)
         client, ids = env
         r = client.get(f"/vinculos/escritorio/{ids['e_b']}", cookies=_login(client, "admin@test"))
         assert r.status_code == 200

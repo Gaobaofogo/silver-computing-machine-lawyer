@@ -25,6 +25,8 @@ export interface UseEntityListOptions<TRow, TBody, K extends string = string> {
   mode?: 'server' | 'client';
   /** Modo cliente: predicado de filtro em memória. Sem ele, nada é filtrado. */
   matches?: (row: TRow, filters: EntityListFilters<K>) => boolean;
+  /** `false` não busca a lista (ex.: falta o contexto do endpoint). Padrão `true`. */
+  enabled?: boolean;
 }
 
 export interface EntityList<TRow, K extends string = string> {
@@ -37,8 +39,12 @@ export interface EntityList<TRow, K extends string = string> {
   isLoading: boolean;
   error: unknown;
   filters: EntityListFilters<K>;
-  /** Altera filtros (valor vazio remove da URL) e volta para a página 1. */
-  setFilters: (changes: Partial<EntityListFilters<K>>) => void;
+  /**
+   * Altera filtros (valor vazio remove da URL) e volta para a página 1. Com
+   * `{ replace: true }` troca a entrada atual do histórico em vez de empilhar
+   * outra (filtro a cada tecla).
+   */
+  setFilters: (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => void;
   /** Remove todos os filtros e volta para a página 1. */
   clearFilters: () => void;
   setPage: (page: number) => void;
@@ -60,7 +66,7 @@ const queryString = (params: URLSearchParams) => {
 export function useEntityList<TRow, TBody, K extends string = string>(
   options: UseEntityListOptions<TRow, TBody, K>,
 ): EntityList<TRow, K> {
-  const { endpoint, filters: filterNames, selectRows, mode = 'server', matches } = options;
+  const { endpoint, filters: filterNames, selectRows, mode = 'server', matches, enabled = true } = options;
   const [searchParams, setSearchParams] = useSearchParams();
 
   const filterKey = filterNames.map((name) => `${name}=${searchParams.get(name) ?? ''}`).join('&');
@@ -101,12 +107,12 @@ export function useEntityList<TRow, TBody, K extends string = string>(
       return fetchList<TBody & Envelope>(`${endpoint}${queryString(params)}`);
     },
     placeholderData: keepPreviousData,
-    enabled: isServer,
+    enabled: enabled && isServer,
   });
   const clientQuery = useQuery({
     queryKey: ['entity-list', endpoint, 'all'],
     queryFn: () => fetchList<TBody>(endpoint),
-    enabled: !isServer,
+    enabled: enabled && !isServer,
   });
 
   const clientFiltered = useMemo(() => {
@@ -127,7 +133,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   const active = isServer ? serverQuery : clientQuery;
 
   const setFilters = useCallback(
-    (changes: Partial<EntityListFilters<K>>) =>
+    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) =>
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         for (const [name, value] of Object.entries(changes) as [string, string | undefined][]) {
@@ -136,7 +142,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
         }
         next.delete('page');
         return next;
-      }),
+      }, { replace: options?.replace }),
     [setSearchParams],
   );
 

@@ -73,13 +73,21 @@ from sqlmodel import Session, select
 from apps.api.src.models.auth import Role, User
 
 
-def create_user(session, login: str, nome: str, role, password: str) -> User:
-    row = User(
+def new_user(login: str, nome: str, role, password: str, *,
+             oab_numero: str | None = None, oab_uf: str | None = None) -> User:
+    """Monta o User (senha já em hash) sem gravar: quem chama decide a transação."""
+    return User(
         login=login,
         nome=nome,
         role=role,
         senha_hash=hash_password(password),
+        oab_numero=oab_numero,
+        oab_uf=oab_uf,
     )
+
+
+def create_user(session, login: str, nome: str, role, password: str) -> User:
+    row = new_user(login, nome, role, password)
     session.add(row)
     session.commit()
     session.refresh(row)
