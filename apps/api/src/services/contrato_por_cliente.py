@@ -176,17 +176,19 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
 
     # 1. Régua 2 + "CONTRATADO" + texto do Escritório (cada parágrafo num bloco),
     # fechado pela régua 3 no mesmo bloco do último parágrafo (ou do título).
-    def contratado_heading(y):
+    def full_width_rule(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
+
+    def contratado_heading(y):
+        full_width_rule(y)
         _heading(p, y + _RULE_TO_HEADING, CONTRATADO_HEADING)
 
     flow.section(_AUTHOR_TO_RULE, contratado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
                  _paragraphs(p, textos.contratado), _BODY_LEADING + _PARAGRAPH_GAP,
                  empty_depth=_RULE_TO_HEADING,
-                 closing=(_CONTRATADO_TO_RULE,
-                          lambda y: p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)))
+                 closing_gap=_CONTRATADO_TO_RULE, draw_closing=full_width_rule)
 
-    # 3. "2 - O OBJETO DO CONTRATO" + quatro linhas.
+    # 2. "2 - O OBJETO DO CONTRATO" + quatro linhas.
     values = (objeto.rito, objeto.reclamado_nome, objeto.reclamado_documento, objeto.area)
 
     def objeto_block(y):
@@ -199,18 +201,18 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
     objeto_depth = _OBJETO_HEADING_TO_ROW + (len(OBJETO_LABELS) - 1) * _OBJETO_ROW_STEP
     flow.block(_RULE_TO_OBJETO, objeto_depth, objeto_block)
 
-    # 4. Seções 3 a 8, com os textos do Escritório.
+    # 3. Seções 3 a 8, com os textos do Escritório.
     gap = _OBJETO_TO_HEADING
     for heading, campo in CLAUSES:
         _section(flow, p, gap, heading, getattr(textos, campo))
         gap = _SECTION_TO_HEADING
 
-    # 9. Data.
+    # 4. Data.
     date_line = f"{PLACE}, {generated_at.strftime(_DATE_FORMAT)}"
     flow.block(_BODY_TO_DATE, 0,
                lambda y: p.text(CENTER_X, y, date_line, p.regular, _SMALL_SIZE, VALUE_GREY, "center"))
 
-    # 10-11. Assinaturas do Cliente e do advogado (linha + legendas em itálico).
+    # 5. Assinaturas do Cliente e do advogado (linha + legendas em itálico).
     def signature(captions) -> Callable[[float], None]:
         def draw(y):
             p.rule(_SIGNATURE_LEFT, _SIGNATURE_RIGHT, y, SIGNATURE_RULE_WIDTH)
@@ -225,7 +227,7 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
     flow.block(_CAPTION_TO_SIGNATURE, _SIGNATURE_TO_CAPTION + _CAPTION_LEADING,
                signature(advogado_captions))
 
-    # 12. Testemunhas (as duas num só bloco).
+    # 6. Testemunhas (as duas num só bloco).
     def witnesses(y):
         for i, label in enumerate(WITNESSES):
             wy = y + i * (_WITNESS_TO_CPF + _CPF_TO_WITNESS)

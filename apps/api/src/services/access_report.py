@@ -440,7 +440,8 @@ class Flow:
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
                 empty_depth: float = 0,
-                closing: tuple[float, Callable[[float], object]] | None = None) -> None:
+                closing_gap: float = 0,
+                draw_closing: Callable[[float], object] | None = None) -> None:
         """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
         abaixo do anterior.
@@ -449,9 +450,9 @@ class Flow:
         a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
         parágrafos, o bloco é só o título, com extensão `empty_depth`.
 
-        `closing` = (distância, desenho): fecho da seção (ex.: uma régua)
-        desenhado essa distância abaixo da última linha base, no mesmo bloco
-        do último parágrafo (ou do título), para nunca abrir uma página sozinho.
+        `draw_closing(y)`, se dado, desenha o fecho da seção (ex.: uma régua)
+        `closing_gap` abaixo da última linha base, no mesmo bloco do último
+        parágrafo (ou do título), para nunca abrir uma página sozinho.
         """
         first, *rest = paragraphs or [None]
 
@@ -462,8 +463,7 @@ class Flow:
 
         blocks = [(gap, body_offset + first.depth if first is not None else empty_depth, head)]
         blocks += [(paragraph_gap, paragraph.depth, paragraph.draw) for paragraph in rest]
-        if closing is not None:
-            closing_gap, draw_closing = closing
+        if draw_closing is not None:
             last_gap, last_depth, draw_last = blocks[-1]
 
             def last_with_closing(y):
