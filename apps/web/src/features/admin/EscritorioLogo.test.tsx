@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
-import { EscritorioLogo } from './EscritorioLogo';
+import { EscritorioLogoNaEdicao } from './EscritorioLogo';
 import { Sidebar } from '../../layout/Sidebar';
 import { OfficeProvider } from '../../contexts/OfficeContext';
 import { useAuth } from '../auth/useAuth';
@@ -54,7 +54,7 @@ const renderComSidebar = (escritorio: { logo_url: string | null; updated_at: str
           <MemoryRouter>
             <OfficeProvider>
               <Sidebar>
-                <EscritorioLogo escritorioId="esc-1" logoUrl={escritorio.logo_url} updatedAt={escritorio.updated_at} />
+                <EscritorioLogoNaEdicao escritorioId="esc-1" logoUrl={escritorio.logo_url} updatedAt={escritorio.updated_at} />
               </Sidebar>
             </OfficeProvider>
           </MemoryRouter>
