@@ -9,7 +9,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
-import { Button } from '../../ui/Button';
+import { Button, buttonClassName } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
@@ -93,7 +93,7 @@ export const AdminEscritorios: React.FC = () => {
       header: 'Ações',
       cell: (e) => (
         <div className="flex gap-2">
-          <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className="underline text-primary">Editar</Link>
+          <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className={buttonClassName('ghost')}>Editar</Link>
           <Button type="button" variant="ghost" className="text-error" onClick={() => excluir(e)}>Excluir</Button>
         </div>
       ),
