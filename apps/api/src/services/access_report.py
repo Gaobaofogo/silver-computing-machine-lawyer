@@ -334,23 +334,20 @@ def draw_cliente_block(p: Page, style: FieldStyle, label_rows_y: Sequence[float]
 class BaselineParagraph:
     """Parágrafo do ReportLab posicionado pela primeira linha base.
 
-    `bullet` (opcional) é desenhado em `bullet_indent` com o texto recuado
-    `left_indent`, ambos relativos a `x`. `depth` é a extensão abaixo da
-    primeira linha base; `lines`, o número de linhas.
+    `depth` é a extensão abaixo da primeira linha base; `lines`, o número de
+    linhas.
     """
 
     def __init__(self, p: Page, markup: str, *, x: float, width: float, size: float,
-                 leading: float, alignment=TA_JUSTIFY, bullet: str | None = None,
-                 left_indent: float = 0, bullet_indent: float = 0):
+                 leading: float, alignment=TA_JUSTIFY):
         style = ParagraphStyle(
             "body", fontName=p.regular, fontSize=size, leading=leading,
-            alignment=alignment, textColor=black, leftIndent=left_indent,
-            bulletIndent=bullet_indent, bulletFontName=p.regular, bulletFontSize=size,
+            alignment=alignment, textColor=black,
         )
         self._p = p
         self._x = x
         self._size = size
-        self._para = Paragraph(markup, style, bulletText=bullet)
+        self._para = Paragraph(markup, style)
         _, self._height = self._para.wrap(width, PAGE_H)
         self.lines = max(len(self._para.blPara.lines), 1)
         self.depth = self._height - leading
@@ -375,16 +372,6 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
     p.text(left_x, number_y, left_text, p.regular, FOOTER_SIZE, VALUE_GREY)
     p.text(number_right, number_y, f"Página {page} de {total}",
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
-
-
-# --- Textos comuns da Procuração e do Contrato -------------------------------
-# Parágrafo de acordo que segue o texto do Outorgado/Contratado nos dois
-# relatórios (palavra por palavra do Access; erros mantidos de propósito).
-AGREEMENT_TEXT = (
-    "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
-    "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
-    "e sucessores:"
-)
 
 
 def text_paragraphs(texto: str | None) -> list[str]:
@@ -452,7 +439,9 @@ class Flow:
 
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
-                empty_depth: float = 0) -> None:
+                empty_depth: float = 0,
+                closing_gap: float = 0,
+                draw_closing: Callable[[float], object] | None = None) -> None:
         """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
         abaixo do anterior.
@@ -460,6 +449,10 @@ class Flow:
         `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
         a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
         parágrafos, o bloco é só o título, com extensão `empty_depth`.
+
+        `draw_closing(y)`, se dado, desenha o fecho da seção (ex.: uma régua)
+        `closing_gap` abaixo da última linha base, no mesmo bloco do último
+        parágrafo (ou do título), para nunca abrir uma página sozinho.
         """
         first, *rest = paragraphs or [None]
 
@@ -468,9 +461,18 @@ class Flow:
             if first is not None:
                 first.draw(y + body_offset)
 
-        self.block(gap, body_offset + first.depth if first is not None else empty_depth, head)
-        for paragraph in rest:
-            self.block(paragraph_gap, paragraph.depth, paragraph.draw)
+        blocks = [(gap, body_offset + first.depth if first is not None else empty_depth, head)]
+        blocks += [(paragraph_gap, paragraph.depth, paragraph.draw) for paragraph in rest]
+        if draw_closing is not None:
+            last_gap, last_depth, draw_last = blocks[-1]
+
+            def last_with_closing(y):
+                draw_last(y)
+                draw_closing(y + last_depth + closing_gap)
+
+            blocks[-1] = (last_gap, last_depth + closing_gap, last_with_closing)
+        for block_gap, depth, draw in blocks:
+            self.block(block_gap, depth, draw)
 
 
 def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], int]) -> bytes:
