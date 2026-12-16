@@ -1,55 +1,81 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
+import { TYPING_DEBOUNCE_MS } from './useDebounced';
 
-/** Itens por página das listas (ADR-0012). */
+/** Rows per list page (ADR-0012). */
 export const PAGE_SIZE = 20;
 
 export type EntityListFilters<K extends string> = Record<K, string>;
 
 export interface UseEntityListOptions<TRow, TBody, K extends string = string> {
-  /** Caminho da API, ex.: `/clientes`. */
+  /** API path, e.g. `/clientes`. */
   endpoint: string;
   /**
-   * Filtros (inclui a busca) lidos/escritos na URL. Cada nome é ao mesmo tempo a
-   * chave na query string da página e o parâmetro enviado à API.
+   * Filters (search included) read from and written to the URL. Each name is both
+   * the page's query string key and the parameter sent to the API.
    */
   filters: readonly K[];
-  /** Extrai as linhas do envelope da API, ex.: `(b) => b.clientes`. */
+  /** Extracts the rows from the API envelope, e.g. `(b) => b.clientes`. */
   selectRows: (body: TBody) => TRow[];
   /**
-   * `server` (padrão): a API filtra e pagina (`limit`/`offset`, lê `total`).
-   * `client`: busca tudo uma vez e filtra/pagina em memória (listas de admin pequenas).
+   * `server` (default): the API filters and paginates (`limit`/`offset`, reads `total`).
+   * `client`: fetches everything once and filters/paginates in memory (small admin lists).
    */
   mode?: 'server' | 'client';
-  /** Modo cliente: predicado de filtro em memória. Sem ele, nada é filtrado. */
+  /** Client mode: in-memory filter predicate. Without it, nothing is filtered. */
   matches?: (row: TRow, filters: EntityListFilters<K>) => boolean;
-  /** `false` não busca a lista (ex.: falta o contexto do endpoint). Padrão `true`. */
+  /** `false` skips fetching (e.g. the endpoint's context is missing). Default `true`. */
   enabled?: boolean;
 }
 
 export interface EntityList<TRow, K extends string = string> {
   rows: TRow[];
-  /** Total de linhas após os filtros (todas as páginas). */
+  /** Row count after filtering (all pages). */
   total: number;
-  /** Página atual, começando em 1. */
+  /** Current page, starting at 1. */
   page: number;
   pageCount: number;
   isLoading: boolean;
   error: unknown;
   filters: EntityListFilters<K>;
   /**
-   * Altera filtros (valor vazio remove da URL) e volta para a página 1. Com
-   * `{ replace: true }` troca a entrada atual do histórico em vez de empilhar
-   * outra (filtro a cada tecla).
+   * Changes filters (an empty value removes it from the URL) and goes back to
+   * page 1. Cancels pending edits. With `{ replace: true }` it replaces the
+   * current history entry instead of pushing a new one.
    */
   setFilters: (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => void;
-  /** Remove todos os filtros e volta para a página 1. */
-  clearFilters: () => void;
+  /** Removes every filter and goes back to page 1. Cancels pending edits; takes `{ replace }` like `setFilters`. */
+  clearFilters: (options?: { replace?: boolean }) => void;
+  /**
+   * Values the filter fields show: equal to `filters` (URL), except while a typed
+   * value waits for the pause of `editFilters(..., { debounce: true })`.
+   */
+  filterInputs: EntityListFilters<K>;
+  /**
+   * Edits filters from the fields and updates `filterInputs` at once. Without
+   * `debounce`, writes these changes plus any pending ones to the URL right away
+   * (replace, page 1). With `debounce: true`, writes them once no other debounced
+   * edit arrives for `TYPING_DEBOUNCE_MS`.
+   */
+  editFilters: (changes: Partial<EntityListFilters<K>>, options?: { debounce?: boolean }) => void;
+  /** Writes pending edits to the URL now (Enter in the filter form). */
+  flushFilters: () => void;
+  /**
+   * Props to spread on the filter `<form>`: submit and Enter in a text input flush
+   * pending edits instead of a native submit; native validation is off.
+   */
+  filterFormProps: FilterFormProps;
   setPage: (page: number) => void;
-  /** Todas as linhas filtradas, independente da página (exportação). */
+  /** Every filtered row, regardless of page (export). */
   fetchAll: () => Promise<TRow[]>;
+}
+
+export interface FilterFormProps {
+  onSubmit: (e: FormEvent<HTMLFormElement>) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLFormElement>) => void;
+  noValidate: true;
 }
 
 type Envelope = { total?: number };
@@ -60,8 +86,8 @@ const queryString = (params: URLSearchParams) => {
 };
 
 /**
- * useEntityList — estado de uma tela de lista guardado na URL (filtros, busca e
- * `page`), com a busca via TanStack Query. Ver ADR-0012.
+ * useEntityList — a list screen's state kept in the URL (filters, search and
+ * `page`), fetched through TanStack Query. See ADR-0012.
  */
 export function useEntityList<TRow, TBody, K extends string = string>(
   options: UseEntityListOptions<TRow, TBody, K>,
@@ -72,7 +98,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   const filterKey = filterNames.map((name) => `${name}=${searchParams.get(name) ?? ''}`).join('&');
   const filters = useMemo(
     () => Object.fromEntries(filterNames.map((name) => [name, searchParams.get(name) ?? ''])) as EntityListFilters<K>,
-    // filterKey resume os valores lidos da URL: o objeto só muda quando eles mudam.
+    // filterKey sums up the values read from the URL: the object changes only when they do.
     [filterKey],
   );
   const parsedPage = Number(searchParams.get('page'));
@@ -84,7 +110,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     return params;
   }, [filterNames, filters]);
 
-  /** Busca a página e recusa uma resposta sem a lista (ex.: HTML), que viraria `undefined` nas telas. */
+  /** Fetches a page and rejects a response without the list (e.g. HTML), which would reach the screens as `undefined`. */
   const fetchList = async <T extends TBody>(path: string): Promise<T> => {
     const body = await apiFetch<T>(path);
     let rows: unknown;
@@ -132,8 +158,39 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   }
   const active = isServer ? serverQuery : clientQuery;
 
-  const setFilters = useCallback(
-    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) =>
+  // Field edits not yet written to the URL (typed text waiting for the pause).
+  const [pending, setPending] = useState<Partial<EntityListFilters<K>>>({});
+  const pendingRef = useRef<Partial<EntityListFilters<K>>>({});
+  const timerRef = useRef<ReturnType<typeof setTimeout>>();
+  const cancelPending = useCallback(() => {
+    clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+    if (Object.keys(pendingRef.current).length === 0) return;
+    pendingRef.current = {};
+    setPending({});
+  }, []);
+  const filterInputs = useMemo(() => ({ ...filters, ...pending }) as EntityListFilters<K>, [filters, pending]);
+
+  // Filter key of the hook's own last URL write. The effect below uses it to tell
+  // our writes apart from external ones: a keystroke typed between our write and
+  // the effect must survive, so only external changes cancel pending values.
+  const writtenKeyRef = useRef<string>();
+
+  // When the URL's filters change from outside (Back/Forward, a link), the fields
+  // follow the URL again and nothing pending is applied later. Our own writes
+  // already cancelled at call time (setFilters/clearFilters), so they are skipped.
+  useEffect(() => {
+    const ownWrite = writtenKeyRef.current === filterKey;
+    writtenKeyRef.current = undefined;
+    if (!ownWrite) cancelPending();
+  }, [filterKey, cancelPending]);
+  // On unmount, drop the timer so nothing is written afterwards.
+  useEffect(() => cancelPending, [cancelPending]);
+
+  // Writes filter changes to the URL (empty value removes the param), back to page 1,
+  // and records the resulting filter key as our own write.
+  const writeFilters = useCallback(
+    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         for (const [name, value] of Object.entries(changes) as [string, string | undefined][]) {
@@ -141,20 +198,71 @@ export function useEntityList<TRow, TBody, K extends string = string>(
           else next.delete(name);
         }
         next.delete('page');
+        writtenKeyRef.current = filterNames.map((name) => `${name}=${next.get(name) ?? ''}`).join('&');
         return next;
-      }, { replace: options?.replace }),
-    [setSearchParams],
+      }, { replace: options?.replace });
+    },
+    [filterNames, setSearchParams],
+  );
+
+  const setFilters = useCallback(
+    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => {
+      cancelPending();
+      writeFilters(changes, options);
+    },
+    [cancelPending, writeFilters],
   );
 
   const clearFilters = useCallback(
-    () =>
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        for (const name of filterNames) next.delete(name);
-        next.delete('page');
-        return next;
-      }),
-    [filterNames, setSearchParams],
+    (options?: { replace?: boolean }) => {
+      cancelPending();
+      writeFilters(Object.fromEntries(filterNames.map((name) => [name, ''])) as Partial<EntityListFilters<K>>, options);
+    },
+    [cancelPending, filterNames, writeFilters],
+  );
+
+  // Applies pending values plus `changes` in a single URL write. Kept in a ref
+  // because the timer needs the latest setFilters: one from an older render would
+  // see that render's URL. Updated in a layout effect, not during render.
+  const applyRef = useRef<(changes: Partial<EntityListFilters<K>>) => void>(() => {});
+  useLayoutEffect(() => {
+    applyRef.current = (changes) => setFilters({ ...pendingRef.current, ...changes }, { replace: true });
+  });
+
+  const editFilters = useCallback(
+    (changes: Partial<EntityListFilters<K>>, options?: { debounce?: boolean }) => {
+      if (!options?.debounce) {
+        applyRef.current(changes);
+        return;
+      }
+      pendingRef.current = { ...pendingRef.current, ...changes };
+      setPending(pendingRef.current);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => applyRef.current({}), TYPING_DEBOUNCE_MS);
+    },
+    [],
+  );
+
+  const flushFilters = useCallback(() => {
+    if (Object.keys(pendingRef.current).length > 0) applyRef.current({});
+  }, []);
+
+  // Without a submit button and with several text inputs, the browser doesn't
+  // submit the form on Enter, so Enter is handled on keydown as well.
+  const filterFormProps = useMemo<FilterFormProps>(
+    () => ({
+      onSubmit: (e) => {
+        e.preventDefault();
+        flushFilters();
+      },
+      onKeyDown: (e) => {
+        if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
+        e.preventDefault();
+        flushFilters();
+      },
+      noValidate: true,
+    }),
+    [flushFilters],
   );
 
   const setPage = useCallback(
@@ -183,6 +291,10 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     filters,
     setFilters,
     clearFilters,
+    filterInputs,
+    editFilters,
+    flushFilters,
+    filterFormProps,
     setPage,
     fetchAll,
   };

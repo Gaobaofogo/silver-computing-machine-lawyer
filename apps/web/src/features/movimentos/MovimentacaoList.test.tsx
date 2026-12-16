@@ -1,6 +1,6 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import App from '../../App';
@@ -40,8 +40,38 @@ const renderList = (url = '/movimentacoes') => {
   );
 };
 
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderListAfterHome = (url: string) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+        <Routes>
+          <Route path="/inicio" element={<div>inicio-page</div>} />
+          <Route path="/movimentacoes" element={<><MovimentacaoList /><LocationProbe /><Back /></>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+};
+
 const fetchedUrls = (): string[] =>
   vi.mocked(global.fetch).mock.calls.map(([u]) => decodeURIComponent(String(u)));
+const movimentosUrls = () => fetchedUrls().filter((u) => u.startsWith('/movimentos'));
+
+// Liga timers falsos depois da primeira carga; `shouldAdvanceTime` mantém o waitFor funcionando.
+const withFakeTimers = async (fn: () => Promise<void>) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await fn();
+  } finally {
+    vi.useRealTimers();
+  }
+};
 
 beforeEach(() => {
   appQueryClient.clear();
@@ -96,14 +126,96 @@ describe('MovimentacaoList', () => {
     expect(screen.queryByRole('button', { name: 'Exportar PDF' })).not.toBeInTheDocument();
   });
 
+  test('não tem botão Filtrar; o formulário de filtros continua acessível', async () => {
+    renderList();
+    await screen.findByText('Sentença');
+    expect(screen.queryByRole('button', { name: /filtrar/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Filtros' })).toBeInTheDocument();
+  });
+
   test('a busca é enviada à API, grava na URL e aparece como filtro ativo', async () => {
     renderList('/movimentacoes?page=2');
     await screen.findByText('Sentença');
-    fireEvent.change(screen.getByLabelText('Buscar movimentações'), { target: { value: 'sentença' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/movimentacoes?busca=sentença'));
+    const campo = screen.getByLabelText('Buscar movimentações');
+    fireEvent.change(campo, { target: { value: 'sentença' } });
+    expect(screen.queryByRole('button', { name: 'Remover Busca: sentença' })).not.toBeInTheDocument();
+    const enter = fireEvent.keyDown(campo, { key: 'Enter' });
+    expect(enter).toBe(false);
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes\?busca=sentença$/);
     await waitFor(() => expect(fetchedUrls()).toContain('/movimentos?busca=sentença&limit=20&offset=0'));
     expect(screen.getByRole('button', { name: 'Remover Busca: sentença' })).toBeInTheDocument();
+  });
+
+  test('digitar em Tipo só filtra após a pausa, com uma requisição e o chip aparecendo depois', async () => {
+    renderList('/movimentacoes?page=2');
+    await screen.findByText('Sentença');
+    await withFakeTimers(async () => {
+      const campo = screen.getByLabelText('Tipo');
+      for (const valor of ['P', 'Pe', 'Pet', 'Petição']) fireEvent.change(campo, { target: { value: valor } });
+      expect(campo).toHaveValue('Petição');
+      act(() => vi.advanceTimersByTime(250));
+      expect(movimentosUrls().filter((u) => u.includes('tipo='))).toEqual([]);
+      expect(screen.queryByRole('button', { name: 'Remover Tipo: Petição' })).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(50));
+      await waitFor(() =>
+        expect(movimentosUrls().filter((u) => u.includes('tipo='))).toEqual(['/movimentos?tipo=Petição&limit=20&offset=0']),
+      );
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes\?tipo=Petição$/);
+      expect(screen.getByRole('button', { name: 'Remover Tipo: Petição' })).toBeInTheDocument();
+    });
+  });
+
+  test('Enter em Tipo aplica na hora sem enviar o formulário', async () => {
+    renderList();
+    await screen.findByText('Sentença');
+    const campo = screen.getByLabelText('Tipo');
+    fireEvent.change(campo, { target: { value: 'Petição' } });
+    expect(fireEvent.keyDown(campo, { key: 'Enter' })).toBe(false);
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes\?tipo=Petição$/);
+    await waitFor(() => expect(fetchedUrls()).toContain('/movimentos?tipo=Petição&limit=20&offset=0'));
+  });
+
+  test('mudar uma data aplica na hora, volta à página 1 e leva junto o texto pendente', async () => {
+    renderList('/movimentacoes?page=2');
+    await screen.findByText('Sentença');
+    fireEvent.change(screen.getByLabelText('Data de'), { target: { value: '2026-11-01' } });
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes\?data_de=2026-11-01$/);
+    await waitFor(() => expect(fetchedUrls()).toContain('/movimentos?data_de=2026-11-01&limit=20&offset=0'));
+    fireEvent.change(screen.getByLabelText('Buscar movimentações'), { target: { value: 'sentença' } });
+    fireEvent.change(screen.getByLabelText('Data até'), { target: { value: '2026-11-30' } });
+    const params = Object.fromEntries(new URLSearchParams(screen.getByTestId('location').textContent!.split('?')[1]));
+    expect(params).toEqual({ busca: 'sentença', data_de: '2026-11-01', data_ate: '2026-11-30' });
+    await waitFor(() =>
+      expect(fetchedUrls()).toContain('/movimentos?busca=sentença&data_de=2026-11-01&data_ate=2026-11-30&limit=20&offset=0'),
+    );
+  });
+
+  test('remover um chip com texto pendente limpa os campos e o texto antigo não volta após a pausa', async () => {
+    renderList('/movimentacoes?tipo=Petição');
+    await screen.findByText('Sentença');
+    await withFakeTimers(async () => {
+      fireEvent.change(screen.getByLabelText('Buscar movimentações'), { target: { value: 'antigo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Remover Tipo: Petição' }));
+      expect(screen.getByLabelText('Tipo')).toHaveValue('');
+      expect(screen.getByLabelText('Buscar movimentações')).toHaveValue('');
+      act(() => vi.advanceTimersByTime(300));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+      expect(movimentosUrls().some((u) => u.includes('antigo'))).toBe(false);
+    });
+  });
+
+  test('Limpar filtros com texto pendente esvazia os campos e o texto antigo não volta após a pausa', async () => {
+    renderList('/movimentacoes?data_de=2026-11-01');
+    await screen.findByText('Sentença');
+    await withFakeTimers(async () => {
+      fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'antigo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+      expect(screen.getByLabelText('Tipo')).toHaveValue('');
+      expect(screen.getByLabelText('Data de')).toHaveValue('');
+      act(() => vi.advanceTimersByTime(300));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+      expect(movimentosUrls().some((u) => u.includes('antigo'))).toBe(false);
+    });
   });
 
   test('filtros iniciais vêm da URL e remover um filtro ativo o tira da URL', async () => {
@@ -117,6 +229,24 @@ describe('MovimentacaoList', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/movimentacoes?data_de=2026-11-01&data_ate=2026-11-30'));
     fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+  });
+
+  test('remover um chip troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderListAfterHome('/movimentacoes?tipo=Petição');
+    await screen.findByText('Sentença');
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Tipo: Petição' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderListAfterHome('/movimentacoes?tipo=Petição');
+    await screen.findByText('Sentença');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/movimentacoes$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {

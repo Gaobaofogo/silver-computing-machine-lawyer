@@ -1,15 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import type { LogAcesso, LogsResponse } from '../../types/api';
-import { Button } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
 
 // `busca` casa com a operação ou o path (backend: GET /admin/logs_acesso?busca=).
 const FILTERS = ['busca'] as const;
-type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectLogs = (body: LogsResponse) => body.logs;
 
@@ -29,13 +27,6 @@ const COLUMNS: DataTableColumn<LogAcesso>[] = [
 /** AdminAuditoria — log de acesso LGPD (ADR-0007), paginado no servidor, mais novo primeiro. */
 export const AdminAuditoria: React.FC = () => {
   const list = useEntityList({ endpoint: '/admin/logs_acesso', filters: FILTERS, selectRows: selectLogs });
-  const [form, setForm] = useState<Filtros>(list.filters);
-  useEffect(() => setForm(list.filters), [list.filters]);
-
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.setFilters(form);
-  };
 
   return (
     <section className="space-y-6">
@@ -44,10 +35,10 @@ export const AdminAuditoria: React.FC = () => {
         <p className="text-sm text-muted">Acessos a dados pessoais, do mais recente ao mais antigo.</p>
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
+      <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="auditoria-busca" label="Buscar (operação ou path)" placeholder="GET, /clientes…"
-               value={form.busca} onChange={(e) => setForm({ ...form, busca: e.target.value })} />
-        <Button type="submit" variant="primary">Filtrar</Button>
+               value={list.filterInputs.busca}
+               onChange={(e) => list.editFilters({ busca: e.target.value }, { debounce: true })} />
       </form>
 
       <DataTable

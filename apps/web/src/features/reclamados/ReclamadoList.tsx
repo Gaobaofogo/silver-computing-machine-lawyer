@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { controlClass } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
@@ -27,7 +27,6 @@ interface ReclamadosListResponse {
 }
 
 const FILTERS = ['tipo', 'nome', 'razao', 'cpf', 'cnpj'] as const;
-type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectReclamados = (body: ReclamadosListResponse) => body.reclamados;
 
@@ -38,14 +37,6 @@ const documento = (r: ReclamadoListItem) => (r.tipo === 'pj' ? r.cnpj : r.cpf) ?
 export const ReclamadoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/reclamados', filters: FILTERS, selectRows: selectReclamados });
-  // O formulário edita uma cópia dos filtros da URL; "Filtrar" os aplica (e volta à página 1).
-  const [form, setForm] = useState<Filtros>(list.filters);
-  useEffect(() => setForm(list.filters), [list.filters]);
-
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.setFilters(form);
-  };
 
   // Reclamado cujo relatório está sendo gerado agora; um por vez.
   const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
@@ -96,19 +87,19 @@ export const ReclamadoList: React.FC = () => {
         <p className="text-sm text-muted">Pessoas físicas e jurídicas reclamadas nos processos do escritório.</p>
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
+      {/* Tipo aplica na hora; os campos de texto, após a pausa de digitação. */}
+      <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <label className="text-sm font-medium text-secondary flex flex-col">Tipo
-          <select aria-label="Tipo" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} className={controlClass}>
+          <select aria-label="Tipo" value={list.filterInputs.tipo} onChange={(e) => list.editFilters({ tipo: e.target.value })} className={controlClass}>
             <option value="">Todos</option>
             <option value="pf">{reclamadoTipoLabel('pf')}</option>
             <option value="pj">{reclamadoTipoLabel('pj')}</option>
           </select>
         </label>
-        <Input id="nome" label="Nome" placeholder="Buscar por nome..." value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
-        <Input id="razao" label="Razão Social" placeholder="Buscar por razão social..." value={form.razao} onChange={(e) => setForm({ ...form, razao: e.target.value })} />
-        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} />
-        <Input id="cnpj" label="CNPJ" placeholder="Buscar por CNPJ..." value={form.cnpj} onChange={(e) => setForm({ ...form, cnpj: e.target.value })} />
-        <Button type="submit" variant="primary">Filtrar</Button>
+        <Input id="nome" label="Nome" placeholder="Buscar por nome..." value={list.filterInputs.nome} onChange={(e) => list.editFilters({ nome: e.target.value }, { debounce: true })} />
+        <Input id="razao" label="Razão Social" placeholder="Buscar por razão social..." value={list.filterInputs.razao} onChange={(e) => list.editFilters({ razao: e.target.value }, { debounce: true })} />
+        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={list.filterInputs.cpf} onChange={(e) => list.editFilters({ cpf: e.target.value }, { debounce: true })} />
+        <Input id="cnpj" label="CNPJ" placeholder="Buscar por CNPJ..." value={list.filterInputs.cnpj} onChange={(e) => list.editFilters({ cnpj: e.target.value }, { debounce: true })} />
       </form>
 
       {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}

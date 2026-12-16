@@ -5,14 +5,12 @@
  */
 import React, { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useDebounced } from '../../hooks/useDebounced';
+import { TYPING_DEBOUNCE_MS, useDebounced } from '../../hooks/useDebounced';
 import { apiFetch } from '../../lib/api';
 import { clienteLabel, reclamadoLabel } from '../../lib/format';
 import type { Cliente, Reclamado } from '../../types/api';
 import { Combobox, type ComboboxOption } from '../../ui/Combobox';
 
-/** Search delay while the user types. */
-const DEBOUNCE_MS = 300;
 /** Options per search. */
 const LIMIT = 20;
 
@@ -72,7 +70,7 @@ const labelNotFound = () => null;
 
 const PartyPicker: React.FC<PartyPickerProps & { config: PartyConfig }> = ({ value, onChange, config }) => {
   const [termo, setTermo] = useState('');
-  const debounced = useDebounced(termo.trim(), DEBOUNCE_MS);
+  const debounced = useDebounced(termo.trim(), TYPING_DEBOUNCE_MS);
 
   const opcoes = useQuery({
     queryKey: [config.queryKeyPrefix, 'opcoes-filtro', debounced],

@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import type { Movimento } from '../../types/api';
-import { Button } from '../../ui/Button';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
@@ -20,7 +19,6 @@ interface MovimentosListResponse {
 // campo no formulário, mas um link pode abrir a lista já filtrada por Processo.
 const FILTERS = ['busca', 'tipo', 'data_de', 'data_ate', 'processo_id'] as const;
 type FilterName = (typeof FILTERS)[number];
-type Filtros = Record<FilterName, string>;
 
 const FILTER_LABELS: Record<FilterName, string> = {
   busca: 'Busca',
@@ -42,21 +40,12 @@ const columns: DataTableColumn<Movimento>[] = [
 export const MovimentacaoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/movimentos', filters: FILTERS, selectRows: selectMovimentos });
-  // O formulário edita uma cópia dos filtros da URL; "Filtrar" os aplica (e volta à página 1).
-  const [form, setForm] = useState<Filtros>(list.filters);
-  useEffect(() => setForm(list.filters), [list.filters]);
-
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.setFilters(form);
-  };
-
   const activeFilters = FILTERS.filter((name) => list.filters[name]).map((name) => {
     const value = list.filters[name];
     const shown = name === 'data_de' || name === 'data_ate' ? formatDate(value) : value;
     return {
       label: `${FILTER_LABELS[name]}: ${shown}`,
-      onRemove: () => list.setFilters({ [name]: '' }),
+      onRemove: () => list.setFilters({ [name]: '' }, { replace: true }),
     };
   });
 
@@ -67,20 +56,20 @@ export const MovimentacaoList: React.FC = () => {
         <p className="text-sm text-muted">Movimentações dos processos do escritório, das mais recentes às mais antigas.</p>
       </div>
 
-      <form onSubmit={submit} className="space-y-4" aria-label="Filtros">
+      {/* Datas aplicam na hora (levando junto o texto pendente); texto espera a pausa. */}
+      <form {...list.filterFormProps} className="space-y-4" aria-label="Filtros">
         <ListToolbar
-          searchValue={form.busca}
-          onSearchChange={(busca) => setForm({ ...form, busca })}
+          searchValue={list.filterInputs.busca}
+          onSearchChange={(busca) => list.editFilters({ busca }, { debounce: true })}
           placeholder="Buscar por tipo, descrição ou número do processo..."
           ariaLabel="Buscar movimentações"
           activeFilters={activeFilters}
-          onClearFilters={list.clearFilters}
+          onClearFilters={() => list.clearFilters({ replace: true })}
         />
         <div className="flex flex-wrap items-end gap-4">
-          <Input id="mov-tipo" label="Tipo" placeholder="Ex.: Petição" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} />
-          <Input id="mov-data-de" label="Data de" type="date" value={form.data_de} onChange={(e) => setForm({ ...form, data_de: e.target.value })} />
-          <Input id="mov-data-ate" label="Data até" type="date" value={form.data_ate} onChange={(e) => setForm({ ...form, data_ate: e.target.value })} />
-          <Button type="submit" variant="primary">Filtrar</Button>
+          <Input id="mov-tipo" label="Tipo" placeholder="Ex.: Petição" value={list.filterInputs.tipo} onChange={(e) => list.editFilters({ tipo: e.target.value }, { debounce: true })} />
+          <Input id="mov-data-de" label="Data de" type="date" value={list.filterInputs.data_de} onChange={(e) => list.editFilters({ data_de: e.target.value })} />
+          <Input id="mov-data-ate" label="Data até" type="date" value={list.filterInputs.data_ate} onChange={(e) => list.editFilters({ data_ate: e.target.value })} />
         </div>
       </form>
 
