@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** Pausa de digitação antes de aplicar um texto (filtros das listas, buscas dos seletores). */
+/** Typing pause before a typed value is applied (list filters, picker searches). */
 export const TYPING_DEBOUNCE_MS = 300;
 
 /** `value` after it has stopped changing for `ms` milliseconds. */
