@@ -34,7 +34,7 @@ The backend draws the contract as a **fixed-position A4 portrait layout** that r
 2. **Title**: "CONTRATO DE PRESTAÇÃO DE SERVIÇOS ADVOCATÍCIOS", in bold grey capitals, centered, with **no** letter-spacing.
 3. **"1- DAS PARTES"**:
    - **"CONTRATANTE"**: the shared author block, with Informações do Autor / Estado Civil / Profissão, then Endereço / CPF, then Observações. Here Observações are the **Processo's**, not the Cliente's (see Implementation Decisions). A rule closes the block.
-   - **"CONTRATADO"**: the logged-in advogado's qualification sentence, then the fixed agreement paragraph. A rule closes the block.
+   - **"CONTRATADO"**: the logged-in advogado's qualification sentence, then the fixed agreement paragraph. A rule closes the block. _(Superseded by `procuracao-sem-textos-fixos`: the Contrato no longer prints the agreement paragraph; after "CONTRATADO" only the Escritório's `contratado` text prints, then rule 3.)_
 4. **"2 - O OBJETO DO CONTRATO"**: four label/value lines:
    - "O advogado prestará serviço para propor ação judicial de:" → Rito;
    - "A ser movida contra:" → Reclamado's name;
@@ -77,7 +77,7 @@ The backend draws the contract as a **fixed-position A4 portrait layout** that r
 16. As an advogado, I want empty optional fields (profissão, complemento, observações) left blank with labels kept and no "Não informado", so that the signed document looks clean.
 17. As an advogado, I want the CONTRATADO paragraph to qualify me by name (bold, upper case), OAB, and my Escritório's address, phone and e-mail, so that the hired lawyer is the one issuing the contract.
 18. As an advogado without a registered OAB, I want generation refused with "OAB do advogado não cadastrada", so that no contract is issued without a valid CONTRATADO.
-19. As an advogado, I want the fixed agreement paragraph ("As partes concordam…") word-for-word as in Access, so that the legal text doesn't drift.
+19. As an advogado, I want the fixed agreement paragraph ("As partes concordam…") word-for-word as in Access, so that the legal text doesn't drift. _(Superseded by `procuracao-sem-textos-fixos`: the Contrato no longer prints the agreement paragraph; after "CONTRATADO" only the Escritório's `contratado` text prints, then rule 3.)_
 20. As an advogado, I want "2 - O OBJETO DO CONTRATO" to state the Rito, the Reclamado's name, the Reclamado's CPF or CNPJ and the Área, so that the object of the engagement is unambiguous.
 21. As an advogado, I want the Reclamado's document decrypted and shown as `000.000.000-00` (pessoa física) or `00.000.000/0000-00` (pessoa jurídica), never as ciphertext, so that the contract is valid.
 22. As an advogado, I want a pessoa jurídica Reclamado identified by its razão social, so that the company is named correctly.
@@ -223,7 +223,7 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
 | "CONTRATANTE" | x 50, 205, regular 11, grey |
 | Author block | same columns as the Procuração (Estado Civil x 324, Profissão x 417, CPF x 433); label rows 223, 254.5, 286.5 (a row moves down when the previous one grew); label → value 14.5, value leading 12.1, last value line → next label ≥ 17 |
 | Rule 2 → "CONTRATADO" | rule 19.5 below the last Observações line, "CONTRATADO" 16.5 below it |
-| CONTRATADO body | x 50 → 557, regular 9.7, justified, leading 11.9; qualification 19.5 below "CONTRATADO"; agreement paragraph one leading + 6 below the qualification; rule 3 8.5 below the agreement paragraph |
+| CONTRATADO body | x 50 → 557, regular 9.7, justified, leading 11.9; qualification 19.5 below "CONTRATADO"; agreement paragraph one leading + 6 below the qualification; rule 3 8.5 below the agreement paragraph _(superseded by `procuracao-sem-textos-fixos`: no agreement paragraph; rule 3 is 8.5 below the last `contratado` line, or below "CONTRATADO" when it is empty)_ |
 | "2 - O OBJETO DO CONTRATO" | 18.5 below rule 3; first row 19 below the heading, four rows 15 apart; size 10; labels regular grey x 50, values bold x 303 |
 | Sections 3–6 | heading regular 11 grey, x 50; body regular 9.7, justified; 20 between a heading baseline and its first line; 20.5 from the last Objeto row to "3 - ATIVIDADE"; 23.5 between the end of a body and the next heading; 22 between paragraphs of one section |
 | Honorários table | x 46.5 → 555, column split 285; borders 0.5 `#262626`; fill `#E2EFD9`; top border 14 below the "Disposição…" line; cell text regular 9.2, leading 11.8, left column left-aligned, right column justified; padding 4; first baseline 12 below the top border, bottom border 5.2 below the last baseline (single-line row 17.2 high); rows grow with wrapped text, the shorter cell centered vertically |
@@ -239,7 +239,7 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
 
 - The author block grows with Observações. Everything after it is placed through the shared `Flow` as indivisible blocks:
   1. rule 2 + "CONTRATADO" + qualification;
-  2. agreement paragraph + rule 3;
+  2. agreement paragraph + rule 3; _(superseded by `procuracao-sem-textos-fixos`: no agreement paragraph; rule 3 joins the block of the last CONTRATADO paragraph, or of the heading when empty, so it never opens a page alone)_
   3. heading 2 + its four rows;
   4. each of sections 3, 4 and 5 (heading + body);
   5. heading 6 + intro line;

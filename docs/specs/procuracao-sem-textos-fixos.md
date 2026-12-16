@@ -3,7 +3,7 @@
 > **Status:** `ready-for-agent`
 > **Area:** backend only. The Procuração por Cliente layout (`GET /reports/procuracao/{id_cliente}`) and the Contrato por Cliente layout (`GET /reports/contrato/{id_cliente}?id_processo=…`). No schema, API contract or frontend change. Builds on `escritorio-logo-e-textos-de-relatorio` (the `outorgado` and `contratado` texts of the Escritório), `procuracao-por-cliente-access` and `contrato-por-cliente` (the Access layout replicas).
 >
-> **Progress:** the Procuração part is implemented (ticket `pstf-01`). The Contrato part (added later) is not.
+> **Progress:** the Procuração part is implemented (ticket `pstf-01`), and the Contrato part too (ticket `pstf-02`).
 
 ## Problem Statement
 

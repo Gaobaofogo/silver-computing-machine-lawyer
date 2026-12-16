@@ -554,9 +554,10 @@ def test_titulo_secoes_e_rotulos_do_objeto(pdf_referencia):
         assert rotulo in texto, rotulo
 
 
-def test_paragrafo_de_acordo_uma_vez_e_textos_fixos_antigos_nunca(pdf_referencia):
+def test_paragrafo_de_acordo_e_textos_fixos_antigos_nunca(pdf_referencia):
     texto = _normaliza(_texto(pdf_referencia.content))
-    assert texto.count(ACORDO) == 1
+    assert "As partes concordam" not in texto
+    assert _sem_espacos(ACORDO) not in _sem_espacos(texto)
     for antigo in TEXTOS_FIXOS_ANTIGOS:
         assert antigo not in texto, antigo[:40]
 
@@ -621,12 +622,12 @@ def test_contratado_vem_do_escritorio_sem_qualificacao_gerada(pdf_referencia):
     assert "JOEL MARTINS DE MACEDO FILHO" not in texto
     trechos = _trechos(pdf_referencia.content)
     assert (_posicao(trechos, "CONTRATADO") < _posicao(trechos, "DINIZ MACEDO ADVOGADOS,")
-            < _posicao(trechos, "As partes concordam"))
+            < _posicao(trechos, "2 - O OBJETO DO CONTRATO"))
 
 
 # Título de cada seção de texto → o que vem logo depois dela no contrato.
 _FIM_DA_SECAO = {
-    "CONTRATADO": "As partes concordam",
+    "CONTRATADO": "2 - O OBJETO DO CONTRATO",
     "3 - ATIVIDADE": "4 - DAS DESPESAS",
     "4 - DAS DESPESAS": "5 - ATOS PROCESSUAIS",
     "5 - ATOS PROCESSUAIS": "6 - HONORÁRIOS",
@@ -692,7 +693,7 @@ def test_escritorio_sem_nenhum_texto_imprime_todos_os_titulos(client_diniz):
     texto = _texto(r.content)
     for titulo in TITULOS_DE_SECAO:
         assert titulo in texto, titulo
-    assert _normaliza(ACORDO) in _normaliza(texto)
+    assert "As partes concordam" not in texto
     assert "Joel Martins de Macedo Filho\nOAB/RN - 1.851" in texto
 
 
@@ -794,6 +795,52 @@ def test_ordem_de_leitura(pdf_referencia):
     ]
     posicoes = [_posicao(trechos, f) for f in fragmentos]
     assert posicoes == sorted(posicoes), posicoes
+
+
+def _reguas(pdf_bytes):
+    """(página, y a partir do topo, largura) de cada linha horizontal desenhada."""
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    reguas = []
+    for n, page in enumerate(reader.pages, start=1):
+        altura = float(page.mediabox.height)
+        inicio = {}
+
+        def antes(op, args, cm, tm, n=n, altura=altura, inicio=inicio):
+            if op == b"m":
+                inicio["p"] = (float(args[0]), float(args[1]))
+            elif op == b"l" and "p" in inicio:
+                (x1, y1), x2, y2 = inicio["p"], float(args[0]), float(args[1])
+                if abs(y1 - y2) < 0.01:
+                    reguas.append((n, altura - (y1 * cm[3] + cm[5]), abs(x2 - x1)))
+
+        page.extract_text(visitor_operand_before=antes)
+    return reguas
+
+
+def _verifica_regua_que_fecha_as_partes(pdf):
+    """A régua que fecha "1- DAS PARTES" fica logo abaixo da última linha do
+    CONTRATADO (ou do título, sem texto), na mesma página, antes do objeto."""
+    trechos = _trechos(pdf)
+    inicio, objeto = _posicao(trechos, "CONTRATADO"), _posicao(trechos, "2 - O OBJETO DO CONTRATO")
+    ultima = max((n, y) for n, y, _, t in trechos
+                 if inicio <= (n, y) < objeto and not t.startswith("Página"))
+    # Réguas largas do conteúdo (a do rodapé fica abaixo de y 780).
+    reguas = [(n, y) for n, y, largura in _reguas(pdf) if largura > 500 and y < 780]
+    entre = [r for r in reguas if ultima < r < objeto]
+    assert len(entre) == 1, (ultima, objeto, reguas)
+    pagina, y = entre[0]
+    assert pagina == ultima[0]
+    assert 0 < y - ultima[1] < 15, (ultima, entre)
+
+
+@pytest.mark.parametrize("contratado", [CONTRATADO_TEXTO, None], ids=["preenchido", "nulo"])
+def test_regua_fecha_as_partes_logo_abaixo_do_contratado(client_diniz, contratado):
+    _define_textos(ESCRITORIO_A, contratado=contratado)
+    cid = _cliente_referencia(client_diniz)
+    r = _contrato(client_diniz, cid, _processo_referencia(cid))
+
+    assert r.status_code == 200, r.text
+    _verifica_regua_que_fecha_as_partes(r.content)
 
 
 def test_sem_valor_da_causa_autuacao_cifrado_nem_nao_informado(pdf_referencia):
@@ -1069,6 +1116,9 @@ def _verifica_paginacao(pdf, paragrafos=PARAGRAFOS_DO_ESCRITORIO):
         assert sum(t.count(legenda) for t in paginas) == 1, legenda
     assert sum(t.count("CPF:") for t in paginas) == 3
 
+    # A régua que fecha "1- DAS PARTES" nunca fica sozinha no topo de uma página.
+    _verifica_regua_que_fecha_as_partes(pdf)
+
     # Nada invade o rodapé.
     for n, y, _, t in _trechos(pdf):
         if not t.startswith("Página"):
@@ -1082,7 +1132,22 @@ def test_observacoes_de_2000_caracteres_levam_as_clausulas_para_a_pagina_2(clien
     paginas = _verifica_paginacao(pdf)
 
     assert len(paginas) == 2
-    assert "4 - DAS DESPESAS" in paginas[1]
+    assert "4 - DAS DESPESAS" in paginas[0]
+    assert "5 - ATOS PROCESSUAIS" in paginas[1]
+
+
+def test_regua_que_fecha_as_partes_passa_com_o_contratado_para_a_pagina_2(client_diniz):
+    # Ficha alta o bastante para o texto do Contratado caber na página 1, mas não
+    # ele com a régua que fecha "1- DAS PARTES": os dois passam juntos.
+    pdf = _contrato_com_observacoes(client_diniz, "linha\n" * 34)
+
+    _verifica_paginacao(pdf)
+    trechos = _trechos(pdf)
+    assert _posicao(trechos, "CONTRATADO")[0] == 2
+    assert _posicao(trechos, "DINIZ MACEDO ADVOGADOS,")[0] == 2
+    y_ultima_obs = max(y for n, y, _, t in trechos if n == 1 and t == "linha")
+    assert not any(n == 1 and y_ultima_obs < y < 780 and largura > 500
+                   for n, y, largura in _reguas(pdf))
 
 
 def test_secao_longa_quebra_pagina_entre_paragrafos(client_diniz):

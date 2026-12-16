@@ -374,17 +374,6 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
-# --- Texto do Contrato por Cliente -------------------------------------------
-# Parágrafo de acordo que segue o texto do Contratado, só no Contrato (a
-# Procuração deixou de imprimi-lo: spec procuracao-sem-textos-fixos). Palavra
-# por palavra do Access; erros mantidos de propósito.
-AGREEMENT_TEXT = (
-    "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
-    "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
-    "e sucessores:"
-)
-
-
 def text_paragraphs(texto: str | None) -> list[str]:
     """Texto do Escritório → parágrafos: uma linha por parágrafo, sem as linhas em branco.
 
@@ -450,7 +439,8 @@ class Flow:
 
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
-                empty_depth: float = 0) -> None:
+                empty_depth: float = 0,
+                closing: tuple[float, Callable[[float], object]] | None = None) -> None:
         """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
         abaixo do anterior.
@@ -458,6 +448,10 @@ class Flow:
         `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
         a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
         parágrafos, o bloco é só o título, com extensão `empty_depth`.
+
+        `closing` = (distância, desenho): fecho da seção (ex.: uma régua)
+        desenhado essa distância abaixo da última linha base, no mesmo bloco
+        do último parágrafo (ou do título), para nunca abrir uma página sozinho.
         """
         first, *rest = paragraphs or [None]
 
@@ -466,9 +460,19 @@ class Flow:
             if first is not None:
                 first.draw(y + body_offset)
 
-        self.block(gap, body_offset + first.depth if first is not None else empty_depth, head)
-        for paragraph in rest:
-            self.block(paragraph_gap, paragraph.depth, paragraph.draw)
+        blocks = [(gap, body_offset + first.depth if first is not None else empty_depth, head)]
+        blocks += [(paragraph_gap, paragraph.depth, paragraph.draw) for paragraph in rest]
+        if closing is not None:
+            closing_gap, draw_closing = closing
+            last_gap, last_depth, draw_last = blocks[-1]
+
+            def last_with_closing(y):
+                draw_last(y)
+                draw_closing(y + last_depth + closing_gap)
+
+            blocks[-1] = (last_gap, last_depth + closing_gap, last_with_closing)
+        for block_gap, depth, draw in blocks:
+            self.block(block_gap, depth, draw)
 
 
 def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], int]) -> bytes:

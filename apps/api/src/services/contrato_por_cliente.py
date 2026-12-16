@@ -3,9 +3,10 @@
 Só os textos fixos, a geometria (spec `docs/specs/contrato-por-cliente.md`; y
 medido a partir do TOPO da página, linhas base) e a função pública. Os corpos
 de CONTRATADO e das seções 3 a 8 são os textos do Escritório (`TextosContrato`).
-O advogado emissor só aparece na legenda da assinatura. As peças comuns
-(timbre, ficha, rodapé, paginação, fontes, parágrafo de acordo, DTOs) vêm de
-`access_report`.
+Depois de CONTRATADO vem só o texto do Escritório, sem parágrafo de acordo
+fixo (spec `procuracao-sem-textos-fixos`). O advogado emissor só aparece na
+legenda da assinatura. As peças comuns (timbre, ficha, rodapé, paginação,
+fontes, DTOs) vêm de `access_report`.
 
 `generate_contrato_por_cliente` recebe dados já formatados e decifrados: nunca
 vê o modelo ORM nem texto cifrado.
@@ -16,7 +17,6 @@ from functools import partial
 from xml.sax.saxutils import escape
 
 from apps.api.src.services.access_report import (
-    AGREEMENT_TEXT,
     CARLITO_FONT_DIR,
     CENTER_X,
     LABEL_GREY,
@@ -93,8 +93,8 @@ _BODY_LEADING = 11.9
 _AUTHOR_TO_RULE = 19.5  # última linha das Observações → régua 2
 _RULE_TO_HEADING = 16.5
 _HEADING_TO_BODY = 19.5
-_PARAGRAPH_GAP = 6  # entre parágrafos do CONTRATADO e até o parágrafo de acordo (além da entrelinha)
-_BODY_TO_RULE = 8.5  # parágrafo de acordo → régua 3
+_PARAGRAPH_GAP = 6  # entre parágrafos do CONTRATADO (além da entrelinha)
+_CONTRATADO_TO_RULE = 8.5  # última linha do CONTRATADO (ou o título, sem texto) → régua 3
 _RULE_TO_OBJETO = 18.5
 
 # "2 - O OBJETO DO CONTRATO".
@@ -174,23 +174,17 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
         draw_title=None, draw_footer=_footer,
     )
 
-    # 1. Régua 2 + "CONTRATADO" + texto do Escritório (cada parágrafo num bloco).
+    # 1. Régua 2 + "CONTRATADO" + texto do Escritório (cada parágrafo num bloco),
+    # fechado pela régua 3 no mesmo bloco do último parágrafo (ou do título).
     def contratado_heading(y):
         p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
         _heading(p, y + _RULE_TO_HEADING, CONTRATADO_HEADING)
 
     flow.section(_AUTHOR_TO_RULE, contratado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
                  _paragraphs(p, textos.contratado), _BODY_LEADING + _PARAGRAPH_GAP,
-                 empty_depth=_RULE_TO_HEADING)
-
-    # 2. Parágrafo de acordo + régua 3.
-    agreement = _body(p, escape(AGREEMENT_TEXT))
-
-    def agreement_block(y):
-        agreement.draw(y)
-        p.rule(LEFT_MARGIN, RIGHT_MARGIN, y + agreement.depth + _BODY_TO_RULE, THIN_RULE_WIDTH)
-
-    flow.block(_BODY_LEADING + _PARAGRAPH_GAP, agreement.depth + _BODY_TO_RULE, agreement_block)
+                 empty_depth=_RULE_TO_HEADING,
+                 closing=(_CONTRATADO_TO_RULE,
+                          lambda y: p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)))
 
     # 3. "2 - O OBJETO DO CONTRATO" + quatro linhas.
     values = (objeto.rito, objeto.reclamado_nome, objeto.reclamado_documento, objeto.area)
