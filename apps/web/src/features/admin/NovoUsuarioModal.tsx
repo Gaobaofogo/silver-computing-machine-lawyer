@@ -13,6 +13,8 @@ import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
 import { useCurrentOffice, type Office, type Vinculo } from '../../contexts/OfficeContext';
+import { validarSenhaPolitica } from '../../lib/validators';
+import { SenhaPolicyChecklist } from './SenhaPolicyChecklist';
 
 type Role = UserOut['role'];
 interface FormValues { login: string; nome: string; role: Role; password: string; oab_numero: string; oab_uf: string }
@@ -116,7 +118,8 @@ export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, o
             <Field name="login" id="novo-usuario-login" label="Login" required autoComplete="off" />
             <Field name="nome" id="novo-usuario-nome" label="Nome" required />
             <SelectField name="role" id="novo-usuario-role" label="Papel" options={ROLE_OPTIONS} />
-            <Field name="password" id="novo-usuario-senha" label="Senha" type="password" required autoComplete="new-password" />
+            <Field name="password" id="novo-usuario-senha" label="Senha" type="password" required autoComplete="new-password"
+              rules={{ validate: { politica: validarSenhaPolitica } }} hint={<SenhaPolicyChecklist name="password" />} />
             {role === 'advogado' && (
               <>
                 <Field name="oab_numero" id="novo-usuario-oab-numero" label="OAB nº" required maxLength={20} />

@@ -111,9 +111,9 @@ export function FieldShell({
         'aria-describedby': describedBy,
       })}
       {hint && (
-        <p id={hintId} className="text-xs text-muted">
+        <div id={hintId} className="text-xs text-muted">
           {hint}
-        </p>
+        </div>
       )}
       {errorText && (
         <p id={errorId} role="alert" className="text-sm text-error">
