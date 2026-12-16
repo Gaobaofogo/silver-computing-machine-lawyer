@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
@@ -46,8 +46,8 @@ export interface EntityList<TRow, K extends string = string> {
    * outra (filtro a cada tecla).
    */
   setFilters: (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => void;
-  /** Remove todos os filtros e volta para a página 1. */
-  clearFilters: () => void;
+  /** Remove todos os filtros e volta para a página 1. Aceita `{ replace: true }` como `setFilters`. */
+  clearFilters: (options?: { replace?: boolean }) => void;
   /**
    * Valores que os campos de filtro mostram: iguais a `filters` (URL), exceto
    * enquanto um valor digitado espera a pausa de `editFilters(..., { debounce: true })`.
@@ -147,7 +147,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   }
   const active = isServer ? serverQuery : clientQuery;
 
-  // Edições dos campos ainda não aplicadas na URL (texto esperando a pausa).
+  // Field edits not yet written to the URL (typed text waiting for the pause).
   const [pending, setPending] = useState<Partial<EntityListFilters<K>>>({});
   const pendingRef = useRef<Partial<EntityListFilters<K>>>({});
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -160,14 +160,26 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   }, []);
   const filterInputs = useMemo(() => ({ ...filters, ...pending }) as EntityListFilters<K>, [filters, pending]);
 
-  // Filtros mudaram na URL (Voltar, link, setFilters, aplicação das pendentes):
-  // os campos voltam a mostrar a URL. Ao desmontar, nada fica para gravar depois.
-  useEffect(() => cancelPending(), [filterKey, cancelPending]);
+  // Filter key of the hook's own last URL write. The effect below uses it to tell
+  // our writes apart from external ones: a keystroke typed between our write and
+  // the effect must survive, so only external changes cancel pending values.
+  const writtenKeyRef = useRef<string>();
+
+  // When the URL's filters change from outside (Back/Forward, a link), the fields
+  // follow the URL again and nothing pending is applied later. Our own writes
+  // already cancelled at call time (setFilters/clearFilters), so they are skipped.
+  useEffect(() => {
+    const ownWrite = writtenKeyRef.current === filterKey;
+    writtenKeyRef.current = undefined;
+    if (!ownWrite) cancelPending();
+  }, [filterKey, cancelPending]);
+  // On unmount, drop the timer so nothing is written afterwards.
   useEffect(() => cancelPending, [cancelPending]);
 
-  const setFilters = useCallback(
+  // Writes filter changes to the URL (empty value removes the param), back to page 1,
+  // and records the resulting filter key as our own write.
+  const writeFilters = useCallback(
     (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => {
-      cancelPending();
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         for (const [name, value] of Object.entries(changes) as [string, string | undefined][]) {
@@ -175,26 +187,36 @@ export function useEntityList<TRow, TBody, K extends string = string>(
           else next.delete(name);
         }
         next.delete('page');
+        writtenKeyRef.current = filterNames.map((name) => `${name}=${next.get(name) ?? ''}`).join('&');
         return next;
       }, { replace: options?.replace });
     },
-    [cancelPending, setSearchParams],
+    [filterNames, setSearchParams],
   );
 
-  const clearFilters = useCallback(() => {
-    cancelPending();
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      for (const name of filterNames) next.delete(name);
-      next.delete('page');
-      return next;
-    });
-  }, [cancelPending, filterNames, setSearchParams]);
+  const setFilters = useCallback(
+    (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => {
+      cancelPending();
+      writeFilters(changes, options);
+    },
+    [cancelPending, writeFilters],
+  );
 
-  // Aplica as pendentes + `changes` numa só escrita na URL. Via ref porque o timer
-  // precisa do setFilters atual: o de um render antigo enxerga a URL daquele render.
+  const clearFilters = useCallback(
+    (options?: { replace?: boolean }) => {
+      cancelPending();
+      writeFilters(Object.fromEntries(filterNames.map((name) => [name, ''])) as Partial<EntityListFilters<K>>, options);
+    },
+    [cancelPending, filterNames, writeFilters],
+  );
+
+  // Applies pending values plus `changes` in a single URL write. Kept in a ref
+  // because the timer needs the latest setFilters: one from an older render would
+  // see that render's URL. Updated in a layout effect, not during render.
   const applyRef = useRef<(changes: Partial<EntityListFilters<K>>) => void>(() => {});
-  applyRef.current = (changes) => setFilters({ ...pendingRef.current, ...changes }, { replace: true });
+  useLayoutEffect(() => {
+    applyRef.current = (changes) => setFilters({ ...pendingRef.current, ...changes }, { replace: true });
+  });
 
   const editFilters = useCallback(
     (changes: Partial<EntityListFilters<K>>, options?: { debounce?: boolean }) => {

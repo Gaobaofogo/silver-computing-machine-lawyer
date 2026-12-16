@@ -279,6 +279,21 @@ describe('useEntityList — filtros instantâneos', () => {
     expect(result.current.location.search).toBe('?nome=Bia&status=Ativo');
   });
 
+  test('tecla digitada logo após a pausa aplicar o texto não se perde e é aplicada após a própria pausa', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'Bi' }, { debounce: true }));
+    // O timer grava `Bi` na URL; antes do React reagir à nova URL, chega outra tecla.
+    act(() => {
+      vi.advanceTimersByTime(300);
+      result.current.list.editFilters({ nome: 'Bia' }, { debounce: true });
+    });
+    expect(result.current.location.search).toBe('?nome=Bi');
+    expect(result.current.list.filterInputs.nome).toBe('Bia');
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.location.search).toBe('?nome=Bia');
+    expect(result.current.list.filters.nome).toBe('Bia');
+  });
+
   test('flushFilters aplica o texto pendente na hora', () => {
     const { result } = setupHistory();
     act(() => result.current.list.editFilters({ nome: 'Bia' }, { debounce: true }));
