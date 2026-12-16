@@ -31,7 +31,7 @@ Reescrever a geração da Procuração por Cliente como um **layout de posição
 4. **Seção "2 - OUTORGADO"**, em três partes:
    - **Qualificação do outorgado**: o **advogado logado** que gera o documento, com o nome em negrito, a OAB, o endereço profissional, o telefone e o e-mail. O texto é montado a partir do seu cadastro de usuário (`User`) e do seu Escritório.
    - **Parágrafo de acordo**: "As partes concordam…", texto fixo.
-   - **Lista de poderes**: oito itens com marcador, texto fixo, idêntico ao do Access.
+   - **Lista de poderes**: oito itens com marcador, texto fixo, idêntico ao do Access. _(Superseded by `procuracao-sem-textos-fixos`: the Procuração no longer prints the agreement paragraph nor the fixed powers; the body after "2 - OUTORGADO" is only the Escritório's `outorgado` text.)_
 5. **Local e data/hora**, centralizado: "Mossoró - RN, DD/MM/AAAA HH:MM:SS", no horário de `America/Fortaleza`.
 6. **Assinatura**: uma linha centralizada e, abaixo dela, o nome do Cliente em itálico.
 7. **Rodapé de página**: uma régua e "Página X de Y" alinhado à direita.
@@ -157,6 +157,7 @@ Os dados do Cliente chegam ao layout já descriptografados e formatados. O timbr
   - The module never sees the ORM model or ciphertext.
 - **Fixed texts**, word-for-word from the reference PDF (the "OUTORGADO" body is an image there, transcribed here). They mention "os Outorgados" in the plural; they are kept as is (see Further Notes):
   - Section headings: `1 - OUTORGANTE`, `2 - OUTORGADO`.
+  - _Superseded by `procuracao-sem-textos-fixos`: the agreement paragraph and the powers below are no longer printed in the Procuração (kept here as the original Access wording)._
   - Agreement paragraph: "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros e sucessores:"
   - Powers, one bullet each:
     1. "Pelo presente instrumento particular de procuração passada nesta cidade de Mossoró, Município do RN, o (a) outorgante acima qualificado (a) firmando esta, de seu próprio punho, constitui e nomeia os Outorgados, supramencionados, como seus procuradores e advogados, a quem concede todos os amplos poderes da cláusula “ad-judicia” e “extra-judicia”, para o foro em geral. Inclusive representar o outorgante, perante cartórios e prefeitura, ficam aqui considerados, bem como, declarar hipossuficiência financeira, requerendo o reconhecimento dessa condição em juízo ou fora dele. A procuração, assim firmada dará poderes adicionais para:"

@@ -377,9 +377,10 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
-# --- Textos comuns da Procuração e do Contrato -------------------------------
-# Parágrafo de acordo que segue o texto do Outorgado/Contratado nos dois
-# relatórios (palavra por palavra do Access; erros mantidos de propósito).
+# --- Texto do Contrato por Cliente -------------------------------------------
+# Parágrafo de acordo que segue o texto do Contratado, só no Contrato (a
+# Procuração deixou de imprimi-lo: spec procuracao-sem-textos-fixos). Palavra
+# por palavra do Access; erros mantidos de propósito.
 AGREEMENT_TEXT = (
     "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
     "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
