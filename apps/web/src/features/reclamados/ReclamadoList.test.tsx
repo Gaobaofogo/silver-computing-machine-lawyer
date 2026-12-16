@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ReclamadoList } from './ReclamadoList';
@@ -36,6 +36,25 @@ const renderList = (url = '/reclamados') => {
 const DetailProbe: React.FC = () => {
   const location = useLocation();
   return <div>detalhe-reclamado-page {location.pathname}</div>;
+};
+
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderListAfterHome = (url: string) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+        <Routes>
+          <Route path="/inicio" element={<div>inicio-page</div>} />
+          <Route path="/reclamados" element={<><ReclamadoList /><LocationProbe /><Back /></>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
 };
 
 const fetchedUrls = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => decodeURIComponent(String(c[0])));
@@ -176,6 +195,52 @@ describe('ReclamadoList', () => {
     fireEvent.change(campo, { target: { value: '' } });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/reclamados$/), { timeout: 2000 });
     await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?limit=20&offset=0'));
+  });
+
+  test('Limpar filtros fica visível e habilitado mesmo sem filtro', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeEnabled();
+  });
+
+  test('Limpar filtros esvazia todos os campos, pede a lista sem filtro a partir da página 1 e limpa a URL', async () => {
+    renderList('/reclamados?tipo=pj&nome=Silva&razao=XYZ&cpf=411&cnpj=11.222&page=2');
+    await screen.findByText('João da Silva');
+    (global.fetch as any).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByLabelText(/^Tipo$/i)).toHaveDisplayValue('Todos');
+    expect(screen.getByLabelText(/^Nome$/i)).toHaveValue('');
+    expect(screen.getByLabelText(/^Razão Social$/i)).toHaveValue('');
+    expect(screen.getByLabelText(/^CPF$/i)).toHaveValue('');
+    expect(screen.getByLabelText(/^CNPJ$/i)).toHaveValue('');
+    await waitFor(() => expect(fetchedUrls()).toEqual(['/reclamados?limit=20&offset=0']));
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/reclamados$/);
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderListAfterHome('/reclamados?tipo=pf');
+    await screen.findByText('João da Silva');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/reclamados$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+  });
+
+  test('Limpar filtros com nome pendente esvazia o campo e o nome antigo não volta após a pausa', async () => {
+    renderList('/reclamados?tipo=pf');
+    await screen.findByText('João da Silva');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.change(screen.getByLabelText(/^Nome$/i), { target: { value: 'antigo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+      expect(screen.getByLabelText(/^Nome$/i)).toHaveValue('');
+      act(() => { vi.advanceTimersByTime(300); });
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/reclamados$/));
+      expect(screen.getByLabelText(/^Nome$/i)).toHaveValue('');
+      expect(fetchedUrls().some((u) => u.includes('antigo'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {
