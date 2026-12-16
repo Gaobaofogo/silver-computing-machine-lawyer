@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
@@ -90,20 +90,92 @@ describe('ReclamadoList', () => {
     expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 2 de 3');
   });
 
+  test('não tem botão Filtrar; o formulário de filtros continua acessível', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    expect(screen.queryByRole('button', { name: /filtrar/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Filtros' })).toBeInTheDocument();
+  });
+
   test('aplicar filtros volta para a página 1, grava na URL e envia à API', async () => {
     renderList('/reclamados?page=3');
     await screen.findByText('João da Silva');
-    fireEvent.change(screen.getByLabelText(/^Tipo$/i), { target: { value: 'pf' } });
     fireEvent.change(screen.getByLabelText(/^Nome$/i), { target: { value: 'Silva' } });
     fireEvent.change(screen.getByLabelText(/^CPF$/i), { target: { value: '411' } });
     fireEvent.change(screen.getByLabelText(/^CNPJ$/i), { target: { value: '11.222' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
+    fireEvent.change(screen.getByLabelText(/^Tipo$/i), { target: { value: 'pf' } });
     await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent('/reclamados?tipo=pf&nome=Silva&cpf=411&cnpj=11.222'),
+      expect(screen.getByTestId('location')).toHaveTextContent('/reclamados?nome=Silva&cpf=411&cnpj=11.222&tipo=pf'),
     );
+    expect(screen.getByTestId('location')).not.toHaveTextContent('page=');
     await waitFor(() =>
       expect(fetchedUrls()).toContain('/reclamados?tipo=pf&nome=Silva&cpf=411&cnpj=11.222&limit=20&offset=0'),
     );
+  });
+
+  test('selecionar um Tipo envia o filtro na hora, grava na URL e volta à página 1', async () => {
+    renderList('/reclamados?page=2');
+    await screen.findByText('João da Silva');
+    fireEvent.change(screen.getByLabelText(/^Tipo$/i), { target: { value: 'pj' } });
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/reclamados\?tipo=pj$/);
+    await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?tipo=pj&limit=20&offset=0'));
+  });
+
+  test.each([
+    ['Nome', 'nome', 'Silva'],
+    ['Razão Social', 'razao', 'XYZ'],
+    ['CPF', 'cpf', '411.133'],
+    ['CNPJ', 'cnpj', '11.222'],
+  ])('digitar em %s só envia após a pausa, uma vez', async (label, param, valor) => {
+    renderList();
+    await screen.findByText('João da Silva');
+    const filtrados = () => fetchedUrls().filter((u) => u.includes(`${param}=`));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const campo = screen.getByLabelText(new RegExp(`^${label}$`, 'i'));
+      for (let i = 1; i <= valor.length; i++) fireEvent.change(campo, { target: { value: valor.slice(0, i) } });
+      expect(campo).toHaveValue(valor);
+      act(() => vi.advanceTimersByTime(250));
+      expect(filtrados()).toEqual([]);
+      act(() => vi.advanceTimersByTime(50));
+      await waitFor(() => expect(filtrados()).toEqual([`/reclamados?${param}=${valor}&limit=20&offset=0`]));
+      expect(screen.getByTestId('location')).toHaveTextContent(`/reclamados?${param}=${valor}`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('Enter num campo de texto aplica na hora, sem recarregar a página', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    const campo = screen.getByLabelText(/^Nome$/i);
+    fireEvent.change(campo, { target: { value: 'Silva' } });
+    const naoCancelado = fireEvent.keyDown(campo, { key: 'Enter' });
+    expect(naoCancelado).toBe(false);
+    expect(screen.getByTestId('location')).toHaveTextContent('/reclamados?nome=Silva');
+    await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?nome=Silva&limit=20&offset=0'));
+    expect(fireEvent.submit(screen.getByRole('form', { name: 'Filtros' }))).toBe(false);
+  });
+
+  test('CNPJ digitado e Tipo trocado em seguida vão numa só requisição', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    fireEvent.change(screen.getByLabelText(/^CNPJ$/i), { target: { value: '11.222' } });
+    fireEvent.change(screen.getByLabelText(/^Tipo$/i), { target: { value: 'pj' } });
+    await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?tipo=pj&cnpj=11.222&limit=20&offset=0'));
+    expect(fetchedUrls().filter((u) => u.includes('cnpj=') || u.includes('tipo='))).toEqual([
+      '/reclamados?tipo=pj&cnpj=11.222&limit=20&offset=0',
+    ]);
+  });
+
+  test('limpar um campo traz de volta a requisição sem filtro', async () => {
+    renderList('/reclamados?nome=Silva');
+    await screen.findByText('João da Silva');
+    const campo = screen.getByLabelText(/^Nome$/i);
+    expect(campo).toHaveValue('Silva');
+    fireEvent.change(campo, { target: { value: '' } });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/reclamados$/), { timeout: 2000 });
+    await waitFor(() => expect(fetchedUrls()).toContain('/reclamados?limit=20&offset=0'));
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {
