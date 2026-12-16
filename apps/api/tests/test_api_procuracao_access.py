@@ -39,13 +39,8 @@ OBSERVACOES_REFERENCIA = (
     "especial de numeração automática criada para identificar registros de maneira."
 )
 
-ACORDO = (
-    "As partes concordam com o seguinte contrato de serviços advocatícios, na forma e "
-    "condições, abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros "
-    "e sucessores:"
-)
-
-PODERES = [
+# Poderes fixos que a Procuração imprimia antes da spec procuracao-sem-textos-fixos.
+PODERES_ANTIGOS = [
     "Pelo presente instrumento particular de procuração passada nesta cidade de Mossoró, "
     "Município do RN, o (a) outorgante acima qualificado (a) firmando esta, de seu próprio "
     "punho, constitui e nomeia os Outorgados, supramencionados, como seus procuradores e "
@@ -78,6 +73,8 @@ OUTORGADO_DINIZ = (
     "CEP 59.625-620, Fone: (84) 3321-4225, e-mail jmacedoadvogados@hotmail.com, neste ato "
     "representada por seus sócios."
 )
+
+NOME_ASSINANTE = "Carlos Drumond de Andrade"
 
 LABELS = ["Informações do Autor", "Estado Civil", "Profissão", "Endereço", "CPF", "Observações"]
 
@@ -248,22 +245,31 @@ def test_cada_linha_do_outorgado_e_um_paragrafo(client):
     y_secao = _y_de(trechos, "2 - OUTORGADO")
     y_1 = _y_de(trechos, "SILVA & SOUZA ADVOGADOS, inscrita na OAB/RN.")
     y_2 = _y_de(trechos, "Ana Souza, OAB/RN 9.999.")
-    y_acordo = _y_de(trechos, "As partes concordam")
-    assert y_secao < y_1 < y_2 < y_acordo
+    y_data = _y_de(trechos, "Mossoró - RN,")
+    assert y_secao < y_1 < y_2 < y_data
     # Parágrafos separados: o segundo não continua a linha do primeiro, e as
     # linhas em branco não viram espaço vazio no meio da seção.
     assert 10 < y_2 - y_1 < 25
+    # A data vem logo depois da última linha do Outorgado, sem nada no meio.
+    entre = [t for _, y, _, t in trechos if y_2 < y < y_data]
+    assert entre == []
+    assert 30 < y_data - y_2 < 50
 
 
 def test_outorgado_nulo_deixa_a_secao_sem_corpo(client):
     pdf = _procuracao_do_escritorio_b(client, None)
     trechos = _trechos(pdf)
     y_secao = _y_de(trechos, "2 - OUTORGADO")
-    y_acordo = _y_de(trechos, "As partes concordam")
-    entre = [t for _, y, _, t in trechos if y_secao < y < y_acordo]
+    y_data = _y_de(trechos, "Mossoró - RN,")
+    entre = [t for _, y, _, t in trechos if y_secao < y < y_data]
     assert entre == []
-    assert 0 < y_acordo - y_secao < 30
-    assert "advogado(a)" not in _texto(pdf)
+    assert 0 < y_data - y_secao < 50
+    y_assinante = max(y for _, y, _, t in trechos if t == NOME_ASSINANTE)
+    assert y_data < y_assinante
+    texto = _normaliza(_texto(pdf))
+    assert "advogado(a)" not in texto
+    assert "As partes concordam" not in texto
+    assert "•" not in texto
 
 
 def test_dois_advogados_do_mesmo_escritorio_imprimem_o_mesmo_outorgado(client):
@@ -408,12 +414,13 @@ def test_valores_formatados_com_cpf_decifrado(pdf_referencia):
         assert s.query(Cliente).one().cpf.startswith("enc:v1:")
 
 
-def test_paragrafo_de_acordo_e_oito_poderes_uma_vez_cada(pdf_referencia):
+def test_sem_paragrafo_de_acordo_nem_poderes_fixos(pdf_referencia):
     texto = _normaliza(_texto(pdf_referencia.content))
-    assert texto.count(ACORDO) == 1
-    for poder in PODERES:
-        assert texto.count(poder) == 1, poder[:40]
-    assert texto.count("•") == len(PODERES)
+    assert OUTORGADO_DINIZ in texto
+    assert "As partes concordam" not in texto
+    for poder in PODERES_ANTIGOS:
+        assert poder[:40] not in texto, poder[:40]
+    assert "•" not in texto
 
 
 def test_linha_de_data(pdf_referencia):
@@ -431,9 +438,6 @@ def test_ordem_de_leitura(pdf_referencia):
         _y_de(trechos, "Observações"),
         _y_de(trechos, "2 - OUTORGADO"),
         _y_de(trechos, "DINIZ MACEDO ADVOGADOS, sociedade"),
-        _y_de(trechos, "As partes concordam"),
-        _y_de(trechos, "Pelo presente instrumento"),
-        _y_de(trechos, "Tudo pelo qual o outorgante"),
         _y_de(trechos, "Mossoró - RN,"),
     ]
     nomes = [y for _, y, _, t in trechos if t == "Carlos Drumond de Andrade"]
@@ -441,15 +445,6 @@ def test_ordem_de_leitura(pdf_referencia):
     ys.append(max(nomes))
     ys.append(_y_de(trechos, "Página 1 de 1"))
     assert ys == sorted(ys), ys
-
-
-def test_poderes_com_marcador_e_recuo(pdf_referencia):
-    trechos = _trechos(pdf_referencia.content)
-    x_bullet = next(x for _, _, x, t in trechos if t.startswith("•"))
-    x_item = next(x for _, _, x, t in trechos if t.startswith("Poderes para transigir"))
-    x_acordo = next(x for _, _, x, t in trechos if t.startswith("As partes concordam"))
-    assert x_bullet < x_item
-    assert x_item - x_acordo > 10  # texto do item recuado em relação ao corpo
 
 
 def test_valor_fica_abaixo_e_alinhado_ao_rotulo(pdf_referencia):
@@ -547,9 +542,6 @@ def test_storage_fora_do_ar_gera_sem_logotipo(client, com_logo, storage_fora_do_
 
 # --- Paginação para Observações longas (ticket 03) --------------------------------
 
-NOME_ASSINANTE = "Carlos Drumond de Andrade"
-
-
 def _observacoes_longas(tamanho=2000):
     return ((OBSERVACOES_REFERENCIA + " ") * 20)[:tamanho].rstrip()
 
@@ -566,7 +558,9 @@ def _paginas(pdf_bytes):
 
 
 def test_observacoes_longas_continuam_em_segunda_pagina_com_titulo(client):
-    pdf = _procuracao(client, _observacoes_longas())
+    # Sem os poderes fixos, 2000 caracteres corridos cabem numa página: as quebras
+    # de linha fazem a ficha crescer até o fim do documento passar para a página 2.
+    pdf = _procuracao(client, "linha\n" * 60)
 
     paginas = _paginas(pdf)
     assert len(paginas) == 2
@@ -655,11 +649,6 @@ def test_quebra_de_pagina_nunca_divide_um_bloco(client, observacao):
         onde = [i for i, t in enumerate(texto_por_pagina, start=1) if alvo in t]
         assert len(onde) == 1, (trecho[:40], onde)
         return onde[0]
-
-    # Cada item com marcador e o parágrafo de acordo ficam inteiros numa página.
-    for poder in PODERES:
-        pagina_inteira(poder)
-    pagina_inteira(ACORDO)
 
     # "2 - OUTORGADO" nunca fica sozinho: régua 2, título e 1º parágrafo juntos.
     trechos = _trechos(pdf)
