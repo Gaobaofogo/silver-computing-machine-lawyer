@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminEscritorios } from './AdminEscritorios';
 import { ConfirmProvider } from '../../ui/useConfirm';
 import { ToastProvider } from '../../ui/Toast';
+import { buttonClassName } from '../../ui/Button';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -115,6 +116,16 @@ describe('AdminEscritorios — lista e filtro', () => {
     expect(await screen.findByText('Souza Lima')).toBeInTheDocument();
     expect(linhas()).toHaveLength(3);
     expect(screen.getByText('3 registros')).toBeInTheDocument();
+  });
+
+  test('Editar é um link para a edição do escritório com a mesma cara de botão de Excluir', async () => {
+    renderIt();
+    await screen.findByText('Souza Lima');
+    const linha = linhas()[1];
+    const editar = within(linha).getByRole('link', { name: 'Editar' });
+    expect(editar).toHaveAttribute('href', '/admin/escritorios/e2/edit');
+    expect(editar.className.split(' ')).toEqual(expect.arrayContaining(buttonClassName('ghost').split(' ')));
+    expect(editar).not.toHaveClass('underline');
   });
 
   test('filtra por razão social, nome fantasia ou CNPJ', async () => {
