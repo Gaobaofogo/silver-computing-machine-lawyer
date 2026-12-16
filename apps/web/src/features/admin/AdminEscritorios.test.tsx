@@ -124,7 +124,8 @@ describe('AdminEscritorios — lista e filtro', () => {
     const linha = linhas()[1];
     const editar = within(linha).getByRole('link', { name: 'Editar' });
     expect(editar).toHaveAttribute('href', '/admin/escritorios/e2/edit');
-    expect(editar.className.split(' ')).toEqual(expect.arrayContaining(buttonClassName('ghost').split(' ')));
+    const classes = (c: string) => new Set(c.split(/\s+/).filter(Boolean));
+    expect(classes(editar.className)).toEqual(classes(buttonClassName('ghost')));
     expect(editar).not.toHaveClass('underline');
   });
 

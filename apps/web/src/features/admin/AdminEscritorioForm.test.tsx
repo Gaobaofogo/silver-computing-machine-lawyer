@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
@@ -126,8 +126,10 @@ const USERS = {
   ],
 };
 
-const renderEdit = () => render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+const novoQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const renderEdit = (client = novoQueryClient()) => render(
+  <QueryClientProvider client={client}>
     <MemoryRouter initialEntries={['/admin/escritorios/esc-1/edit']}>
       <Routes>
         <Route path="/admin/escritorios/:id/edit" element={<AdminEscritorioForm />} />
@@ -250,13 +252,52 @@ describe('AdminEscritorioForm — edição', () => {
     await screen.findByDisplayValue('Silva & Associados Ltda');
     fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
 
-    expect(await within(notifications()).findByText('Erro na API (409).')).toBeInTheDocument();
+    expect(await within(notifications()).findByText('conflito')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Lista de Escritórios' })).not.toBeInTheDocument();
+  });
+
+  const salvarEdicaoFetch = () =>
+    vi.fn(async (url: string, init?: RequestInit) =>
+      url === '/users'
+        ? okJson(USERS, 200)
+        : init?.method === 'PUT'
+        ? okJson({ status: 'atualizado', escritorio: ESCRITORIO }, 200)
+        : okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200));
+
+  it('após salvar atualiza também a lista paginada de Escritórios', async () => {
+    vi.stubGlobal('fetch', salvarEdicaoFetch());
+    const client = novoQueryClient();
+    const invalidar = vi.spyOn(client, 'invalidateQueries');
+    renderEdit(client);
+
+    await screen.findByDisplayValue('Silva & Associados Ltda');
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+    const chaves = invalidar.mock.calls.map(([filtro]) => filtro?.queryKey);
+    expect(chaves).toEqual(expect.arrayContaining([
+      ['escritorios'],
+      ['entity-list', '/escritorios'],
+      ['escritorio', 'esc-1'],
+    ]));
+  });
+
+  it('falha ao recarregar os dados não impede o aviso nem a volta à lista', async () => {
+    vi.stubGlobal('fetch', salvarEdicaoFetch());
+    const client = novoQueryClient();
+    renderEdit(client);
+
+    await screen.findByDisplayValue('Silva & Associados Ltda');
+    vi.spyOn(client, 'invalidateQueries').mockRejectedValue(new Error('falha ao recarregar'));
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+    expect(within(notifications()).getByText('Escritório atualizado.')).toBeInTheDocument();
   });
 });
 
-const renderCreate = () => render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+const renderCreate = (client = novoQueryClient()) => render(
+  <QueryClientProvider client={client}>
     <MemoryRouter initialEntries={['/admin/escritorios/new']}>
       <Routes>
         <Route path="/admin/escritorios/new" element={<AdminEscritorioForm />} />
@@ -470,19 +511,17 @@ describe('AdminEscritorioForm — logo', () => {
 
 describe('AdminEscritorioForm — logo na criação', () => {
   // jsdom não implementa object URLs: o preview usa um URL falso por arquivo.
-  const urlNativo = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
   beforeEach(() => {
     let n = 0;
-    URL.createObjectURL = vi.fn(() => `blob:preview-${++n}`);
-    URL.revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => `blob:preview-${++n}`);
+      static revokeObjectURL = vi.fn();
+    });
   });
   afterEach(() => {
+    // Desmonta antes de restaurar: a desmontagem ainda libera o URL do preview.
+    cleanup();
     vi.unstubAllGlobals();
-  });
-  // Restaura só no fim: a desmontagem de cada teste ainda libera o URL do preview.
-  afterAll(() => {
-    URL.createObjectURL = urlNativo.create;
-    URL.revokeObjectURL = urlNativo.revoke;
   });
 
   it('mostra o seletor de PNG/JPEG no lugar do aviso de "depois de salvar"', () => {
@@ -617,7 +656,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
     await escolherArquivo(png());
     fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
 
-    expect(await within(notifications()).findByText('Erro na API (409).')).toBeInTheDocument();
+    expect(await within(notifications()).findByText('conflito')).toBeInTheDocument();
     expect(escritas(fetchMock).map(([url, init]) => `${init?.method} ${url}`)).toEqual(['POST /escritorios']);
     expect(screen.getByRole('img', { name: 'Logo do Escritório' })).toHaveAttribute('src', 'blob:preview-1');
     expect(screen.getByLabelText(/Razão Social/i)).toHaveValue('Silva & Associados Ltda');
@@ -660,6 +699,41 @@ describe('AdminEscritorioForm — logo na criação', () => {
     expect(screen.getByRole('button', { name: /Salvando/i })).toBeDisabled();
     liberarLogo();
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+  });
+
+  it('o seletor e "Remover logo" ficam desabilitados enquanto o cadastro corre', async () => {
+    let liberarPost!: () => void;
+    const fetchMock = createComLogoFetch();
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/escritorios' && init?.method === 'POST') {
+        await new Promise<void>((r) => { liberarPost = r; });
+      }
+      return fetchMock(url, init);
+    }));
+    renderCreate();
+
+    await preencherTudo();
+    await escolherArquivo(png());
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    await waitFor(() => expect(liberarPost).toBeDefined());
+    expect(screen.getByLabelText('Enviar logo')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remover logo' })).toBeDisabled();
+    liberarPost();
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+  });
+
+  it('falha ao recarregar os dados depois do cadastro não impede o aviso nem a volta à lista', async () => {
+    vi.stubGlobal('fetch', createComLogoFetch());
+    const client = novoQueryClient();
+    renderCreate(client);
+
+    await preencherTudo();
+    vi.spyOn(client, 'invalidateQueries').mockRejectedValue(new Error('falha ao recarregar'));
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+    expect(within(notifications()).getByText('Escritório cadastrado.')).toBeInTheDocument();
   });
 });
 

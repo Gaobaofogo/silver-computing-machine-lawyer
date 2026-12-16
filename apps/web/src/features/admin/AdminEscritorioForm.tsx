@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
-import { apiFetch, apiErrorMessage, ApiError } from '../../lib/api';
+import { apiFetch, apiErrorMessage } from '../../lib/api';
 import { useUsers } from './useUsers';
 import { Field, SelectField, TextareaField, masks, minLength, type SelectOption } from '../../fields';
 import { useToast } from '../../ui/Toast';
-import { EscritorioLogo } from './EscritorioLogo';
-import { useCurrentOffice } from '../../contexts/OfficeContext';
+import { EscritorioLogoNaCriacao, EscritorioLogoNaEdicao } from './EscritorioLogo';
+import { enviarLogoDoEscritorio, useEscritorioAlterado } from './escritorioAlterado';
 
 /** Os nove textos do Escritório que os relatórios imprimem. */
 const TEXTOS = [
@@ -100,7 +100,6 @@ const toPayload = (data: FormData) => ({
 export const AdminEscritorioForm: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
-  const qc = useQueryClient();
   const isEdit = !!id;
 
   const form = useForm<FormData>({ defaultValues: EMPTY_FORM });
@@ -114,8 +113,7 @@ export const AdminEscritorioForm: React.FC = () => {
   const { data: usersData, isLoading: usersLoading } = useUsers();
 
   const toast = useToast();
-  // O contexto do Escritório não é React Query: a sidebar só vê um logo novo com refresh().
-  const { refresh: refreshOffices } = useCurrentOffice();
+  const escritorioAlterado = useEscritorioAlterado();
   const [carregando, setCarregando] = useState(false);
   // Logo escolhido na criação: só é enviado depois que o POST cria o Escritório.
   const [logoEscolhido, setLogoEscolhido] = useState<File | null>(null);
@@ -152,12 +150,6 @@ export const AdminEscritorioForm: React.FC = () => {
     });
   }, [existing, usersLoading, reset, id]);
 
-  const invalidar = (escritorioId: string | undefined) =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: ['escritorios'] }),
-      qc.invalidateQueries({ queryKey: ['escritorio', escritorioId] }),
-    ]);
-
   const salvarEdicao = async (data: FormData) => {
     try {
       await apiFetch(`/escritorios/${encodeURIComponent(id!)}`, {
@@ -165,12 +157,13 @@ export const AdminEscritorioForm: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(toPayload(data)),
       });
-      await invalidar(id);
-      toast.success('Escritório atualizado.');
-      navigate('/admin/escritorios');
     } catch (e) {
-      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao salvar escritório.');
+      toast.error(apiErrorMessage(e, 'Erro ao salvar escritório.'));
+      return;
     }
+    await escritorioAlterado(id!);
+    toast.success('Escritório atualizado.');
+    navigate('/admin/escritorios');
   };
 
   /** Cria o Escritório e, se houver logo escolhido, envia-o ao id criado (sem desfazer o cadastro se o logo falhar). */
@@ -184,25 +177,19 @@ export const AdminEscritorioForm: React.FC = () => {
       });
       novoId = criado.escritorio.escritorio_id;
     } catch (e) {
-      toast.error(e instanceof ApiError ? `Erro na API (${e.status}).` : 'Erro ao salvar escritório.');
+      toast.error(apiErrorMessage(e, 'Erro ao salvar escritório.'));
       return;
     }
 
     let falhaDoLogo: unknown = null;
     if (logoEscolhido) {
-      const body = new FormData();
-      body.append('arquivo', logoEscolhido);
       try {
-        await apiFetch(`/escritorios/${encodeURIComponent(novoId)}/logo`, { method: 'PUT', body });
+        await enviarLogoDoEscritorio(novoId, logoEscolhido);
       } catch (e) {
         falhaDoLogo = e;
       }
     }
-    await Promise.all([
-      invalidar(novoId),
-      qc.invalidateQueries({ queryKey: ['entity-list', '/escritorios'] }),
-      refreshOffices(),
-    ]);
+    await escritorioAlterado(novoId);
 
     if (falhaDoLogo) {
       toast.error(
@@ -260,13 +247,13 @@ export const AdminEscritorioForm: React.FC = () => {
         />
 
         {isEdit ? (
-          <EscritorioLogo
+          <EscritorioLogoNaEdicao
             escritorioId={id!}
             logoUrl={existing?.escritorio?.logo_url}
             updatedAt={existing?.escritorio?.updated_at}
           />
         ) : (
-          <EscritorioLogo arquivo={logoEscolhido} onArquivoChange={setLogoEscolhido} />
+          <EscritorioLogoNaCriacao arquivo={logoEscolhido} onArquivoChange={setLogoEscolhido} ocupado={carregando} />
         )}
 
         {GRUPOS_DE_TEXTO.map(({ documento, campos }) => (
