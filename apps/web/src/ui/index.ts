@@ -9,6 +9,7 @@ export * from './Modal';
 export * from './useConfirm';
 export * from './Input';
 export * from './ListToolbar';
+export * from './ClearFiltersButton';
 export * from './SearchInput';
 export * from './FilterChip';
 export * from './Combobox';
