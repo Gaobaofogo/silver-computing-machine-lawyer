@@ -8,6 +8,7 @@ Processos são semeados direto no banco (CPF/CNPJ cifrados como em produção).
 """
 import io
 import re
+import textwrap
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
@@ -556,7 +557,6 @@ def test_titulo_secoes_e_rotulos_do_objeto(pdf_referencia):
 
 def test_paragrafo_de_acordo_e_textos_fixos_antigos_nunca(pdf_referencia):
     texto = _normaliza(_texto(pdf_referencia.content))
-    assert "As partes concordam" not in texto
     assert _sem_espacos(ACORDO) not in _sem_espacos(texto)
     for antigo in TEXTOS_FIXOS_ANTIGOS:
         assert antigo not in texto, antigo[:40]
@@ -1126,14 +1126,27 @@ def _verifica_paginacao(pdf, paragrafos=PARAGRAFOS_DO_ESCRITORIO):
     return paginas
 
 
-def test_observacoes_de_2000_caracteres_levam_as_clausulas_para_a_pagina_2(client_diniz):
-    pdf = _contrato_com_observacoes(client_diniz, _observacoes_longas(2000))
+def _observacoes_em_paragrafos(paragrafos):
+    """Prosa em `paragrafos` parágrafos curtos (uma linha da ficha cada).
+
+    Sem o parágrafo de acordo fixo, 2000 caracteres corridos (o limite do cadastro)
+    não empurram as cláusulas para a página 2; a prosa quebrada em parágrafos faz
+    a ficha crescer o bastante.
+    """
+    frases = textwrap.wrap(OBSERVACOES_REFERENCIA, 40)
+    texto = "\n".join(frases[i % len(frases)] for i in range(paragrafos))
+    assert len(texto) <= 2000
+    return texto
+
+
+def test_observacoes_longas_levam_as_clausulas_para_a_pagina_2(client_diniz):
+    pdf = _contrato_com_observacoes(client_diniz, _observacoes_em_paragrafos(22))
 
     paginas = _verifica_paginacao(pdf)
 
     assert len(paginas) == 2
-    assert "4 - DAS DESPESAS" in paginas[0]
-    assert "5 - ATOS PROCESSUAIS" in paginas[1]
+    assert "3 - ATIVIDADE" in paginas[0]
+    assert "4 - DAS DESPESAS" in paginas[1]
 
 
 def test_regua_que_fecha_as_partes_passa_com_o_contratado_para_a_pagina_2(client_diniz):

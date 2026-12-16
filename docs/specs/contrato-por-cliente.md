@@ -184,7 +184,7 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
   ```
 
   It never sees ORM models or ciphertext, and `generated_at` is injectable.
-- **The CONTRATADO sentence** reuses the Procuração's qualification sentence, rendered from `DadosOutorgado` with the same escaping and the same dropped "Fone"/"e-mail" clauses. It ends with ", na forma e condição abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros e sucessores:" instead of a period. Factor the sentence builder so both reports share it. It is followed by the same agreement paragraph constant the Procuração uses.
+- **The CONTRATADO sentence** reuses the Procuração's qualification sentence, rendered from `DadosOutorgado` with the same escaping and the same dropped "Fone"/"e-mail" clauses. It ends with ", na forma e condição abaixo que, mutualmente, aceitam, ratificam, e outorgam, por si, herdeiros e sucessores:" instead of a period. Factor the sentence builder so both reports share it. It is followed by the same agreement paragraph constant the Procuração uses. _(Superseded by `procuracao-sem-textos-fixos`: the Contrato no longer prints the agreement paragraph; after "CONTRATADO" only the Escritório's `contratado` text prints, then rule 3.)_
 
 ### Fixed texts (word-for-word from the reference; typos kept on purpose, as in the Procuração spec)
 
@@ -295,7 +295,7 @@ Both routes use the Procuração gate, `require_vinculo_role("advogado", …)`, 
   - Letterhead: the Escritório's data; a second Escritório gets its own letterhead and its own advogado as CONTRATADO.
   - Texts:
     - title, all ten headings, all objeto labels;
-    - clauses 3, 4, 5, 7 and 8 and the agreement paragraph, matched whitespace-normalized;
+    - clauses 3, 4, 5, 7 and 8 and the agreement paragraph, matched whitespace-normalized _(superseded by `procuracao-sem-textos-fixos`: the agreement paragraph is no longer printed; the test asserts it never appears)_;
     - all 12 left-column table texts and the 7 full right-column texts.
   - Amounts: none of the honorários amount cells contains a number. Check that "R$" is followed by no digits on its row, and that no "5000" appears.
   - CONTRATANTE:
