@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, useLocation, type Location } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminAuditoria } from './AdminAuditoria';
@@ -12,16 +12,24 @@ const log = (path: string, op = 'GET') => ({
   log_id: `log-${path}`, ts: '2026-11-18T10:00:00+00:00', ip: '10.0.0.1', user_id: 'u1', role: 'admin', escritorio_id: 'e1', op, path, status_code: 200,
 });
 
+let location: Location;
+const LocationProbe = () => {
+  location = useLocation();
+  return null;
+};
+
 const renderIt = (url = '/admin/auditoria') =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[url]}>
         <AdminAuditoria />
+        <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 
 const requestedUrls = () => (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+const buscas = () => requestedUrls().filter((u: string) => u.includes('busca='));
 
 describe('AdminAuditoria — paginação no servidor', () => {
   beforeEach(() => {
@@ -54,13 +62,51 @@ describe('AdminAuditoria — paginação no servidor', () => {
     expect(screen.getByText('Página 2 de 2')).toBeInTheDocument();
   });
 
-  test('busca por op ou path vai ao servidor e volta à página 1', async () => {
+  test('não tem botão Filtrar; o formulário de filtros continua acessível', async () => {
+    renderIt();
+    await screen.findByText('/clientes');
+    expect(screen.queryByRole('button', { name: 'Filtrar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Filtros' })).toBeInTheDocument();
+  });
+
+  test('busca por op ou path vai ao servidor após a pausa, uma vez, e volta à página 1', async () => {
     renderIt('/admin/auditoria?page=2');
     await screen.findByText('/pagina-2');
-    fireEvent.change(screen.getByLabelText('Buscar (operação ou path)'), { target: { value: 'processos' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const campo = screen.getByLabelText('Buscar (operação ou path)');
+      for (const valor of ['p', 'pr', 'pro', 'processos']) fireEvent.change(campo, { target: { value: valor } });
+      expect(campo).toHaveValue('processos');
+      act(() => vi.advanceTimersByTime(250));
+      expect(buscas()).toEqual([]);
+      act(() => vi.advanceTimersByTime(50));
+      expect(await screen.findByText('/processos/1')).toBeInTheDocument();
+      expect(buscas()).toEqual(['/admin/logs_acesso?busca=processos&limit=20&offset=0']);
+      expect(location.search).toBe('?busca=processos');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('Enter aplica a busca na hora, sem recarregar a página', async () => {
+    renderIt();
+    await screen.findByText('/clientes');
+    const campo = screen.getByLabelText('Buscar (operação ou path)');
+    fireEvent.change(campo, { target: { value: 'processos' } });
+    const enviado = fireEvent.submit(screen.getByRole('form', { name: 'Filtros' }));
+    expect(enviado).toBe(false);
+    expect(buscas()).toEqual(['/admin/logs_acesso?busca=processos&limit=20&offset=0']);
     expect(await screen.findByText('/processos/1')).toBeInTheDocument();
-    expect(requestedUrls()).toContain('/admin/logs_acesso?busca=processos&limit=20&offset=0');
+  });
+
+  test('limpar o campo traz de volta a lista sem filtro', async () => {
+    renderIt('/admin/auditoria?busca=processos');
+    expect(await screen.findByText('/processos/1')).toBeInTheDocument();
+    const campo = screen.getByLabelText('Buscar (operação ou path)');
+    expect(campo).toHaveValue('processos');
+    fireEvent.change(campo, { target: { value: '' } });
+    expect(await screen.findByText('/clientes', {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(location.search).toBe('');
   });
 
   test('erro da API aparece no estado de erro da tabela', async () => {

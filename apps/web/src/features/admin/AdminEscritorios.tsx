@@ -4,7 +4,7 @@
  * Apenas admin global acessa. Lista pequena: `useEntityList` em modo cliente
  * (busca tudo e filtra/pagina em memória).
  */
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
@@ -58,8 +58,6 @@ export const AdminEscritorios: React.FC = () => {
     mode: 'client',
     matches: matchesEscritorio,
   });
-  const [form, setForm] = useState<Filtros>(list.filters);
-  useEffect(() => setForm(list.filters), [list.filters]);
 
   const deletar = useMutation({
     mutationFn: (id: string) =>
@@ -100,9 +98,10 @@ export const AdminEscritorios: React.FC = () => {
     },
   ];
 
+  // O filtro já se aplica a cada tecla; Enter só não pode recarregar a página.
   const submit = (ev: React.FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
-    list.setFilters(form);
+    list.flushFilters();
   };
 
   return (
@@ -117,10 +116,9 @@ export const AdminEscritorios: React.FC = () => {
         </Link>
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros" noValidate>
         <Input id="escritorios-busca" label="Filtrar escritórios" placeholder="Razão social, nome fantasia ou CNPJ"
-               value={form.busca} onChange={(ev) => setForm({ ...form, busca: ev.target.value })} />
-        <Button type="submit" variant="primary">Filtrar</Button>
+               value={list.filterInputs.busca} onChange={(ev) => list.editFilters({ busca: ev.target.value })} />
       </form>
 
       <DataTable
