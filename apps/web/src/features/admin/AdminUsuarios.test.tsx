@@ -46,13 +46,27 @@ const renderIt = (url = '/admin/usuarios') => render(
 const postUsers = () =>
   (global.fetch as any).mock.calls.find(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
 
-/** Preenche login, nome, papel e senha do formulário de criação. */
-const preencher = (role: string) => {
-  fireEvent.change(screen.getByLabelText(/^login/i), { target: { value: 'caio' } });
-  fireEvent.change(screen.getByLabelText(/^nome/i), { target: { value: 'Caio Novo' } });
-  fireEvent.change(screen.getByLabelText(/^papel/i), { target: { value: role } });
-  fireEvent.change(screen.getByLabelText(/^senha/i), { target: { value: 'Secreta1!' } });
+/** Senha que atende à política de senha (ADR-0006 §5). */
+const SENHA = 'Secreta123!';
+
+const dialogo = () => screen.getByRole('dialog', { name: 'Novo Usuário' });
+const noModal = () => within(dialogo());
+
+/** Abre o modal "Novo Usuário" e devolve o diálogo. */
+const abrir = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Novo Usuário' }));
+  return screen.findByRole('dialog', { name: 'Novo Usuário' });
 };
+
+/** Preenche login, nome, papel e senha do formulário de criação, dentro do modal. */
+const preencher = (role: string) => {
+  fireEvent.change(noModal().getByLabelText(/^login/i), { target: { value: 'caio' } });
+  fireEvent.change(noModal().getByLabelText(/^nome/i), { target: { value: 'Caio Novo' } });
+  fireEvent.change(noModal().getByLabelText(/^papel/i), { target: { value: role } });
+  fireEvent.change(noModal().getByLabelText(/^senha/i), { target: { value: SENHA } });
+};
+
+const criar = () => fireEvent.click(noModal().getByRole('button', { name: /criar|salvando/i }));
 
 const tabela = () => screen.getByRole('table', { name: 'Usuários' });
 
@@ -75,30 +89,104 @@ describe('AdminUsuarios', () => {
   test('cria assistente vinculado ao escritório atual, sem OAB, e o aviso nomeia o escritório', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText(/login/i), { target: { value: 'caio' } });
-    fireEvent.change(screen.getByLabelText(/nome/i), { target: { value: 'Caio Novo' } });
-    fireEvent.change(screen.getByLabelText(/papel/i), { target: { value: 'assistente' } });
-    fireEvent.change(screen.getByLabelText(/senha/i), { target: { value: 'Secreta1!' } });
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    await abrir();
+    preencher('assistente');
+    criar();
     await waitFor(() => {
-      const post = (global.fetch as any).mock.calls.find(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
-      expect(post).toBeTruthy();
-      expect(JSON.parse(post[1].body)).toEqual({
-        login: 'caio', nome: 'Caio Novo', role: 'assistente', password: 'Secreta1!', escritorio_id: 'esc-a',
+      expect(postUsers()).toBeTruthy();
+      expect(JSON.parse(postUsers()[1].body)).toEqual({
+        login: 'caio', nome: 'Caio Novo', role: 'assistente', password: SENHA, escritorio_id: 'esc-a',
       });
     });
     expect(await within(notifications()).findByText('Usuário criado e vinculado a Escritório A.')).toBeInTheDocument();
   });
 
+  test('sem campos de criação na página até clicar em Novo Usuário', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    expect(screen.queryByLabelText(/^login/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^senha/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /criar/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/será vinculado ao escritório/)).not.toBeInTheDocument();
+    const dlg = await abrir();
+    expect(within(dlg).getByLabelText(/^login/i)).toBeInTheDocument();
+    expect(within(dlg).getByLabelText(/^senha/i)).toBeInTheDocument();
+  });
+
+  test('sucesso fecha o modal, mostra o aviso e recarrega a lista com o novo usuário', async () => {
+    renderIt();
+    await waitFor(() => expect(within(tabela()).getByText('Ana Admin')).toBeInTheDocument());
+    const getsAntes = (global.fetch as any).mock.calls.filter(([u, i]: any[]) => String(u) === '/users' && (i?.method ?? 'GET') === 'GET').length;
+    const comNovo = [...USERS, { user_id: 'uuid-novo', login: 'caio', nome: 'Caio Novo', role: 'assistente', ativo: true }];
+    const base = vi.mocked(global.fetch).getMockImplementation()!;
+    vi.mocked(global.fetch).mockImplementation((input: any, init?: any) =>
+      String(input) === '/users' && (init?.method ?? 'GET') === 'GET' && postUsers()
+        ? Promise.resolve(okJson({ users: comNovo }))
+        : base(input, init));
+    await abrir();
+    preencher('assistente');
+    criar();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await within(notifications()).findByText('Usuário criado e vinculado a Escritório A.')).toBeInTheDocument();
+    expect(await within(tabela()).findByText('Caio Novo')).toBeInTheDocument();
+    const getsDepois = (global.fetch as any).mock.calls.filter(([u, i]: any[]) => String(u) === '/users' && (i?.method ?? 'GET') === 'GET').length;
+    expect(getsDepois).toBeGreaterThan(getsAntes);
+  });
+
+  test('enquanto salva, Criar fica ocupado e o modal não fecha', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    let liberar!: (r: Response) => void;
+    vi.mocked(global.fetch).mockImplementationOnce(() => new Promise<Response>((res) => { liberar = res; }));
+    await abrir();
+    preencher('assistente');
+    criar();
+    const botao = await noModal().findByRole('button', { name: /salvando/i });
+    expect(botao).toBeDisabled();
+    expect(botao).toHaveAttribute('aria-busy', 'true');
+    expect(noModal().getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    fireEvent.keyDown(dialogo(), { key: 'Escape' });
+    fireEvent.click(noModal().getByRole('button', { name: 'Fechar' }));
+    expect(dialogo()).toBeInTheDocument();
+    liberar(okJson(criado({ login: 'caio', nome: 'Caio Novo', role: 'assistente', escritorio_id: 'esc-a' }), 201));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  test('Cancelar fecha sem POST e reabrir mostra o formulário vazio com Papel advogado', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
+    preencher('assistente');
+    fireEvent.click(noModal().getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(postUsers()).toBeUndefined();
+    const dlg = await abrir();
+    expect(within(dlg).getByLabelText(/^login/i)).toHaveValue('');
+    expect(within(dlg).getByLabelText(/^nome/i)).toHaveValue('');
+    expect(within(dlg).getByLabelText(/^senha/i)).toHaveValue('');
+    expect(within(dlg).getByLabelText(/^papel/i)).toHaveValue('advogado');
+    expect(within(dlg).getByLabelText(/^OAB nº/)).toBeInTheDocument();
+  });
+
+  test('Escape fecha o modal sem salvar', async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
+    preencher('assistente');
+    fireEvent.keyDown(dialogo(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(postUsers()).toBeUndefined();
+  });
+
   test('campos obrigatórios vazios mostram erro inline e não enviam', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
-    expect(await screen.findByText('Login: campo obrigatório.')).toBeInTheDocument();
-    expect(screen.getByText('Nome: campo obrigatório.')).toBeInTheDocument();
-    expect(screen.getByText('Senha: campo obrigatório.')).toBeInTheDocument();
-    const post = (global.fetch as any).mock.calls.find(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
-    expect(post).toBeUndefined();
+    await abrir();
+    criar();
+    expect(await noModal().findByText('Login: campo obrigatório.')).toBeInTheDocument();
+    expect(noModal().getByText('Nome: campo obrigatório.')).toBeInTheDocument();
+    expect(noModal().getByText('Senha: campo obrigatório.')).toBeInTheDocument();
+    expect(postUsers()).toBeUndefined();
   });
 
   test('desativar 409 → aviso de erro', async () => {
@@ -134,10 +222,9 @@ describe('AdminUsuarios', () => {
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
   });
 
-  test('Enter em Filtrar usuários não envia POST /users, mesmo com o formulário de criação válido', async () => {
+  test('Enter em Filtrar usuários não envia POST /users', async () => {
     renderIt();
     await waitFor(() => expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument());
-    preencher('assistente');
     const filtro = screen.getByLabelText('Filtrar usuários');
     fireEvent.change(filtro, { target: { value: 'bob' } });
     fireEvent.keyDown(filtro, { key: 'Enter', code: 'Enter' });
@@ -147,45 +234,51 @@ describe('AdminUsuarios', () => {
     expect(postUsers()).toBeUndefined();
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
 
-    // Controle: o formulário estava válido, então Criar envia exatamente o que foi preenchido.
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    // Controle: o cadastro, feito pelo modal, envia exatamente o que foi preenchido.
+    await abrir();
+    preencher('assistente');
+    criar();
     await waitFor(() => expect(postUsers()).toBeTruthy());
     expect(JSON.parse(postUsers()[1].body)).toEqual({
-      login: 'caio', nome: 'Caio Novo', role: 'assistente', password: 'Secreta1!', escritorio_id: 'esc-a',
+      login: 'caio', nome: 'Caio Novo', role: 'assistente', password: SENHA, escritorio_id: 'esc-a',
     });
   });
 
-  test('nota sob o formulário nomeia o escritório atual', async () => {
+  test('nota no modal nomeia o escritório atual', async () => {
     renderIt();
-    expect(await screen.findByText('O usuário será vinculado ao escritório Escritório A.')).toBeInTheDocument();
+    await abrir();
+    expect(noModal().getByText('O usuário será vinculado ao escritório Escritório A.')).toBeInTheDocument();
   });
 
   test('sem escritório atual a nota avisa que o usuário será criado sem vínculo', async () => {
     withOffice(null);
     renderIt();
-    expect(await screen.findByText('Sem escritório ativo: o usuário será criado sem vínculo.')).toBeInTheDocument();
+    await abrir();
+    expect(noModal().getByText('Sem escritório ativo: o usuário será criado sem vínculo.')).toBeInTheDocument();
   });
 
   test('advogado exige OAB nº e UF da OAB: vazios mostram erro inline e não enviam', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
     preencher('advogado');
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
-    expect(await screen.findByText('OAB nº: campo obrigatório.')).toBeInTheDocument();
-    expect(screen.getByText('UF da OAB: campo obrigatório.')).toBeInTheDocument();
+    criar();
+    expect(await noModal().findByText('OAB nº: campo obrigatório.')).toBeInTheDocument();
+    expect(noModal().getByText('UF da OAB: campo obrigatório.')).toBeInTheDocument();
     expect(postUsers()).toBeUndefined();
   });
 
   test('advogado com OAB envia escritório atual, oab_numero e oab_uf', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
     preencher('advogado');
-    fireEvent.change(screen.getByLabelText(/^OAB nº/), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText(/^UF da OAB/), { target: { value: 'SP' } });
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    fireEvent.change(noModal().getByLabelText(/^OAB nº/), { target: { value: '123456' } });
+    fireEvent.change(noModal().getByLabelText(/^UF da OAB/), { target: { value: 'SP' } });
+    criar();
     await waitFor(() => expect(postUsers()).toBeTruthy());
     expect(JSON.parse(postUsers()[1].body)).toEqual({
-      login: 'caio', nome: 'Caio Novo', role: 'advogado', password: 'Secreta1!',
+      login: 'caio', nome: 'Caio Novo', role: 'advogado', password: SENHA,
       escritorio_id: 'esc-a', oab_numero: '123456', oab_uf: 'SP',
     });
     expect(await within(notifications()).findByText('Usuário criado e vinculado a Escritório A.')).toBeInTheDocument();
@@ -194,12 +287,13 @@ describe('AdminUsuarios', () => {
   test('trocar advogado por assistente esconde os campos de OAB e não os envia', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
     preencher('advogado');
-    fireEvent.change(screen.getByLabelText(/^OAB nº/), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText(/^papel/i), { target: { value: 'assistente' } });
+    fireEvent.change(noModal().getByLabelText(/^OAB nº/), { target: { value: '123456' } });
+    fireEvent.change(noModal().getByLabelText(/^papel/i), { target: { value: 'assistente' } });
     expect(screen.queryByLabelText(/^OAB nº/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^UF da OAB/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    criar();
     await waitFor(() => expect(postUsers()).toBeTruthy());
     const body = JSON.parse(postUsers()[1].body);
     expect(body).not.toHaveProperty('oab_numero');
@@ -209,11 +303,12 @@ describe('AdminUsuarios', () => {
   test('admin é criado sem escritorio_id e a nota diz que administradores não recebem vínculo', async () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
     preencher('admin');
-    expect(screen.getByText(/Administradores não recebem vínculo\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    expect(noModal().getByText(/Administradores não recebem vínculo\./)).toBeInTheDocument();
+    criar();
     await waitFor(() => expect(postUsers()).toBeTruthy());
-    expect(JSON.parse(postUsers()[1].body)).toEqual({ login: 'caio', nome: 'Caio Novo', role: 'admin', password: 'Secreta1!' });
+    expect(JSON.parse(postUsers()[1].body)).toEqual({ login: 'caio', nome: 'Caio Novo', role: 'admin', password: SENHA });
     expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
   });
 
@@ -221,24 +316,34 @@ describe('AdminUsuarios', () => {
     withOffice(null);
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
+    await abrir();
     preencher('assistente');
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
+    criar();
     await waitFor(() => expect(postUsers()).toBeTruthy());
     expect(JSON.parse(postUsers()[1].body)).not.toHaveProperty('escritorio_id');
     expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
   });
 
   test.each([
-    [422, 'vinculo com papel advogado exige oab preenchida'],
-    [404, 'escritorio nao encontrado'],
-  ])('erro %i da API ao criar → aviso com o detail', async (status, detail) => {
-    vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ users: USERS })));
+    [409, { detail: 'login ja existe' }, 'login ja existe'],
+    [422, { detail: 'vinculo com papel advogado exige oab preenchida' }, 'vinculo com papel advogado exige oab preenchida'],
+    [404, { detail: 'escritorio nao encontrado' }, 'escritorio nao encontrado'],
+    [422, { detail: ['senha deve ter ao menos 10 caracteres', 'senha deve conter ao menos 1 símbolo'] },
+      'senha deve ter ao menos 10 caracteres; senha deve conter ao menos 1 símbolo'],
+    [422, { detail: [{ loc: ['body', 'login'], msg: 'login inválido' }] }, 'login inválido'],
+  ])('erro %i da API ao criar → mensagem dentro do modal, valores mantidos', async (status, body, mensagem) => {
     renderIt();
     await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
-    vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ detail }, status)));
+    vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson(body, status)));
+    await abrir();
     preencher('assistente');
-    fireEvent.click(screen.getByRole('button', { name: /criar/i }));
-    expect(await within(notifications()).findByText(detail)).toBeInTheDocument();
+    criar();
+    expect(await noModal().findByRole('alert')).toHaveTextContent(mensagem);
+    expect(within(notifications()).queryByText(mensagem)).not.toBeInTheDocument();
+    expect(noModal().getByLabelText(/^login/i)).toHaveValue('caio');
+    expect(noModal().getByLabelText(/^nome/i)).toHaveValue('Caio Novo');
+    expect(noModal().getByLabelText(/^papel/i)).toHaveValue('assistente');
+    expect(noModal().getByLabelText(/^senha/i)).toHaveValue(SENHA);
   });
 
   test('reset senha exibe senha_temporaria e oculta após ação', async () => {
