@@ -260,6 +260,7 @@ const renderCreate = () => render(
     <MemoryRouter initialEntries={['/admin/escritorios/new']}>
       <Routes>
         <Route path="/admin/escritorios/new" element={<AdminEscritorioForm />} />
+        <Route path="/admin/escritorios/:id/edit" element={<h1>Edição do Escritório</h1>} />
         <Route path="/admin/escritorios" element={<h1>Lista de Escritórios</h1>} />
       </Routes>
     </MemoryRouter>
@@ -465,12 +466,200 @@ describe('AdminEscritorioForm — logo', () => {
     )).toBe(false);
   });
 
-  it('na criação explica que o logo é enviado depois de salvar', () => {
+});
+
+describe('AdminEscritorioForm — logo na criação', () => {
+  // jsdom não implementa object URLs: o preview usa um URL falso por arquivo.
+  const urlNativo = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  beforeEach(() => {
+    let n = 0;
+    URL.createObjectURL = vi.fn(() => `blob:preview-${++n}`);
+    URL.revokeObjectURL = vi.fn();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  // Restaura só no fim: a desmontagem de cada teste ainda libera o URL do preview.
+  afterAll(() => {
+    URL.createObjectURL = urlNativo.create;
+    URL.revokeObjectURL = urlNativo.revoke;
+  });
+
+  it('mostra o seletor de PNG/JPEG no lugar do aviso de "depois de salvar"', () => {
     vi.stubGlobal('fetch', createFetch());
     renderCreate();
 
-    expect(screen.getByText('O logo pode ser enviado depois de salvar o Escritório.')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Enviar logo')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Enviar logo')).toHaveAttribute('accept', 'image/png,image/jpeg');
+    expect(screen.getByText(/PNG ou JPEG, até 2 MB/)).toBeInTheDocument();
+    expect(screen.queryByText(/depois de salvar/)).not.toBeInTheDocument();
+  });
+
+  it('escolher um arquivo mostra o preview, não faz requisição e mantém o que foi digitado', async () => {
+    const fetchMock = createFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    await screen.findByRole('option', { name: 'Ana Silva (ana)' });
+    fireEvent.change(screen.getByLabelText(/Razão Social/i), { target: { value: 'Silva & Associados Ltda' } });
+    const chamadasAntes = fetchMock.mock.calls.length;
+    await escolherArquivo(png());
+
+    expect(await screen.findByRole('img', { name: 'Logo do Escritório' })).toHaveAttribute('src', 'blob:preview-1');
+    expect(fetchMock.mock.calls.length).toBe(chamadasAntes);
+    expect(screen.getByLabelText(/Razão Social/i)).toHaveValue('Silva & Associados Ltda');
+  });
+  it('"Remover logo" limpa o preview sem pedir confirmação e sem requisição', async () => {
+    const fetchMock = createFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    await screen.findByRole('option', { name: 'Ana Silva (ana)' });
+    await escolherArquivo(png());
+    await screen.findByRole('img', { name: 'Logo do Escritório' });
+    const chamadasAntes = fetchMock.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Remover logo' }));
+
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Logo do Escritório' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.length).toBe(chamadasAntes);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1');
+  });
+
+  it('trocar o arquivo mostra o novo preview e libera o anterior', async () => {
+    vi.stubGlobal('fetch', createFetch());
+    renderCreate();
+
+    await escolherArquivo(png());
+    await screen.findByRole('img', { name: 'Logo do Escritório' });
+    await escolherArquivo(new File([new Uint8Array([255, 216, 255])], 'logo.jpg', { type: 'image/jpeg' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Logo do Escritório' })).toHaveAttribute('src', 'blob:preview-2'));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1');
+  });
+  /** fetch de criação: o POST cria `esc-novo`; o PUT do logo responde `logoResposta`. */
+  const createComLogoFetch = (
+    postResposta: () => Response = () => okJson({ status: 'criado', escritorio: { ...ESCRITORIO, escritorio_id: 'esc-novo' } }, 201),
+    logoResposta: () => Response = () => okJson({ status: 'atualizado', escritorio: COM_LOGO }, 200),
+  ) =>
+    vi.fn(async (url: string, init?: RequestInit) =>
+      url === '/users'
+        ? okJson(USERS, 200)
+        : url === '/escritorios' && init?.method === 'POST'
+        ? postResposta()
+        : url === '/escritorios/esc-novo/logo' && init?.method === 'PUT'
+        ? logoResposta()
+        : okJson({}, 404));
+
+  const preencherTudo = async () => {
+    await screen.findByRole('option', { name: 'Ana Silva (ana)' });
+    preencherObrigatorios();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Responsável' }), {
+      target: { value: ESCRITORIO.responsavel_id },
+    });
+  };
+
+  const escritas = (fetchMock: ReturnType<typeof createComLogoFetch>) =>
+    (fetchMock.mock.calls as unknown as FetchCall[]).filter(([, init]) => init?.method && init.method !== 'GET');
+
+  it('Salvar com logo cria o Escritório (JSON) e depois envia o logo (multipart) ao id criado', async () => {
+    const fetchMock = createComLogoFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    await preencherTudo();
+    const file = png();
+    await escolherArquivo(file);
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+    expect(within(notifications()).getByText('Escritório cadastrado.')).toBeInTheDocument();
+    const [post, put] = escritas(fetchMock);
+    expect(post[0]).toBe('/escritorios');
+    expect(post[1]?.method).toBe('POST');
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({ razao_social: 'Silva & Associados Ltda' });
+    expect(put[0]).toBe('/escritorios/esc-novo/logo');
+    expect(put[1]?.method).toBe('PUT');
+    expect(put[1]?.body).toBeInstanceOf(FormData);
+    expect((put[1]?.body as FormData).get('arquivo')).toBe(file);
+  });
+  it('Salvar sem logo faz só o POST', async () => {
+    const fetchMock = createComLogoFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    await preencherTudo();
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
+    expect(escritas(fetchMock).map(([url, init]) => `${init?.method} ${url}`)).toEqual(['POST /escritorios']);
+  });
+
+  it('formulário inválido com logo escolhido não faz requisição nenhuma', async () => {
+    const fetchMock = createComLogoFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    preencherObrigatorios();
+    await escolherArquivo(png());
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByText('Responsável: campo obrigatório.')).toBeInTheDocument();
+    expect(escritas(fetchMock)).toEqual([]);
+  });
+
+  it('falha no POST avisa, não envia o logo e mantém o formulário com o preview', async () => {
+    const fetchMock = createComLogoFetch(() => okJson({ detail: 'conflito' }, 409));
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    await preencherTudo();
+    await escolherArquivo(png());
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await within(notifications()).findByText('Erro na API (409).')).toBeInTheDocument();
+    expect(escritas(fetchMock).map(([url, init]) => `${init?.method} ${url}`)).toEqual(['POST /escritorios']);
+    expect(screen.getByRole('img', { name: 'Logo do Escritório' })).toHaveAttribute('src', 'blob:preview-1');
+    expect(screen.getByLabelText(/Razão Social/i)).toHaveValue('Silva & Associados Ltda');
+    expect(screen.getByRole('button', { name: /Salvar/i })).toBeEnabled();
+  });
+
+  it('falha no envio do logo mantém o Escritório, avisa com a mensagem da API e leva à edição dele', async () => {
+    const fetchMock = createComLogoFetch(undefined, () => okJson({ detail: 'logo excede 2 MB' }, 413));
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreate();
+
+    await preencherTudo();
+    await escolherArquivo(png());
+    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Edição do Escritório' })).toBeInTheDocument();
+    const aviso = within(notifications()).getByText(/logo excede 2 MB/);
+    expect(aviso).toHaveTextContent(/Escritório cadastrado/);
+    expect(within(notifications()).queryByText('Escritório cadastrado.')).not.toBeInTheDocument();
+    expect(escritas(fetchMock).some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  });
+
+  it('"Salvar" fica desabilitado enquanto o POST e o envio do logo correm', async () => {
+    let liberarLogo!: () => void;
+    const fetchMock = createComLogoFetch();
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/escritorios/esc-novo/logo') {
+        await new Promise<void>((r) => { liberarLogo = r; });
+      }
+      return fetchMock(url, init);
+    }));
+    renderCreate();
+
+    await preencherTudo();
+    await escolherArquivo(png());
+    const salvar = screen.getByRole('button', { name: /Salvar/i });
+    fireEvent.click(salvar);
+
+    await waitFor(() => expect(liberarLogo).toBeDefined());
+    expect(screen.getByRole('button', { name: /Salvando/i })).toBeDisabled();
+    liberarLogo();
+    expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
   });
 });
 
