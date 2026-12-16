@@ -1,9 +1,9 @@
 import React from 'react';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { useEntityList, type UseEntityListOptions } from './useEntityList';
+import { useEntityList, type EntityList, type UseEntityListOptions } from './useEntityList';
 
 interface Pessoa {
   id: string;
@@ -214,5 +214,128 @@ describe('useEntityList — desligado', () => {
     expect(fetched()).toEqual([]);
     expect(result.current.list.isLoading).toBe(false);
     expect(result.current.list.rows).toEqual([]);
+  });
+});
+
+describe('useEntityList — filtros instantâneos', () => {
+  const setupHistory = (url = '/pessoas?nome=Ana&page=3') => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+    return renderHook(
+      () => ({ list: useEntityList(SERVER), location: useLocation(), navigate: useNavigate() }),
+      { wrapper },
+    );
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', pessoas: [] }))) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  test('edição imediata grava na URL com replace e volta para a página 1', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ status: 'Ativo' }));
+    expect(result.current.location.search).toBe('?nome=Ana&status=Ativo');
+    expect(result.current.list.filterInputs).toEqual({ nome: 'Ana', status: 'Ativo' });
+    act(() => result.current.navigate(-1));
+    expect(result.current.location.pathname).toBe('/inicio');
+  });
+
+  test('edição com debounce mostra o valor na hora e só grava na URL após 300 ms de pausa', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'B' }, { debounce: true }));
+    expect(result.current.list.filterInputs).toEqual({ nome: 'B', status: '' });
+    expect(result.current.list.filters.nome).toBe('Ana');
+    act(() => vi.advanceTimersByTime(200));
+    act(() => result.current.list.editFilters({ nome: 'Bi' }, { debounce: true }));
+    act(() => vi.advanceTimersByTime(299));
+    expect(result.current.location.search).toBe('?nome=Ana&page=3');
+    expect(result.current.list.filterInputs.nome).toBe('Bi');
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.location.search).toBe('?nome=Bi');
+    expect(result.current.list.filters.nome).toBe('Bi');
+    expect(result.current.list.filterInputs.nome).toBe('Bi');
+    act(() => result.current.navigate(-1));
+    expect(result.current.location.pathname).toBe('/inicio');
+  });
+
+  test('edição imediata aplica também o texto pendente, numa só escrita', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'Bia' }, { debounce: true }));
+    act(() => result.current.list.editFilters({ status: 'Ativo' }));
+    expect(result.current.location.search).toBe('?nome=Bia&status=Ativo');
+    act(() => result.current.navigate(-1));
+    expect(result.current.location.pathname).toBe('/inicio');
+    act(() => result.current.navigate(1));
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.location.search).toBe('?nome=Bia&status=Ativo');
+  });
+
+  test('flushFilters aplica o texto pendente na hora', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'Bia' }, { debounce: true }));
+    act(() => result.current.list.flushFilters());
+    expect(result.current.location.search).toBe('?nome=Bia');
+    expect(result.current.list.filters.nome).toBe('Bia');
+  });
+
+  test('setFilters descarta o texto pendente e os campos voltam a seguir a URL', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'Bia' }, { debounce: true }));
+    act(() => result.current.list.setFilters({ status: 'Ativo' }, { replace: true }));
+    expect(result.current.list.filterInputs).toEqual({ nome: 'Ana', status: 'Ativo' });
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.location.search).toBe('?nome=Ana&status=Ativo');
+  });
+
+  test('clearFilters descarta o texto pendente e esvazia os campos', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'Bia' }, { debounce: true }));
+    act(() => result.current.list.clearFilters());
+    expect(result.current.list.filterInputs).toEqual({ nome: '', status: '' });
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.location.search).toBe('');
+  });
+
+  test('mudança externa da URL descarta o texto pendente e os campos seguem a URL', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'Bia' }, { debounce: true }));
+    act(() => result.current.navigate('/pessoas?status=Inativo'));
+    expect(result.current.list.filterInputs).toEqual({ nome: '', status: 'Inativo' });
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.location.search).toBe('?status=Inativo');
+  });
+
+  test('desmontar com texto pendente não grava a URL', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const seen: { list?: EntityList<Pessoa>; search?: string } = {};
+    const Lista = () => {
+      seen.list = useEntityList(SERVER);
+      return null;
+    };
+    const Pagina = ({ lista }: { lista: boolean }) => {
+      seen.search = useLocation().search;
+      return lista ? <Lista /> : null;
+    };
+    const tree = (lista: boolean) => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/pessoas?nome=Ana']}>
+          <Pagina lista={lista} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(true));
+    act(() => seen.list!.editFilters({ nome: 'Bia' }, { debounce: true }));
+    rerender(tree(false));
+    act(() => vi.advanceTimersByTime(300));
+    expect(seen.search).toBe('?nome=Ana');
   });
 });
