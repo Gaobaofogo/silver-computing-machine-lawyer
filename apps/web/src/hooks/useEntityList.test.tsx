@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -100,6 +100,23 @@ describe('useEntityList — modo servidor', () => {
     act(() => result.current.list.setFilters({ nome: 'Bia' }));
     act(() => result.current.navigate(-1));
     expect(result.current.location.pathname + result.current.location.search).toBe('/pessoas?nome=Ana');
+  });
+
+  test('clearFilters com replace troca a entrada do histórico', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/inicio', '/pessoas?nome=Ana&page=3']} initialIndex={1}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => ({ list: useEntityList(SERVER), location: useLocation(), navigate: useNavigate() }),
+      { wrapper },
+    );
+    act(() => result.current.list.clearFilters({ replace: true }));
+    expect(result.current.location.search).toBe('');
+    act(() => result.current.navigate(-1));
+    expect(result.current.location.pathname).toBe('/inicio');
   });
 
   test('filtro vazio sai da URL', () => {
@@ -279,12 +296,80 @@ describe('useEntityList — filtros instantâneos', () => {
     expect(result.current.location.search).toBe('?nome=Bia&status=Ativo');
   });
 
+  test('tecla digitada logo após a pausa aplicar o texto não se perde e é aplicada após a própria pausa', () => {
+    const { result } = setupHistory();
+    act(() => result.current.list.editFilters({ nome: 'Bi' }, { debounce: true }));
+    // O timer grava `Bi` na URL; antes do React reagir à nova URL, chega outra tecla.
+    act(() => {
+      vi.advanceTimersByTime(300);
+      result.current.list.editFilters({ nome: 'Bia' }, { debounce: true });
+    });
+    expect(result.current.location.search).toBe('?nome=Bi');
+    expect(result.current.list.filterInputs.nome).toBe('Bia');
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current.location.search).toBe('?nome=Bia');
+    expect(result.current.list.filters.nome).toBe('Bia');
+  });
+
   test('flushFilters aplica o texto pendente na hora', () => {
     const { result } = setupHistory();
     act(() => result.current.list.editFilters({ nome: 'Bia' }, { debounce: true }));
     act(() => result.current.list.flushFilters());
     expect(result.current.location.search).toBe('?nome=Bia');
     expect(result.current.list.filters.nome).toBe('Bia');
+  });
+
+  describe('filterFormProps', () => {
+    const renderForm = () => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const seen: { search?: string } = {};
+      const Form = () => {
+        const list = useEntityList(SERVER);
+        seen.search = useLocation().search;
+        return (
+          <form aria-label="Filtros" {...list.filterFormProps}>
+            <input aria-label="Nome" value={list.filterInputs.nome}
+                   onChange={(e) => list.editFilters({ nome: e.target.value }, { debounce: true })} />
+            <input aria-label="Status" value={list.filterInputs.status}
+                   onChange={(e) => list.editFilters({ status: e.target.value }, { debounce: true })} />
+          </form>
+        );
+      };
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/pessoas']}><Form /></MemoryRouter>
+        </QueryClientProvider>,
+      );
+      return seen;
+    };
+
+    test('Enter num campo aplica o texto pendente na hora, sem envio nativo', () => {
+      const seen = renderForm();
+      fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Bia' } });
+      const notPrevented = fireEvent.keyDown(screen.getByLabelText('Nome'), { key: 'Enter' });
+      expect(notPrevented).toBe(false);
+      expect(seen.search).toBe('?nome=Bia');
+    });
+
+    test('envio do formulário aplica o texto pendente e não recarrega', () => {
+      const seen = renderForm();
+      fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'Ativo' } });
+      const notPrevented = fireEvent.submit(screen.getByRole('form', { name: 'Filtros' }));
+      expect(notPrevented).toBe(false);
+      expect(seen.search).toBe('?status=Ativo');
+    });
+
+    test('outras teclas não aplicam o texto pendente', () => {
+      const seen = renderForm();
+      fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Bia' } });
+      fireEvent.keyDown(screen.getByLabelText('Nome'), { key: 'a' });
+      expect(seen.search).toBe('');
+    });
+
+    test('desliga a validação nativa', () => {
+      renderForm();
+      expect(screen.getByRole('form', { name: 'Filtros' })).toHaveAttribute('novalidate');
+    });
   });
 
   test('setFilters descarta o texto pendente e os campos voltam a seguir a URL', () => {

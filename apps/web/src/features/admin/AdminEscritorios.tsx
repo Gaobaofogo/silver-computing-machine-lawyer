@@ -98,12 +98,6 @@ export const AdminEscritorios: React.FC = () => {
     },
   ];
 
-  // O filtro já se aplica a cada tecla; Enter só não pode recarregar a página.
-  const submit = (ev: React.FormEvent<HTMLFormElement>) => {
-    ev.preventDefault();
-    list.flushFilters();
-  };
-
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -116,7 +110,7 @@ export const AdminEscritorios: React.FC = () => {
         </Link>
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros" noValidate>
+      <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="escritorios-busca" label="Filtrar escritórios" placeholder="Razão social, nome fantasia ou CNPJ"
                value={list.filterInputs.busca} onChange={(ev) => list.editFilters({ busca: ev.target.value })} />
       </form>

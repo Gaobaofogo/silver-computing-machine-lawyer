@@ -64,10 +64,8 @@ type DialogKind = 'contrato' | 'processos';
 export const ClienteList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/clientes', filters: FILTERS, selectRows: selectClientes });
-  const form = list.filterInputs;
   // Texto aplica após a pausa de digitação; seleções aplicam na hora (levando o texto pendente).
-  const editText = (changes: Partial<typeof form>) => list.editFilters(changes, { debounce: true });
-  const editSelect = (changes: Partial<typeof form>) => list.editFilters(changes);
+  const form = list.filterInputs;
 
   // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
   const { downloading, error: downloadError, download } =
@@ -82,17 +80,6 @@ export const ClienteList: React.FC = () => {
     e.stopPropagation();
     const { path, fallbackName, errorMessage } = REPORTS[report];
     return download({ clienteId, report }, path(clienteId), fallbackName(clienteId), errorMessage);
-  };
-
-  // Sem botão de envio, o Enter não submete o formulário: aplica o texto pendente na hora.
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.flushFilters();
-  };
-  const flushOnEnter = (e: React.KeyboardEvent<HTMLFormElement>) => {
-    if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
-    e.preventDefault();
-    list.flushFilters();
   };
 
   const renderActions = (c: ClienteListItem) => {
@@ -162,14 +149,13 @@ export const ClienteList: React.FC = () => {
         <p className="text-sm text-muted">Gestão de clientes do escritório.</p>
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros" noValidate
-            onKeyDown={flushOnEnter}>
+      <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="nome-completo" label="Nome Completo" placeholder="Buscar por nome..." value={form.nome_completo}
-               onChange={(e) => editText({ nome_completo: e.target.value })} />
+               onChange={(e) => list.editFilters({ nome_completo: e.target.value }, { debounce: true })} />
         <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={form.cpf}
-               onChange={(e) => editText({ cpf: e.target.value })} />
+               onChange={(e) => list.editFilters({ cpf: e.target.value }, { debounce: true })} />
         <label className="text-sm font-medium text-secondary flex flex-col">Estado Civil
-          <select aria-label="Estado Civil" value={form.estado_civil} onChange={(e) => editSelect({ estado_civil: e.target.value })}
+          <select aria-label="Estado Civil" value={form.estado_civil} onChange={(e) => list.editFilters({ estado_civil: e.target.value })}
                   className={controlClass}>
             <option value="">Todos</option>
             <option value="Solteiro">Solteiro</option>
@@ -180,7 +166,7 @@ export const ClienteList: React.FC = () => {
           </select>
         </label>
         <label className="text-sm font-medium text-secondary flex flex-col">Status
-          <select aria-label="Status" value={form.status} onChange={(e) => editSelect({ status: e.target.value })}
+          <select aria-label="Status" value={form.status} onChange={(e) => list.editFilters({ status: e.target.value })}
                   className={controlClass}>
             <option value="">Todos</option>
             <option value="Ativo">Ativo</option>
@@ -189,7 +175,7 @@ export const ClienteList: React.FC = () => {
           </select>
         </label>
         <label className="text-sm font-medium text-secondary flex flex-col">Área
-          <select aria-label="Área" value={form.area} onChange={(e) => editSelect({ area: e.target.value })}
+          <select aria-label="Área" value={form.area} onChange={(e) => list.editFilters({ area: e.target.value })}
                   className={controlClass}>
             <option value="">Todas</option>
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}

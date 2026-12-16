@@ -27,7 +27,6 @@ interface ReclamadosListResponse {
 }
 
 const FILTERS = ['tipo', 'nome', 'razao', 'cpf', 'cnpj'] as const;
-type TextFilter = Exclude<(typeof FILTERS)[number], 'tipo'>;
 
 const selectReclamados = (body: ReclamadosListResponse) => body.reclamados;
 
@@ -38,22 +37,6 @@ const documento = (r: ReclamadoListItem) => (r.tipo === 'pj' ? r.cnpj : r.cpf) ?
 export const ReclamadoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/reclamados', filters: FILTERS, selectRows: selectReclamados });
-
-  // Tipo aplica na hora; os campos de texto, após a pausa de digitação.
-  const editText = (name: TextFilter) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    list.editFilters({ [name]: e.target.value }, { debounce: true });
-
-  // Enter só aplica o texto pendente: nada de envio nativo do formulário. Sem botão de
-  // envio e com vários campos de texto, o navegador não envia no Enter; por isso o keydown.
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.flushFilters();
-  };
-  const enterFlushes = (e: React.KeyboardEvent<HTMLFormElement>) => {
-    if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
-    e.preventDefault();
-    list.flushFilters();
-  };
 
   // Reclamado cujo relatório está sendo gerado agora; um por vez.
   const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
@@ -104,7 +87,8 @@ export const ReclamadoList: React.FC = () => {
         <p className="text-sm text-muted">Pessoas físicas e jurídicas reclamadas nos processos do escritório.</p>
       </div>
 
-      <form onSubmit={submit} onKeyDown={enterFlushes} className="flex flex-wrap items-end gap-4" aria-label="Filtros" noValidate>
+      {/* Tipo aplica na hora; os campos de texto, após a pausa de digitação. */}
+      <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <label className="text-sm font-medium text-secondary flex flex-col">Tipo
           <select aria-label="Tipo" value={list.filterInputs.tipo} onChange={(e) => list.editFilters({ tipo: e.target.value })} className={controlClass}>
             <option value="">Todos</option>
@@ -112,10 +96,10 @@ export const ReclamadoList: React.FC = () => {
             <option value="pj">{reclamadoTipoLabel('pj')}</option>
           </select>
         </label>
-        <Input id="nome" label="Nome" placeholder="Buscar por nome..." value={list.filterInputs.nome} onChange={editText('nome')} />
-        <Input id="razao" label="Razão Social" placeholder="Buscar por razão social..." value={list.filterInputs.razao} onChange={editText('razao')} />
-        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={list.filterInputs.cpf} onChange={editText('cpf')} />
-        <Input id="cnpj" label="CNPJ" placeholder="Buscar por CNPJ..." value={list.filterInputs.cnpj} onChange={editText('cnpj')} />
+        <Input id="nome" label="Nome" placeholder="Buscar por nome..." value={list.filterInputs.nome} onChange={(e) => list.editFilters({ nome: e.target.value }, { debounce: true })} />
+        <Input id="razao" label="Razão Social" placeholder="Buscar por razão social..." value={list.filterInputs.razao} onChange={(e) => list.editFilters({ razao: e.target.value }, { debounce: true })} />
+        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={list.filterInputs.cpf} onChange={(e) => list.editFilters({ cpf: e.target.value }, { debounce: true })} />
+        <Input id="cnpj" label="CNPJ" placeholder="Buscar por CNPJ..." value={list.filterInputs.cnpj} onChange={(e) => list.editFilters({ cnpj: e.target.value }, { debounce: true })} />
       </form>
 
       {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}
