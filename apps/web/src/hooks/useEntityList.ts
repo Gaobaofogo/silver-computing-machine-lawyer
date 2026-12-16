@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
@@ -62,9 +62,20 @@ export interface EntityList<TRow, K extends string = string> {
   editFilters: (changes: Partial<EntityListFilters<K>>, options?: { debounce?: boolean }) => void;
   /** Aplica já as edições pendentes (Enter no formulário de filtros). */
   flushFilters: () => void;
+  /**
+   * Props para espalhar no `<form>` de filtros: envio e Enter num campo de texto
+   * aplicam as edições pendentes na hora, sem envio nativo; sem validação nativa.
+   */
+  filterFormProps: FilterFormProps;
   setPage: (page: number) => void;
   /** Todas as linhas filtradas, independente da página (exportação). */
   fetchAll: () => Promise<TRow[]>;
+}
+
+export interface FilterFormProps {
+  onSubmit: (e: FormEvent<HTMLFormElement>) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLFormElement>) => void;
+  noValidate: true;
 }
 
 type Envelope = { total?: number };
@@ -236,6 +247,24 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     if (Object.keys(pendingRef.current).length > 0) applyRef.current({});
   }, []);
 
+  // Without a submit button and with several text inputs, the browser doesn't
+  // submit the form on Enter, so Enter is handled on keydown as well.
+  const filterFormProps = useMemo<FilterFormProps>(
+    () => ({
+      onSubmit: (e) => {
+        e.preventDefault();
+        flushFilters();
+      },
+      onKeyDown: (e) => {
+        if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
+        e.preventDefault();
+        flushFilters();
+      },
+      noValidate: true,
+    }),
+    [flushFilters],
+  );
+
   const setPage = useCallback(
     (nextPage: number) =>
       setSearchParams((prev) => {
@@ -265,6 +294,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     filterInputs,
     editFilters,
     flushFilters,
+    filterFormProps,
     setPage,
     fetchAll,
   };

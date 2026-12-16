@@ -28,12 +28,6 @@ const COLUMNS: DataTableColumn<LogAcesso>[] = [
 export const AdminAuditoria: React.FC = () => {
   const list = useEntityList({ endpoint: '/admin/logs_acesso', filters: FILTERS, selectRows: selectLogs });
 
-  // Enter só aplica a busca pendente: nada de envio nativo do formulário.
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.flushFilters();
-  };
-
   return (
     <section className="space-y-6">
       <div>
@@ -41,7 +35,7 @@ export const AdminAuditoria: React.FC = () => {
         <p className="text-sm text-muted">Acessos a dados pessoais, do mais recente ao mais antigo.</p>
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros" noValidate>
+      <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="auditoria-busca" label="Buscar (operação ou path)" placeholder="GET, /clientes…"
                value={list.filterInputs.busca}
                onChange={(e) => list.editFilters({ busca: e.target.value }, { debounce: true })} />

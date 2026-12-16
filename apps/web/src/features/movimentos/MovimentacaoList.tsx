@@ -40,23 +40,6 @@ const columns: DataTableColumn<Movimento>[] = [
 export const MovimentacaoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/movimentos', filters: FILTERS, selectRows: selectMovimentos });
-  // Datas aplicam na hora (levando junto o texto pendente); texto espera a pausa.
-  const editText = (changes: Partial<Record<FilterName, string>>) => list.editFilters(changes, { debounce: true });
-
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    list.flushFilters();
-  };
-
-  // Sem botão de envio e com vários campos, o navegador não envia o formulário no
-  // Enter; tratamos o Enter aqui para aplicar o texto pendente na hora.
-  const flushOnEnter = (e: React.KeyboardEvent<HTMLFormElement>) => {
-    if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
-      e.preventDefault();
-      list.flushFilters();
-    }
-  };
-
   const activeFilters = FILTERS.filter((name) => list.filters[name]).map((name) => {
     const value = list.filters[name];
     const shown = name === 'data_de' || name === 'data_ate' ? formatDate(value) : value;
@@ -73,17 +56,18 @@ export const MovimentacaoList: React.FC = () => {
         <p className="text-sm text-muted">Movimentações dos processos do escritório, das mais recentes às mais antigas.</p>
       </div>
 
-      <form onSubmit={submit} onKeyDown={flushOnEnter} className="space-y-4" aria-label="Filtros" noValidate>
+      {/* Datas aplicam na hora (levando junto o texto pendente); texto espera a pausa. */}
+      <form {...list.filterFormProps} className="space-y-4" aria-label="Filtros">
         <ListToolbar
           searchValue={list.filterInputs.busca}
-          onSearchChange={(busca) => editText({ busca })}
+          onSearchChange={(busca) => list.editFilters({ busca }, { debounce: true })}
           placeholder="Buscar por tipo, descrição ou número do processo..."
           ariaLabel="Buscar movimentações"
           activeFilters={activeFilters}
           onClearFilters={() => list.clearFilters({ replace: true })}
         />
         <div className="flex flex-wrap items-end gap-4">
-          <Input id="mov-tipo" label="Tipo" placeholder="Ex.: Petição" value={list.filterInputs.tipo} onChange={(e) => editText({ tipo: e.target.value })} />
+          <Input id="mov-tipo" label="Tipo" placeholder="Ex.: Petição" value={list.filterInputs.tipo} onChange={(e) => list.editFilters({ tipo: e.target.value }, { debounce: true })} />
           <Input id="mov-data-de" label="Data de" type="date" value={list.filterInputs.data_de} onChange={(e) => list.editFilters({ data_de: e.target.value })} />
           <Input id="mov-data-ate" label="Data até" type="date" value={list.filterInputs.data_ate} onChange={(e) => list.editFilters({ data_ate: e.target.value })} />
         </div>
