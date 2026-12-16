@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
@@ -33,6 +33,8 @@ const renderList = (url = '/clientes') => {
 };
 
 const fetchedUrls = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => decodeURIComponent(String(c[0])));
+/** Pedidos da lista com algum filtro (só a paginação não conta). */
+const filtradas = () => fetchedUrls().filter((u) => u.startsWith('/clientes?') && !/^\/clientes\?limit=/.test(u));
 
 describe('ClienteList', () => {
   beforeEach(() => {
@@ -65,13 +67,80 @@ describe('ClienteList', () => {
     expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 2 de 3');
   });
 
-  test('aplicar um filtro volta para a página 1 e grava na URL', async () => {
+  test('não tem botão Filtrar; o formulário de filtros continua acessível', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    expect(screen.queryByRole('button', { name: /filtrar/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Filtros' })).toBeInTheDocument();
+  });
+
+  test.each([
+    ['Status', 'Inativo', 'status=Inativo'],
+    ['Estado Civil', 'Casado', 'estado_civil=Casado'],
+    ['Área', 'Trabalhista', 'area=Trabalhista'],
+  ])('escolher %s aplica na hora, volta para a página 1 e grava na URL', async (rotulo, valor, param) => {
     renderList('/clientes?page=3');
     await screen.findByText('João da Silva');
-    fireEvent.change(screen.getByLabelText(/^Status$/i), { target: { value: 'Inativo' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/clientes?status=Inativo'));
-    await waitFor(() => expect(fetchedUrls()).toContain('/clientes?status=Inativo&limit=20&offset=0'));
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${rotulo}$`)), { target: { value: valor } });
+    expect(fetchedUrls()).toContain(`/clientes?${param}&limit=20&offset=0`);
+    expect(screen.getByTestId('location')).toHaveTextContent(`/clientes?${param}`);
+    expect(screen.getByTestId('location')).not.toHaveTextContent('page=');
+  });
+
+  test.each([
+    ['Nome Completo', ['J', 'Jo', 'Joã', 'João'], 'nome_completo=João'],
+    ['CPF', ['1', '12', '123'], 'cpf=123'],
+  ])('digitar em %s só busca após a pausa de 300 ms, uma vez', async (rotulo, teclas, param) => {
+    renderList();
+    await screen.findByText('João da Silva');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const campo = screen.getByLabelText(new RegExp(`^${rotulo}$`));
+      for (const valor of teclas) fireEvent.change(campo, { target: { value: valor } });
+      expect(campo).toHaveValue(teclas[teclas.length - 1]);
+      act(() => vi.advanceTimersByTime(250));
+      expect(filtradas()).toEqual([]);
+      act(() => vi.advanceTimersByTime(50));
+      expect(filtradas()).toEqual([`/clientes?${param}&limit=20&offset=0`]);
+      expect(decodeURIComponent(screen.getByTestId('location').textContent!)).toBe(`/clientes?${param}`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test.each(['Nome Completo', 'CPF'])('Enter em %s aplica na hora, sem recarregar a página', async (rotulo) => {
+    renderList();
+    await screen.findByText('João da Silva');
+    const campo = screen.getByLabelText(new RegExp(`^${rotulo}$`));
+    fireEvent.change(campo, { target: { value: '123' } });
+    expect(filtradas()).toEqual([]);
+    const naoCancelado = fireEvent.keyDown(campo, { key: 'Enter' });
+    expect(naoCancelado).toBe(false);
+    expect(filtradas()).toHaveLength(1);
+    expect(fireEvent.submit(screen.getByRole('form', { name: 'Filtros' }))).toBe(false);
+  });
+
+  test('digitar um nome e logo mudar o Status manda uma só requisição com os dois', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.change(screen.getByLabelText(/^Nome Completo$/), { target: { value: 'João' } });
+      fireEvent.change(screen.getByLabelText(/^Status$/), { target: { value: 'Ativo' } });
+      act(() => vi.advanceTimersByTime(400));
+      expect(filtradas()).toEqual(['/clientes?nome_completo=João&status=Ativo&limit=20&offset=0']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('limpar um campo traz de volta a requisição sem filtro', async () => {
+    renderList('/clientes?status=Ativo');
+    await screen.findByText('João da Silva');
+    (global.fetch as any).mockClear();
+    fireEvent.change(screen.getByLabelText(/^Status$/), { target: { value: '' } });
+    await waitFor(() => expect(fetchedUrls()).toContain('/clientes?limit=20&offset=0'));
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/clientes$/);
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {
@@ -114,25 +183,19 @@ describe('ClienteList', () => {
     expect(screen.getAllByText('Casado').length).toBeGreaterThanOrEqual(1);
   });
 
-  test('aplicar filtros chama apiFetch com query string correta', async () => {
+  test('mudar todos os campos envia todos os parâmetros', async () => {
     renderList();
-    await waitFor(() => screen.findByText('João da Silva'));
+    await screen.findByText('João da Silva');
     fireEvent.change(screen.getByLabelText(/^Nome Completo$/i), { target: { value: 'João' } });
     fireEvent.change(screen.getByLabelText(/^CPF$/i), { target: { value: '123' } });
     fireEvent.change(screen.getByLabelText(/^Estado Civil$/i), { target: { value: 'Solteiro' } });
     fireEvent.change(screen.getByLabelText(/^Status$/i), { target: { value: 'Ativo' } });
     fireEvent.change(screen.getByLabelText(/^Área$/i), { target: { value: 'Trabalhista' } });
-    fireEvent.click(screen.getByRole('button', { name: /filtrar/i }));
-    await waitFor(() => {
-      const calls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
-      const hit = calls.find((u: string) => u.includes('nome_completo='));
-      expect(hit).toBeTruthy();
-      expect(decodeURIComponent(hit)).toContain('nome_completo=João');
-      expect(decodeURIComponent(hit)).toContain('cpf=123');
-      expect(decodeURIComponent(hit)).toContain('estado_civil=Solteiro');
-      expect(decodeURIComponent(hit)).toContain('status=Ativo');
-      expect(decodeURIComponent(hit)).toContain('area=Trabalhista');
-    });
+    await waitFor(() =>
+      expect(fetchedUrls()).toContain(
+        '/clientes?nome_completo=João&cpf=123&estado_civil=Solteiro&status=Ativo&area=Trabalhista&limit=20&offset=0',
+      ),
+    );
   });
 
   test('clique na linha navega para /clientes/:id', async () => {

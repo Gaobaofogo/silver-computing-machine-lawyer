@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
@@ -31,7 +31,6 @@ interface ClientesListResponse {
 }
 
 const FILTERS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'] as const;
-type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const selectClientes = (body: ClientesListResponse) => body.clientes;
 
@@ -65,9 +64,10 @@ type DialogKind = 'contrato' | 'processos';
 export const ClienteList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/clientes', filters: FILTERS, selectRows: selectClientes });
-  // O formulário edita uma cópia dos filtros da URL; "Filtrar" os aplica (e volta à página 1).
-  const [form, setForm] = useState<Filtros>(list.filters);
-  useEffect(() => setForm(list.filters), [list.filters]);
+  const form = list.filterInputs;
+  // Texto aplica após a pausa de digitação; seleções aplicam na hora (levando o texto pendente).
+  const editText = (changes: Partial<typeof form>) => list.editFilters(changes, { debounce: true });
+  const editSelect = (changes: Partial<typeof form>) => list.editFilters(changes);
 
   // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
   const { downloading, error: downloadError, download } =
@@ -84,9 +84,15 @@ export const ClienteList: React.FC = () => {
     return download({ clienteId, report }, path(clienteId), fallbackName(clienteId), errorMessage);
   };
 
+  // Sem botão de envio, o Enter não submete o formulário: aplica o texto pendente na hora.
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    list.setFilters(form);
+    list.flushFilters();
+  };
+  const flushOnEnter = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    list.flushFilters();
   };
 
   const renderActions = (c: ClienteListItem) => {
@@ -156,11 +162,14 @@ export const ClienteList: React.FC = () => {
         <p className="text-sm text-muted">Gestão de clientes do escritório.</p>
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
-        <Input id="nome-completo" label="Nome Completo" placeholder="Buscar por nome..." value={form.nome_completo} onChange={(e) => setForm({ ...form, nome_completo: e.target.value })} />
-        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} />
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-4" aria-label="Filtros" noValidate
+            onKeyDown={flushOnEnter}>
+        <Input id="nome-completo" label="Nome Completo" placeholder="Buscar por nome..." value={form.nome_completo}
+               onChange={(e) => editText({ nome_completo: e.target.value })} />
+        <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={form.cpf}
+               onChange={(e) => editText({ cpf: e.target.value })} />
         <label className="text-sm font-medium text-secondary flex flex-col">Estado Civil
-          <select aria-label="Estado Civil" value={form.estado_civil} onChange={(e) => setForm({ ...form, estado_civil: e.target.value })}
+          <select aria-label="Estado Civil" value={form.estado_civil} onChange={(e) => editSelect({ estado_civil: e.target.value })}
                   className={controlClass}>
             <option value="">Todos</option>
             <option value="Solteiro">Solteiro</option>
@@ -171,7 +180,7 @@ export const ClienteList: React.FC = () => {
           </select>
         </label>
         <label className="text-sm font-medium text-secondary flex flex-col">Status
-          <select aria-label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}
+          <select aria-label="Status" value={form.status} onChange={(e) => editSelect({ status: e.target.value })}
                   className={controlClass}>
             <option value="">Todos</option>
             <option value="Ativo">Ativo</option>
@@ -180,13 +189,12 @@ export const ClienteList: React.FC = () => {
           </select>
         </label>
         <label className="text-sm font-medium text-secondary flex flex-col">Área
-          <select aria-label="Área" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })}
+          <select aria-label="Área" value={form.area} onChange={(e) => editSelect({ area: e.target.value })}
                   className={controlClass}>
             <option value="">Todas</option>
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>
-        <Button type="submit" variant="primary">Filtrar</Button>
       </form>
 
       {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
