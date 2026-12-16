@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { apiFetch, apiErrorMessage } from '../../lib/api';
 import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
 import { Button, buttonClassName } from '../../ui/Button';
 import { escritorioLogoSrc } from '../../lib/escritorioLogo';
-import { useCurrentOffice } from '../../contexts/OfficeContext';
+import { enviarLogoDoEscritorio, useEscritorioAlterado } from './escritorioAlterado';
 
 interface LogoNaEdicaoProps {
   escritorioId: string;
@@ -16,13 +15,12 @@ interface LogoNaEdicaoProps {
 }
 
 interface LogoNaCriacaoProps {
-  escritorioId?: undefined;
   /** Arquivo escolhido e ainda não enviado: o formulário é o dono e o envia depois de criar o Escritório. */
   arquivo: File | null;
   onArquivoChange: (arquivo: File | null) => void;
+  /** O formulário está salvando: não deixa trocar nem remover o arquivo no meio do cadastro. */
+  ocupado?: boolean;
 }
-
-type EscritorioLogoProps = LogoNaEdicaoProps | LogoNaCriacaoProps;
 
 const DICA = 'PNG ou JPEG, até 2 MB. Impresso no timbre dos relatórios.';
 
@@ -54,14 +52,10 @@ const SeletorDeArquivo: React.FC<{ ocupado?: boolean; onArquivo: (arquivo: File)
 );
 
 /**
- * Bloco "Logo" do formulário do Escritório.
- * Na edição, envio e remoção chamam os endpoints do logo na hora, fora do submit do formulário.
- * Na criação, só escolhe o arquivo (com preview local); o formulário o envia depois de criar o Escritório.
+ * Bloco "Logo" do formulário do Escritório na criação: só escolhe o arquivo (com preview local);
+ * o formulário o envia depois de criar o Escritório.
  */
-export const EscritorioLogo: React.FC<EscritorioLogoProps> = (props) =>
-  props.escritorioId ? <LogoNaEdicao {...props} /> : <LogoNaCriacao {...(props as LogoNaCriacaoProps)} />;
-
-const LogoNaCriacao: React.FC<LogoNaCriacaoProps> = ({ arquivo, onArquivoChange }) => {
+export const EscritorioLogoNaCriacao: React.FC<LogoNaCriacaoProps> = ({ arquivo, onArquivoChange, ocupado = false }) => {
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
     if (!arquivo) {
@@ -82,9 +76,9 @@ const LogoNaCriacao: React.FC<LogoNaCriacaoProps> = ({ arquivo, onArquivoChange 
         <p className="text-sm text-muted">Nenhum logo escolhido.</p>
       )}
       <div className="flex items-center gap-2">
-        <SeletorDeArquivo onArquivo={onArquivoChange} />
+        <SeletorDeArquivo ocupado={ocupado} onArquivo={onArquivoChange} />
         {arquivo && (
-          <Button type="button" variant="ghost" onClick={() => onArquivoChange(null)}>
+          <Button type="button" variant="ghost" disabled={ocupado} onClick={() => onArquivoChange(null)}>
             Remover logo
           </Button>
         )}
@@ -94,25 +88,21 @@ const LogoNaCriacao: React.FC<LogoNaCriacaoProps> = ({ arquivo, onArquivoChange 
   );
 };
 
-const LogoNaEdicao: React.FC<LogoNaEdicaoProps> = ({ escritorioId, logoUrl, updatedAt }) => {
-  const qc = useQueryClient();
+/**
+ * Bloco "Logo" do formulário do Escritório na edição: envio e remoção chamam os endpoints do logo
+ * na hora, fora do submit do formulário.
+ */
+export const EscritorioLogoNaEdicao: React.FC<LogoNaEdicaoProps> = ({ escritorioId, logoUrl, updatedAt }) => {
   const toast = useToast();
   const confirm = useConfirm();
-  // O contexto do Escritório não é React Query: a sidebar só vê o logo novo com refresh().
-  const { refresh: refreshOffices } = useCurrentOffice();
+  const escritorioAlterado = useEscritorioAlterado();
   const [ocupado, setOcupado] = useState(false);
 
-  const endpoint = `/escritorios/${encodeURIComponent(escritorioId)}/logo`;
-
-  const executar = async (init: RequestInit, sucesso: string, falha: string) => {
+  const executar = async (operacao: () => Promise<unknown>, sucesso: string, falha: string) => {
     setOcupado(true);
     try {
-      await apiFetch(endpoint, init);
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['escritorio', escritorioId] }),
-        qc.invalidateQueries({ queryKey: ['escritorios'] }),
-        refreshOffices(),
-      ]);
+      await operacao();
+      await escritorioAlterado(escritorioId);
       toast.success(sucesso);
     } catch (e) {
       toast.error(apiErrorMessage(e, falha));
@@ -122,9 +112,7 @@ const LogoNaEdicao: React.FC<LogoNaEdicaoProps> = ({ escritorioId, logoUrl, upda
   };
 
   const onArquivo = (arquivo: File) => {
-    const body = new FormData();
-    body.append('arquivo', arquivo);
-    void executar({ method: 'PUT', body }, 'Logo atualizado.', 'Erro ao enviar o logo.');
+    void executar(() => enviarLogoDoEscritorio(escritorioId, arquivo), 'Logo atualizado.', 'Erro ao enviar o logo.');
   };
 
   const onRemover = async () => {
@@ -134,7 +122,13 @@ const LogoNaEdicao: React.FC<LogoNaEdicaoProps> = ({ escritorioId, logoUrl, upda
       confirmLabel: 'Remover',
       destructive: true,
     });
-    if (ok) await executar({ method: 'DELETE' }, 'Logo removido.', 'Erro ao remover o logo.');
+    if (ok) {
+      await executar(
+        () => apiFetch(`/escritorios/${encodeURIComponent(escritorioId)}/logo`, { method: 'DELETE' }),
+        'Logo removido.',
+        'Erro ao remover o logo.',
+      );
+    }
   };
 
   const src = escritorioLogoSrc({ logo_url: logoUrl, updated_at: updatedAt });
