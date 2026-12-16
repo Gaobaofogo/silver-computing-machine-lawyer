@@ -1,7 +1,8 @@
 """Layout da Procuração por Cliente — réplica do relatório `RptProcuraçãoPorCliente` do Access.
 
-Só os títulos fixos, a geometria (spec `docs/specs/procuracao-por-cliente-access.md`,
-tabela de geometria; y medido a partir do TOPO da página) e a função pública.
+Os únicos textos fixos são os títulos e o local da data. Aqui ficam eles, a
+geometria (spec `docs/specs/procuracao-por-cliente-access.md`, tabela de
+geometria; y medido a partir do TOPO da página) e a função pública.
 As peças comuns (timbre, ficha, rodapé, paginação, fontes, DTOs) vêm de
 `access_report`.
 
@@ -41,7 +42,7 @@ from apps.api.src.services.access_report import (
 
 __all__ = ["CARLITO_FONT_DIR", "generate_procuracao_por_cliente"]
 
-# --- Textos fixos (palavra por palavra do Access) -----------------------------
+# --- Textos fixos: só títulos e local da data (palavra por palavra do Access) --
 TITLE = "PROCURAÇÃO"
 OUTORGANTE_HEADING = "1 - OUTORGANTE"
 OUTORGADO_HEADING = "2 - OUTORGADO"

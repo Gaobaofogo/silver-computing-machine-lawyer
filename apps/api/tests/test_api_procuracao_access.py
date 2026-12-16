@@ -8,6 +8,7 @@ corpo do "2 - OUTORGADO" é o texto `outorgado` do Escritório semeado.
 """
 import io
 import re
+import textwrap
 from uuid import UUID
 
 import pytest
@@ -269,6 +270,8 @@ def test_outorgado_nulo_deixa_a_secao_sem_corpo(client):
     texto = _normaliza(_texto(pdf))
     assert "advogado(a)" not in texto
     assert "As partes concordam" not in texto
+    for poder in PODERES_ANTIGOS:
+        assert poder[:40] not in texto, poder[:40]
     assert "•" not in texto
 
 
@@ -542,8 +545,17 @@ def test_storage_fora_do_ar_gera_sem_logotipo(client, com_logo, storage_fora_do_
 
 # --- Paginação para Observações longas (ticket 03) --------------------------------
 
-def _observacoes_longas(tamanho=2000):
-    return ((OBSERVACOES_REFERENCIA + " ") * 20)[:tamanho].rstrip()
+def _observacoes_longas(paragrafos):
+    """Prosa em `paragrafos` parágrafos curtos (uma linha da ficha cada).
+
+    Sem os poderes fixos, 2000 caracteres corridos (o limite do cadastro) cabem
+    numa página; só a prosa quebrada em parágrafos faz a ficha crescer o
+    bastante para empurrar o fim do documento para a página 2.
+    """
+    frases = textwrap.wrap(OBSERVACOES_REFERENCIA, 40)
+    texto = "\n".join(frases[i % len(frases)] for i in range(paragrafos))
+    assert len(texto) <= 2000
+    return texto
 
 
 def _procuracao(client, observacao):
@@ -558,9 +570,7 @@ def _paginas(pdf_bytes):
 
 
 def test_observacoes_longas_continuam_em_segunda_pagina_com_titulo(client):
-    # Sem os poderes fixos, 2000 caracteres corridos cabem numa página: as quebras
-    # de linha fazem a ficha crescer até o fim do documento passar para a página 2.
-    pdf = _procuracao(client, "linha\n" * 60)
+    pdf = _procuracao(client, _observacoes_longas(45))
 
     paginas = _paginas(pdf)
     assert len(paginas) == 2
@@ -624,21 +634,30 @@ def _pagina_de(trechos, fragmento):
     return next(n for n, _, _, t in trechos if alvo in _sem_espacos(t))
 
 
-# Observações de tamanhos variados (até o limite de 2000 do cadastro) para a
-# quebra cair em cada um dos blocos; as com muitas quebras de linha fazem a
-# ficha crescer tanto que o bloco do "2 - OUTORGADO" chega ao fim da página 1
-# ou passa para a página 2.
-_OBSERVACOES_VARIADAS = {
-    **{f"texto-{n}": _observacoes_longas(n) for n in range(500, 2001, 50)},
-    **{f"linhas-{n}": "linha\n" * n for n in range(28, 39)},
-}
+# Observações altas o bastante para o documento passar para a página 2, com a
+# quebra caindo antes de cada um dos blocos: só a assinatura, a data e a
+# assinatura, ou o bloco inteiro do "2 - OUTORGADO". A prosa em parágrafos e as
+# linhas curtas crescem a ficha uma linha por vez.
+def _bloco_que_abre_a_pagina_2(n):
+    if n >= 34:
+        return "outorgado"
+    return "data" if n >= 31 else "assinatura"
 
 
-@pytest.mark.parametrize("observacao", _OBSERVACOES_VARIADAS.values(), ids=_OBSERVACOES_VARIADAS.keys())
-def test_quebra_de_pagina_nunca_divide_um_bloco(client, observacao):
+_OBSERVACOES_VARIADAS = [
+    *(pytest.param(_observacoes_longas(n), _bloco_que_abre_a_pagina_2(n), id=f"texto-{n}")
+      for n in range(27, 41)),
+    *(pytest.param("linha\n" * n, _bloco_que_abre_a_pagina_2(n), id=f"linhas-{n}")
+      for n in range(28, 39)),
+]
+
+
+@pytest.mark.parametrize("observacao, bloco_na_pagina_2", _OBSERVACOES_VARIADAS)
+def test_quebra_de_pagina_nunca_divide_um_bloco(client, observacao, bloco_na_pagina_2):
     pdf = _procuracao(client, observacao)
     paginas = _paginas(pdf)
     total = len(paginas)
+    assert total == 2
     for i, texto in enumerate(paginas, start=1):
         assert f"Página {i} de {total}" in texto
     texto_por_pagina = [_sem_espacos(t) for t in paginas]
@@ -667,6 +686,17 @@ def test_quebra_de_pagina_nunca_divide_um_bloco(client, observacao):
     assert len(assinaturas) == 1
     assert assinaturas[0][0] == assinante[0]
     assert 0 < assinante[1] - assinaturas[0][1] < 20
+
+    # A quebra cai antes do bloco esperado: ele e os seguintes na página 2, o
+    # anterior na página 1.
+    pagina_data = _pagina_de(trechos, "Mossoró - RN,")
+    paginas_dos_blocos = (pagina_outorgado, pagina_data, assinante[0])
+    esperado = {
+        "outorgado": (2, 2, 2),
+        "data": (1, 2, 2),
+        "assinatura": (1, 1, 2),
+    }[bloco_na_pagina_2]
+    assert paginas_dos_blocos == esperado
 
     # Nada invade o rodapé; as páginas de continuação começam abaixo do título.
     for n, y, _, t in trechos:

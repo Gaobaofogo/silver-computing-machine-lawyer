@@ -334,23 +334,20 @@ def draw_cliente_block(p: Page, style: FieldStyle, label_rows_y: Sequence[float]
 class BaselineParagraph:
     """Parágrafo do ReportLab posicionado pela primeira linha base.
 
-    `bullet` (opcional) é desenhado em `bullet_indent` com o texto recuado
-    `left_indent`, ambos relativos a `x`. `depth` é a extensão abaixo da
-    primeira linha base; `lines`, o número de linhas.
+    `depth` é a extensão abaixo da primeira linha base; `lines`, o número de
+    linhas.
     """
 
     def __init__(self, p: Page, markup: str, *, x: float, width: float, size: float,
-                 leading: float, alignment=TA_JUSTIFY, bullet: str | None = None,
-                 left_indent: float = 0, bullet_indent: float = 0):
+                 leading: float, alignment=TA_JUSTIFY):
         style = ParagraphStyle(
             "body", fontName=p.regular, fontSize=size, leading=leading,
-            alignment=alignment, textColor=black, leftIndent=left_indent,
-            bulletIndent=bullet_indent, bulletFontName=p.regular, bulletFontSize=size,
+            alignment=alignment, textColor=black,
         )
         self._p = p
         self._x = x
         self._size = size
-        self._para = Paragraph(markup, style, bulletText=bullet)
+        self._para = Paragraph(markup, style)
         _, self._height = self._para.wrap(width, PAGE_H)
         self.lines = max(len(self._para.blPara.lines), 1)
         self.depth = self._height - leading
