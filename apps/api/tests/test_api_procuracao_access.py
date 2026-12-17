@@ -4,7 +4,7 @@ Seam único: o endpoint HTTP `GET /reports/procuracao/{id}`. O PDF devolvido é
 inspecionado com pypdf (texto e posição de cada trecho desenhado). O usuário
 logado é simulado pelo override de `current_user` e semeado no banco (User +
 VinculoEscritorio), porque a rota lê o papel do vínculo e a OAB do usuário. O
-corpo do "2 - OUTORGADO" é o texto `outorgado` do Escritório semeado.
+corpo do "2 - OUTORGADO" é a Seção "OUTORGADO" semeada com o texto `outorgado` (`_secoes.py`).
 """
 import io
 import re
@@ -19,6 +19,7 @@ from sqlmodel import Session
 from apps.api.src.auth.dependencies import current_user
 from apps.api.src.infra import database
 from apps.api.src.main import app
+from apps.api.tests._secoes import semear_secoes
 from apps.api.src.models.auth import Role, User
 from apps.api.src.models.cliente import Cliente
 from apps.api.src.models.escritorio import Escritorio
@@ -94,10 +95,10 @@ def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone, email="co
             endereco=endereco,
             telefone=telefone,
             email=email,
-            outorgado=outorgado,
             responsavel_id=UUID("00000000-0000-0000-0000-000000000001"),
         ))
         s.commit()
+    semear_secoes(escritorio_id, outorgado=outorgado)
 
 
 def _seed_usuario(user_id, escritorio_id, nome, *, papel="advogado", role=Role.ADVOGADO,

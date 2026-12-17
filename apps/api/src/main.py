@@ -139,6 +139,11 @@ def _get_escritorio_do_usuario(db, user):
     return escritorio
 
 
+def _secoes_do_documento(db, escritorio, documento: DocumentoEscritorio):
+    """Seções do Escritório do usuário para o documento, prontas para o layout."""
+    return build_secoes(list_secoes_documento(db, escritorio.escritorio_id, documento))
+
+
 def _timbre_do_escritorio(escritorio, store: ObjectStore):
     """Timbre dos relatórios: dados do Escritório + logo dele no armazenamento de objetos."""
     return build_timbre(escritorio, read_escritorio_logo(store, escritorio))
@@ -911,7 +916,7 @@ def relatorio_hipossufencia(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_declaracao_hipossuficiencia(
-        timbre, declarante, build_secoes(escritorio, "declaracao-hipossuficiencia"),
+        timbre, declarante, _secoes_do_documento(db, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA),
         _agora_fortaleza(),
     )
 
@@ -929,7 +934,7 @@ def relatorio_procuracao(
     db: Session = Depends(get_db),
     store: ObjectStore = Depends(get_object_store),
 ):
-    """Gera a Procuração por Cliente em PDF; o texto do outorgado vem do Escritório.
+    """Gera a Procuração por Cliente em PDF; as Seções vêm do Escritório do usuário.
 
     Só advogado vinculado com OAB cadastrada emite.
 
@@ -952,7 +957,7 @@ def relatorio_procuracao(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_procuracao_por_cliente(
-        timbre, outorgante, build_secoes(escritorio, "procuracao"), _agora_fortaleza(),
+        timbre, outorgante, _secoes_do_documento(db, escritorio, DocumentoEscritorio.PROCURACAO), _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"procuracao_por_cliente_{cliente_uuid}.pdf")
@@ -1047,7 +1052,7 @@ def relatorio_contrato(
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
         timbre, contratante, build_advogado_emissor(advogado), objeto,
-        build_contratado(escritorio), build_secoes(escritorio, "contrato"),
+        build_contratado(escritorio), _secoes_do_documento(db, escritorio, DocumentoEscritorio.CONTRATO),
         _agora_fortaleza(),
     )
 

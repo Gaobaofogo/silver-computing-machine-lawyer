@@ -159,7 +159,7 @@ def _paragraph(*content: dict) -> dict:
 def from_plain_text(texto: str | None) -> dict | None:
     """Texto simples → corpo: uma linha aparada por parágrafo, sem as linhas em branco.
 
-    Mesma regra de `access_report.text_paragraphs`. Nulo ou só espaços → None.
+    Mesma regra dos textos simples de antes (ADR-0014). Nulo ou só espaços → None.
     """
     linhas = [linha.strip() for linha in (texto or "").splitlines() if linha.strip()]
     if not linhas:

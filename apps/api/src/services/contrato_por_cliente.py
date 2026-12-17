@@ -14,7 +14,6 @@ vê o modelo ORM nem texto cifrado.
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from functools import partial
-from xml.sax.saxutils import escape
 
 from apps.api.src.services.access_report import (
     CARLITO_FONT_DIR,
@@ -27,7 +26,6 @@ from apps.api.src.services.access_report import (
     THIN_RULE_WIDTH,
     TITLE_SIZE,
     VALUE_GREY,
-    BaselineParagraph,
     DadosAdvogadoEmissor,
     DadosCliente,
     DadosObjetoContrato,
@@ -40,6 +38,7 @@ from apps.api.src.services.access_report import (
     draw_cliente_block,
     draw_footer,
     draw_letterhead,
+    body_paragraphs,
     draw_secoes,
     render_pdf,
     select_fonts,
@@ -137,14 +136,10 @@ _footer = partial(
 )
 
 
-def _body(p: Page, markup: str) -> BaselineParagraph:
-    return BaselineParagraph(p, markup, x=_BODY_X, width=_BODY_WIDTH, size=_BODY_SIZE,
-                 leading=_BODY_LEADING)
-
-
-def _paragraphs(p: Page, corpo) -> list[BaselineParagraph]:
-    """Parágrafos do Escritório → parágrafos do corpo, prontos para desenhar."""
-    return [_body(p, escape(t)) for t in corpo]
+def _body(p: Page, corpo: dict | None):
+    """Texto formatado do Escritório → blocos do corpo, no estilo do Contrato."""
+    return body_paragraphs(p, corpo, x=_BODY_X, width=_BODY_WIDTH, size=_BODY_SIZE,
+                           leading=_BODY_LEADING)
 
 
 def _heading(p: Page, y: float, text: str) -> None:
@@ -174,7 +169,7 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, corpo_contratado, se
         _heading(p, y + _RULE_TO_HEADING, CONTRATADO_HEADING)
 
     flow.section(_AUTHOR_TO_RULE, contratado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
-                 _paragraphs(p, corpo_contratado), _BODY_LEADING + _PARAGRAPH_GAP,
+                 _body(p, corpo_contratado), _BODY_LEADING + _PARAGRAPH_GAP,
                  empty_depth=_RULE_TO_HEADING,
                  closing_gap=_CONTRATADO_TO_RULE, draw_closing=full_width_rule)
 
@@ -192,7 +187,7 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, corpo_contratado, se
     flow.block(_RULE_TO_OBJETO, objeto_depth, objeto_block)
 
     # 3. Seções do Escritório, numeradas a partir de 3.
-    draw_secoes(flow, secoes, _SECOES, lambda t: _body(p, escape(t)), gap=_OBJETO_TO_HEADING)
+    draw_secoes(flow, secoes, _SECOES, partial(_body, p), gap=_OBJETO_TO_HEADING)
 
     # 4. Data.
     date_line = f"{PLACE}, {generated_at.strftime(_DATE_FORMAT)}"
@@ -234,7 +229,7 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, corpo_contratado, se
 
 def generate_contrato_por_cliente(
     timbre: TimbreEscritorio, contratante: DadosCliente, contratado: DadosAdvogadoEmissor,
-    objeto: DadosObjetoContrato, corpo_contratado: Sequence[str], secoes: Sequence[Secao],
+    objeto: DadosObjetoContrato, corpo_contratado: dict | None, secoes: Sequence[Secao],
     generated_at: datetime,
 ) -> bytes:
     """Timbre + contratante + advogado emissor (legenda de assinatura) + objeto + corpo do
