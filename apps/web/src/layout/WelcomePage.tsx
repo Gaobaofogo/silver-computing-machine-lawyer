@@ -7,10 +7,12 @@
  */
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useOfficeLink } from '../contexts/OfficeContext';
 import { useAuth } from '../features/auth/useAuth';
 
 export const WelcomePage: React.FC = () => {
   const { user } = useAuth();
+  const officeLink = useOfficeLink();
   const isAdmin = user?.role === 'admin';
   return (
     <section className="p-6 max-w-lg mx-auto text-center">
@@ -21,10 +23,10 @@ export const WelcomePage: React.FC = () => {
       </p>
       {isAdmin && (
         <div className="flex justify-center gap-4">
-          <Link to="/admin/escritorios" className="underline text-primary">
+          <Link to={officeLink('/admin/escritorios')} className="underline text-primary">
             Gerenciar escritórios
           </Link>
-          <Link to="/admin/usuarios" className="underline text-primary">
+          <Link to={officeLink('/admin/usuarios')} className="underline text-primary">
             Gerenciar usuários
           </Link>
         </div>

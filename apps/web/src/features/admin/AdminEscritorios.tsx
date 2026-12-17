@@ -7,6 +7,7 @@
 import React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { useOfficeLink } from '../../contexts/OfficeContext';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import { Button, buttonClassName } from '../../ui/Button';
@@ -52,6 +53,7 @@ export const AdminEscritorios: React.FC = () => {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
+  const officeLink = useOfficeLink();
   const list = useEntityList({
     endpoint: ENDPOINT,
     filters: FILTERS,
@@ -92,7 +94,7 @@ export const AdminEscritorios: React.FC = () => {
       header: 'Ações',
       cell: (e) => (
         <div className="flex gap-2">
-          <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className={buttonClassName('ghost')}>Editar</Link>
+          <Link to={officeLink(`/admin/escritorios/${e.escritorio_id}/edit`)} className={buttonClassName('ghost')}>Editar</Link>
           <Button type="button" variant="danger" onClick={() => excluir(e)}>Excluir</Button>
         </div>
       ),
@@ -106,7 +108,7 @@ export const AdminEscritorios: React.FC = () => {
           <h1 className="text-2xl font-semibold text-primary">Escritórios</h1>
           <p className="text-sm text-muted">Escritórios cadastrados no sistema.</p>
         </div>
-        <Link to="/admin/escritorios/new" className="rounded-md bg-primary text-on-primary px-4 py-2 text-sm font-medium">
+        <Link to={officeLink('/admin/escritorios/new')} className="rounded-md bg-primary text-on-primary px-4 py-2 text-sm font-medium">
           Novo escritório
         </Link>
       </div>

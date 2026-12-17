@@ -71,6 +71,7 @@ const tabela = () => screen.findByRole('table', { name: 'Usuários' });
 const linha = async (nome: string) => (await within(await tabela()).findByText(nome)).closest('tr') as HTMLElement;
 const seletor = () => screen.getByRole('combobox', { name: 'Selecionar escritório' });
 const sidebar = () => within(screen.getByRole('complementary'));
+const LINK_RECUSADO = 'Você não tem vínculo com o escritório deste link.';
 const removerDe = async (nome: string) => {
   fireEvent.click(await within(await linha(nome)).findByRole('button', { name: 'Remover vínculo' }));
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remover' }));
@@ -123,7 +124,7 @@ test('remover o próprio Vínculo no Escritório ativo leva ao mais antigo que r
   expect(within(seletor()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Escritório Alfa']);
   expect(sidebar().getByText('Advogado')).toBeInTheDocument();
   expect(screen.getByText('Vínculo removido.')).toBeInTheDocument();
-  expect(screen.queryByText(/não tem vínculo com o escritório deste link/)).not.toBeInTheDocument();
+  expect(screen.queryByText(LINK_RECUSADO)).not.toBeInTheDocument();
 });
 
 test('remover o próprio e último Vínculo leva a /welcome', async () => {
@@ -132,6 +133,7 @@ test('remover o próprio e último Vínculo leva a /welcome', async () => {
   await removerDe('Ana Lima');
   expect(await screen.findByRole('heading', { name: 'Bem-vindo ao Judis' })).toBeInTheDocument();
   expect(endereco).toBe('/welcome');
+  expect(screen.queryByText(LINK_RECUSADO)).not.toBeInTheDocument();
   expect(sidebar().getByText('Sem vínculo')).toBeInTheDocument();
 });
 

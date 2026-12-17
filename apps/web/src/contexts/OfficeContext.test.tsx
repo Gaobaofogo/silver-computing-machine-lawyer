@@ -8,6 +8,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { OfficeProvider, useCurrentOffice } from './OfficeContext';
 import { AuthProvider, useAuth } from '../features/auth/useAuth';
+import { ToastProvider } from '../ui/Toast';
 import { apiFetch } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 
@@ -56,7 +57,7 @@ const Consumer: React.FC = () => {
 
 const abrir = (url: string) => render(
   <MemoryRouter initialEntries={[url]}>
-    <AuthProvider><OfficeProvider><Consumer /></OfficeProvider></AuthProvider>
+    <ToastProvider><AuthProvider><OfficeProvider><Consumer /></OfficeProvider></AuthProvider></ToastProvider>
   </MemoryRouter>,
 );
 
@@ -94,7 +95,7 @@ describe('OfficeContext', () => {
     expect(endereco).toBe('/processos?escritorio_id=office-1');
   });
 
-  test('perder o Vínculo do Escritório ativo leva ao mais antigo que restou', async () => {
+  test('perder o Vínculo do Escritório ativo leva ao mais antigo que restou, sem o aviso de link', async () => {
     abrir('/processos?escritorio_id=office-2');
     await screen.findByText('Nome office-2');
     vinculos = () => json(200, { status: 'listado', vinculos: [OFFICE_1] });
@@ -102,6 +103,7 @@ describe('OfficeContext', () => {
 
     expect(screen.getByText('Nome office-1')).toBeInTheDocument();
     expect(endereco).toBe('/processos?escritorio_id=office-1');
+    expect(screen.queryByText(/não tem vínculo/)).not.toBeInTheDocument();
   });
 
   test('falha ao recarregar os Vínculos mantém o Escritório e informa o erro', async () => {

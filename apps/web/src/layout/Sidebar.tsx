@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
-import { useCurrentOffice, type Office } from '../contexts/OfficeContext';
+import { useCurrentOffice, useOfficeLink, type Office } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
 import { escritorioLogoSrc } from '../lib/escritorioLogo';
 import { VINCULO_PAPEL_LABEL } from '../lib/format';
@@ -90,6 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
   const { user } = useAuth();
   const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } =
     useCurrentOffice();
+  const officeLink = useOfficeLink();
   const { pathname } = useLocation();
   if (!user) return <>{children}</>;
 
@@ -140,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
           {NAV_LINKS.filter((l) => !l.admin || isAdmin).map(({ path, alsoOwns, label, icon: Icon }) => {
             const isActive = isUnder(path, pathname) || (alsoOwns !== undefined && isUnder(alsoOwns, pathname));
             return (
-              <Link key={path} to={path} aria-current={isActive ? 'page' : undefined} className={navLinkClass(isActive)}>
+              <Link key={path} to={officeLink(path)} aria-current={isActive ? 'page' : undefined} className={navLinkClass(isActive)}>
                 <Icon className="h-5 w-5 shrink-0" />
                 <span>{label}</span>
               </Link>
