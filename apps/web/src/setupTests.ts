@@ -9,3 +9,10 @@ HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
   if (this.hasAttribute('download')) return;
   nativeAnchorClick.call(this);
 };
+
+// jsdom não faz layout e seu Range não tem medidas: o editor de texto formatado
+// (ProseMirror) mede a seleção para rolá-la até a vista. Sem layout, medidas vazias.
+if (!Range.prototype.getClientRects) {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+}

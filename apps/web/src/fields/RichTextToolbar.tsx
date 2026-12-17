@@ -82,12 +82,28 @@ const TAMANHO_E_COR: SeletorDaBarra[] = [
   },
 ];
 
+/** Listas com marcadores e numeradas; o nível muda com Tab/Shift+Tab no item. */
+const LISTAS: BotaoDaBarra[] = [
+  {
+    nome: 'Lista com marcadores',
+    rotulo: '•≡',
+    ativo: (e) => e.isActive('bulletList'),
+    aplicar: (c) => c.toggleBulletList(),
+  },
+  {
+    nome: 'Lista numerada',
+    rotulo: '1.≡',
+    ativo: (e) => e.isActive('orderedList'),
+    aplicar: (c) => c.toggleOrderedList(),
+  },
+];
+
 /**
  * Grupos de itens da barra, na ordem em que aparecem (separados visualmente).
- * Novas formatações (listas, tabela, quebra de página) entram como novos grupos
+ * Novas formatações (tabela, quebra de página) entram como novos grupos
  * aqui: botões (`BotaoDaBarra`) ou seletores (`SeletorDaBarra`).
  */
-const GRUPOS: ItemDaBarra[][] = [MARCAS, ALINHAMENTO, TAMANHO_E_COR];
+const GRUPOS: ItemDaBarra[][] = [MARCAS, ALINHAMENTO, TAMANHO_E_COR, LISTAS];
 
 /** Barra de formatação do campo de texto formatado; os comandos agem sobre a seleção. */
 export function RichTextToolbar({ editor, label }: { editor: Editor | null; label: string }) {
