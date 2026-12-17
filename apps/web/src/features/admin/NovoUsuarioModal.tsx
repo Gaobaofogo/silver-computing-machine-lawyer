@@ -58,8 +58,8 @@ const notaVinculo = (role: Role, office: Office | null) => {
 const FORM_ID = 'novo-usuario-form';
 
 export interface NovoUsuarioModalProps {
-  /** Chamado depois que o Usuário foi criado; quem abre o modal recarrega as listas. */
-  onSuccess: () => void;
+  /** Chamado depois que o Usuário foi criado, com o Vínculo feito junto (ou null); quem abre o modal recarrega as listas. */
+  onSuccess: (vinculo: Vinculo | null) => void;
   /** Chamado quando o admin fecha o modal sem salvar. */
   onCancel: () => void;
 }
@@ -77,7 +77,7 @@ export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, o
       apiFetch<UserCriado>('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(criarBody(values, office)) }),
     onSuccess: (r, { office }) => {
       toast.success(r?.vinculo && office ? `Usuário criado e vinculado a ${office.nome_fantasia}.` : 'Usuário criado.');
-      onSuccess();
+      onSuccess(r?.vinculo ?? null);
     },
     onError: (e) => setApiError(apiErrorMessage(e, 'Erro ao cadastrar usuário.')),
   });

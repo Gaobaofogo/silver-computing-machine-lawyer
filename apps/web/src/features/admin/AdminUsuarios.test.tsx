@@ -1,10 +1,11 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminUsuarios } from './AdminUsuarios';
 import { ToastProvider } from '../../ui/Toast';
+import { ConfirmProvider } from '../../ui/useConfirm';
 import { useCurrentOffice, type Office } from '../../contexts/OfficeContext';
 
 vi.mock('../../contexts/OfficeContext', () => ({ useCurrentOffice: vi.fn() }));
@@ -12,6 +13,8 @@ vi.mock('../../contexts/OfficeContext', () => ({ useCurrentOffice: vi.fn() }));
 const ESCRITORIO_A: Office = {
   escritorio_id: 'esc-a', razao_social: 'Escritório A Ltda', nome_fantasia: 'Escritório A', cnpj: '12.345.678/0001-12',
 };
+
+const ESCRITORIO_B: Office = { ...ESCRITORIO_A, escritorio_id: 'esc-b', nome_fantasia: 'Escritório B' };
 
 const withOffice = (office: Office | null) => vi.mocked(useCurrentOffice).mockReturnValue({
   offices: office ? [office] : [], currentOffice: office, currentVinculo: null, loading: false, error: null,
@@ -26,6 +29,15 @@ const USERS = [
   { user_id: 'uuid-bob', login: 'bob', nome: 'Bob Adv', role: 'advogado', ativo: false },
 ];
 
+interface VinculoFake { vinculo_id: string; user_id: string; escritorio_id: string; role: string; created_at: string | null }
+const VINCULO_BOB: VinculoFake = {
+  vinculo_id: 'vin-bob', user_id: 'uuid-bob', escritorio_id: 'esc-a', role: 'assistente', created_at: '2023-01-02T12:00:00',
+};
+/** Vínculos de todos os Escritórios; o servidor falso responde só os do pedido e muda a lista em POST e DELETE. */
+let vinculosNoServidor: VinculoFake[];
+/** Resposta de GET /vinculos/escritorio/{id} no lugar da padrão (demorada, erro). */
+let responderVinculos: (() => Promise<Response>) | null;
+
 /** Resposta do POST /users como o backend a devolve: o usuário e o vínculo criado (ou null). */
 const criado = (body: { login: string; nome: string; role: string; escritorio_id?: string }) => ({
   status: 'ok',
@@ -38,7 +50,9 @@ const criado = (body: { login: string; nome: string; role: string; escritorio_id
 const renderIt = (url = '/admin/usuarios') => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
     <ToastProvider>
-      <MemoryRouter initialEntries={[url]}><AdminUsuarios /></MemoryRouter>
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={[url]}><AdminUsuarios /><LocationProbe /></MemoryRouter>
+      </ConfirmProvider>
     </ToastProvider>
   </QueryClientProvider>
 );
@@ -57,12 +71,14 @@ const renderAfterHome = (url: string) => {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ToastProvider>
-        <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
-          <Routes>
-            <Route path="/inicio" element={<div>inicio-page</div>} />
-            <Route path="/admin/usuarios" element={<><AdminUsuarios /><LocationProbe /><Back /></>} />
-          </Routes>
-        </MemoryRouter>
+        <ConfirmProvider>
+          <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+            <Routes>
+              <Route path="/inicio" element={<div>inicio-page</div>} />
+              <Route path="/admin/usuarios" element={<><AdminUsuarios /><LocationProbe /><Back /></>} />
+            </Routes>
+          </MemoryRouter>
+        </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>
   );
@@ -95,6 +111,16 @@ const criar = () => fireEvent.click(noModal().getByRole('button', { name: /criar
 
 const tabela = () => screen.getByRole('table', { name: 'Usuários' });
 
+/** Linha da tabela do usuário com este nome. */
+const linha = async (nome: string) => (await within(tabela()).findByText(nome)).closest('tr') as HTMLElement;
+
+/** Nomes das linhas visíveis, na ordem. */
+const nomes = () =>
+  within(tabela()).getAllByRole('row').slice(1).map((r) => within(r).queryAllByRole('cell')[1]?.textContent);
+
+const pedidosDeVinculos = () =>
+  (global.fetch as any).mock.calls.filter(([u]: any[]) => String(u).startsWith('/vinculos')).map(([u, i]: any[]) => `${i?.method ?? 'GET'} ${u}`);
+
 const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
 const REGRAS = ['Ao menos 10 caracteres', 'Ao menos 1 número', 'Ao menos 1 símbolo', 'Ao menos 1 letra maiúscula'];
@@ -124,11 +150,27 @@ const digitarSenha = (valor: string) =>
 describe('AdminUsuarios', () => {
   beforeEach(() => {
     withOffice(ESCRITORIO_A);
+    vinculosNoServidor = [VINCULO_BOB];
+    responderVinculos = null;
     global.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url === '/users' && method === 'GET') return Promise.resolve(okJson({ users: USERS }));
       if (url === '/users' && method === 'POST') return Promise.resolve(okJson(criado(JSON.parse(String(init?.body))), 201));
+      const lista = /^\/vinculos\/escritorio\/(.+)$/.exec(url);
+      if (lista && method === 'GET') {
+        return responderVinculos?.() ??
+          Promise.resolve(okJson({ status: 'listado', vinculos: vinculosNoServidor.filter((v) => v.escritorio_id === lista[1]) }));
+      }
+      if (url === '/vinculos' && method === 'POST') {
+        const vinculo = { ...JSON.parse(String(init?.body)), vinculo_id: 'vin-criado', created_at: '2026-12-02T12:00:00' };
+        vinculosNoServidor = [...vinculosNoServidor, vinculo];
+        return Promise.resolve(okJson({ status: 'criado', vinculo }, 201));
+      }
+      if (url.startsWith('/vinculos/') && method === 'DELETE') {
+        vinculosNoServidor = vinculosNoServidor.filter((v) => `/vinculos/${v.vinculo_id}` !== url);
+        return Promise.resolve(okJson({ status: 'deletado' }));
+      }
       if (url.endsWith('/desativar')) return Promise.resolve(okJson({ detail: 'último admin ativo' }, 409));
       if (url.endsWith('/resetar-senha')) return Promise.resolve(okJson({ login: 'ana', senha_temporaria: 'TEMP123' }));
       return Promise.resolve(okJson({ detail: 'nf' }, 404));
@@ -528,5 +570,313 @@ describe('AdminUsuarios', () => {
     await waitFor(() => expect(screen.getByText(/TEMP123/)).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /ocultar/i }));
     expect(screen.queryByText(/TEMP123/)).not.toBeInTheDocument();
+  });
+
+  describe('vínculos do escritório atual', () => {
+    const SEM_ESCRITORIO = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
+
+    test('a coluna mostra papel e desde quando, ou "Sem vínculo", e a nota nomeia o escritório', async () => {
+      renderIt();
+      const bob = await linha('Bob Adv');
+      expect(await within(bob).findByText('Assistente')).toBeInTheDocument();
+      expect(within(bob).getByText('desde 02/01/2023')).toBeInTheDocument();
+      expect(within(bob).getByText('advogado')).toBeInTheDocument(); // "Papel" continua o do usuário
+      const ana = await linha('Ana Admin');
+      expect(within(ana).getByText('Sem vínculo')).toBeInTheDocument();
+      expect(within(tabela()).getByRole('columnheader', { name: 'Neste escritório' })).toBeInTheDocument();
+      expect(screen.getByText(/^Os vínculos são do escritório/)).toHaveTextContent('Os vínculos são do escritório Escritório A.');
+      expect(pedidosDeVinculos()).toEqual(['GET /vinculos/escritorio/esc-a']);
+    });
+
+    test('a coluna e a nota acompanham a troca de escritório', async () => {
+      vinculosNoServidor = [VINCULO_BOB, { ...VINCULO_BOB, vinculo_id: 'vin-ana', user_id: 'uuid-ana', escritorio_id: 'esc-b', role: 'advogado' }];
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const tela = () => (
+        <QueryClientProvider client={client}><ToastProvider><ConfirmProvider>
+          <MemoryRouter><AdminUsuarios /></MemoryRouter>
+        </ConfirmProvider></ToastProvider></QueryClientProvider>
+      );
+      const { rerender } = render(tela());
+      expect(await within(await linha('Bob Adv')).findByText('Assistente')).toBeInTheDocument();
+
+      withOffice(ESCRITORIO_B);
+      rerender(tela());
+      expect(await within(await linha('Ana Admin')).findByText('Advogado')).toBeInTheDocument();
+      expect(within(await linha('Bob Adv')).getByText('Sem vínculo')).toBeInTheDocument();
+      expect(screen.getByText(/^Os vínculos são do escritório/)).toHaveTextContent('Escritório B');
+    });
+
+    test('enquanto os vínculos carregam, nenhuma linha oferece Vincular ou Remover', async () => {
+      let liberar!: () => void;
+      responderVinculos = () => new Promise((res) => { liberar = () => res(okJson({ status: 'listado', vinculos: [VINCULO_BOB] })); });
+      renderIt();
+      const bob = await linha('Bob Adv');
+      expect(within(bob).getByText('Carregando…')).toBeInTheDocument();
+      expect(within(bob).getByRole('button', { name: 'Desativar' })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Vincular' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remover vínculo' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Sem vínculo', { selector: 'td *' })).not.toBeInTheDocument();
+      liberar();
+      expect(await within(bob).findByRole('button', { name: 'Remover vínculo' })).toBeInTheDocument();
+      expect(within(await linha('Ana Admin')).getByRole('button', { name: 'Vincular' })).toBeInTheDocument();
+    });
+
+    test('se os vínculos falham, um alerta avisa, a coluna mostra "—" e as outras ações funcionam', async () => {
+      responderVinculos = () => Promise.resolve(okJson({ detail: 'escritorio nao encontrado' }, 404));
+      renderIt();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Erro ao carregar vínculos.');
+      expect(tabela()).not.toContainElement(screen.getByRole('alert'));
+      const bob = await linha('Bob Adv');
+      expect(within(bob).getByText('—')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Vincular' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remover vínculo' })).not.toBeInTheDocument();
+      fireEvent.click(within(bob).getByRole('button', { name: 'Resetar senha' }));
+      expect(await screen.findByText('TEMP123')).toBeInTheDocument();
+    });
+
+    test('sem escritório atual não pede os vínculos, a nota explica e a coluna mostra "—"', async () => {
+      withOffice(null);
+      renderIt();
+      const bob = await linha('Bob Adv');
+      expect(within(bob).getByText('—')).toBeInTheDocument();
+      expect(screen.getByText(SEM_ESCRITORIO)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Vincular' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remover vínculo' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(pedidosDeVinculos()).toEqual([]);
+    });
+
+    describe('filtro "Neste escritório"', () => {
+      const CLEO = { user_id: 'uuid-cleo', login: 'cleo', nome: 'Cleo Lima', role: 'advogado', ativo: true };
+      const VINCULO_CLEO = { ...VINCULO_BOB, vinculo_id: 'vin-cleo', user_id: 'uuid-cleo', role: 'advogado' };
+      const filtro = () => screen.getByLabelText('Neste escritório');
+      const escolher = (opcao: string) => {
+        const { value } = within(filtro()).getByRole('option', { name: opcao }) as HTMLOptionElement;
+        fireEvent.change(filtro(), { target: { value } });
+      };
+      const location = () => screen.getByTestId('location').textContent;
+
+      beforeEach(() => {
+        vinculosNoServidor = [VINCULO_BOB, VINCULO_CLEO];
+        const base = vi.mocked(global.fetch).getMockImplementation()!;
+        vi.mocked(global.fetch).mockImplementation((input: any, init?: any) =>
+          String(input) === '/users' && !init?.method ? Promise.resolve(okJson({ users: [...USERS, CLEO] })) : base(input, init));
+      });
+
+      test.each([
+        ['Vinculados', 'vinculados', ['Bob Adv', 'Cleo Lima']],
+        ['Advogado', 'advogado', ['Cleo Lima']],
+        ['Assistente', 'assistente', ['Bob Adv']],
+        ['Sem vínculo', 'sem', ['Ana Admin']],
+      ])('%s fica no endereço como %s, troca a entrada do histórico e Todos o desfaz', async (opcao, valor, esperados) => {
+        renderAfterHome('/admin/usuarios');
+        await within(await linha('Bob Adv')).findByText('Assistente');
+        expect(filtro()).toHaveDisplayValue('Todos');
+        escolher(opcao);
+        await waitFor(() => expect(nomes()).toEqual(esperados));
+        expect(location()).toBe(`/admin/usuarios?vinculo=${valor}`);
+        escolher('Todos');
+        await waitFor(() => expect(nomes()).toEqual(['Ana Admin', 'Bob Adv', 'Cleo Lima']));
+        expect(location()).toBe('/admin/usuarios');
+        fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+        expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+      });
+
+      test('combina com a busca, e Limpar filtros esvazia os dois', async () => {
+        renderIt('/admin/usuarios?vinculo=vinculados&busca=cleo&page=2');
+        fireEvent.change(screen.getByLabelText('Filtrar usuários'), { target: { value: 'b' } });
+        await waitFor(() => expect(nomes()).toEqual(['Bob Adv']));
+        expect(filtro()).toHaveDisplayValue('Vinculados');
+        expect(new URLSearchParams(location()!.split('?')[1]).get('vinculo')).toBe('vinculados');
+        fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+        await waitFor(() => expect(nomes()).toEqual(['Ana Admin', 'Bob Adv', 'Cleo Lima']));
+        expect(filtro()).toHaveDisplayValue('Todos');
+        expect(screen.getByLabelText('Filtrar usuários')).toHaveValue('');
+        expect(location()).toBe('/admin/usuarios');
+      });
+
+      test('valor desconhecido no endereço não filtra', async () => {
+        renderIt('/admin/usuarios?vinculo=xyz');
+        await linha('Bob Adv');
+        expect(nomes()).toHaveLength(3);
+        expect(filtro()).toHaveDisplayValue('Todos');
+      });
+
+      test('ativo enquanto os vínculos carregam: a tabela mostra o carregamento, não linhas nem lista vazia', async () => {
+        let liberar!: () => void;
+        responderVinculos = () => new Promise((res) => { liberar = () => res(okJson({ vinculos: vinculosNoServidor })); });
+        renderIt('/admin/usuarios?vinculo=sem');
+        await act(() => new Promise((r) => { setTimeout(r, 20); })); // os usuários já chegaram
+        expect(tabela()).toHaveAttribute('aria-busy', 'true');
+        expect(within(tabela()).queryByText('Ana Admin')).not.toBeInTheDocument();
+        expect(screen.queryByText('Nenhum usuário encontrado.')).not.toBeInTheDocument();
+        liberar();
+        await waitFor(() => expect(nomes()).toEqual(['Ana Admin']));
+      });
+
+      test('ativo quando os vínculos falham: a tabela mostra o erro no lugar das linhas', async () => {
+        responderVinculos = () => Promise.resolve(okJson({ detail: 'escritorio nao encontrado' }, 404));
+        renderIt('/admin/usuarios?vinculo=sem');
+        expect(await within(tabela()).findByRole('alert')).toHaveTextContent('escritorio nao encontrado');
+        expect(within(tabela()).queryByText('Ana Admin')).not.toBeInTheDocument();
+        escolher('Todos');
+        expect(await linha('Ana Admin')).toBeInTheDocument();
+      });
+
+      test('sem escritório atual fica desabilitado e é ignorado', async () => {
+        withOffice(null);
+        renderIt('/admin/usuarios?vinculo=vinculados');
+        await linha('Ana Admin');
+        expect(nomes()).toHaveLength(3);
+        expect(filtro()).toBeDisabled();
+        expect(filtro()).toHaveDisplayValue('Todos');
+      });
+    });
+
+    describe('Vincular', () => {
+      const dialogoVincular = () => screen.getByRole('dialog', { name: 'Vincular usuário' });
+      const papel = () => within(dialogoVincular()).getByLabelText(/^Papel/);
+      const confirmar = () => fireEvent.click(within(dialogoVincular()).getByRole('button', { name: /^Vincul/ }));
+      const abrirVincular = async (nome: string) => {
+        fireEvent.click(await within(await linha(nome)).findByRole('button', { name: 'Vincular' }));
+      };
+      const posts = () => (global.fetch as any).mock.calls.filter(([u, i]: any[]) => String(u) === '/vinculos' && i?.method === 'POST');
+      /** A próxima chamada a POST /vinculos recebe esta resposta. */
+      const recusar = (status: number, detail: string) => {
+        const base = vi.mocked(global.fetch).getMockImplementation()!;
+        let usada = false;
+        vi.mocked(global.fetch).mockImplementation((input: any, init?: any) => {
+          if (usada || String(input) !== '/vinculos') return base(input, init);
+          usada = true;
+          return Promise.resolve(okJson({ detail }, status));
+        });
+      };
+
+      test.each([
+        ['advogado', 'advogado'],
+        ['assistente', 'assistente'],
+        ['admin', 'advogado'],
+      ])('usuário %s: o diálogo nomeia usuário e escritório e traz o papel %s', async (role, esperado) => {
+        vinculosNoServidor = [];
+        const base = vi.mocked(global.fetch).getMockImplementation()!;
+        vi.mocked(global.fetch).mockImplementation((input: any, init?: any) =>
+          String(input) === '/users' ? Promise.resolve(okJson({ users: [{ ...USERS[1], role }] })) : base(input, init));
+        renderIt();
+        await abrirVincular('Bob Adv');
+        expect(within(dialogoVincular()).getByText(/será vinculado/)).toHaveTextContent('Bob Adv (bob) será vinculado ao escritório Escritório A.');
+        expect(papel()).toHaveValue(esperado);
+        expect(within(papel()).getAllByRole('option').map((o) => o.textContent)).toEqual(['advogado', 'assistente']);
+      });
+
+      test('envia usuário, escritório e papel; fecha, avisa e atualiza a linha', async () => {
+        renderIt();
+        await abrirVincular('Ana Admin');
+        fireEvent.change(papel(), { target: { value: 'assistente' } });
+        confirmar();
+        expect(await within(notifications()).findByText('Vínculo criado.')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(posts()).toHaveLength(1);
+        expect(JSON.parse(posts()[0][1].body)).toEqual({ user_id: 'uuid-ana', escritorio_id: 'esc-a', role: 'assistente' });
+        const ana = await linha('Ana Admin');
+        expect(await within(ana).findByText('Assistente')).toBeInTheDocument();
+        expect(within(ana).getByText('desde 02/12/2026')).toBeInTheDocument();
+        expect(within(ana).getByRole('button', { name: 'Remover vínculo' })).toBeInTheDocument();
+        await waitFor(() => expect(pedidosDeVinculos().filter((p: string) => p.startsWith('GET'))).toHaveLength(2));
+      });
+
+      test.each([
+        [422, 'vinculo com papel advogado exige oab preenchida'],
+        [409, 'vinculo ja existe'],
+        [404, 'usuario nao encontrado'],
+      ])('recusa %i aparece no diálogo e a próxima tentativa a apaga', async (status, detail) => {
+        renderIt();
+        await abrirVincular('Ana Admin');
+        recusar(status, detail);
+        confirmar();
+        expect(await within(dialogoVincular()).findByRole('alert')).toHaveTextContent(detail);
+        expect(within(notifications()).queryByText(detail)).not.toBeInTheDocument();
+        let liberar!: (r: Response) => void;
+        vi.mocked(global.fetch).mockImplementationOnce(() => new Promise((res) => { liberar = res; }));
+        fireEvent.change(papel(), { target: { value: 'assistente' } });
+        confirmar();
+        await waitFor(() => expect(within(dialogoVincular()).queryByRole('alert')).not.toBeInTheDocument());
+        // Enquanto salva, o diálogo não fecha nem envia de novo.
+        expect(within(dialogoVincular()).getByRole('button', { name: 'Vinculando…' })).toBeDisabled();
+        expect(within(dialogoVincular()).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+        liberar(okJson({ vinculo: { ...VINCULO_BOB, vinculo_id: 'v', user_id: 'uuid-ana' } }, 201));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      });
+
+      test('Cancelar fecha sem enviar', async () => {
+        renderIt();
+        await abrirVincular('Ana Admin');
+        fireEvent.click(within(dialogoVincular()).getByRole('button', { name: 'Cancelar' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(posts()).toHaveLength(0);
+      });
+    });
+
+    describe('Remover vínculo', () => {
+      const deletes = () => pedidosDeVinculos().filter((p: string) => p.startsWith('DELETE'));
+      const pedirRemocao = async () => {
+        fireEvent.click(await within(await linha('Bob Adv')).findByRole('button', { name: 'Remover vínculo' }));
+        return screen.findByRole('alertdialog', { name: 'Remover vínculo?' });
+      };
+
+      test('a confirmação nomeia usuário e escritório; confirmada, remove, avisa e atualiza a linha', async () => {
+        renderIt();
+        const dlg = await pedirRemocao();
+        expect(dlg).toHaveTextContent('Bob Adv (bob) perderá o acesso ao escritório Escritório A.');
+        expect(deletes()).toEqual([]);
+        fireEvent.click(within(dlg).getByRole('button', { name: 'Remover' }));
+        expect(await within(notifications()).findByText('Vínculo removido.')).toBeInTheDocument();
+        expect(deletes()).toEqual(['DELETE /vinculos/vin-bob']);
+        const bob = await linha('Bob Adv');
+        expect(await within(bob).findByText('Sem vínculo')).toBeInTheDocument();
+        expect(within(bob).getByRole('button', { name: 'Vincular' })).toBeInTheDocument();
+      });
+
+      test('cancelada, não envia nada', async () => {
+        renderIt();
+        fireEvent.click(within(await pedirRemocao()).getByRole('button', { name: 'Cancelar' }));
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+        expect(deletes()).toEqual([]);
+        expect(within(await linha('Bob Adv')).getByText('Assistente')).toBeInTheDocument();
+      });
+
+      test('erro da API aparece como aviso e a linha continua vinculada', async () => {
+        renderIt();
+        const dlg = await pedirRemocao();
+        vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ detail: 'vinculo nao encontrado' }, 404)));
+        fireEvent.click(within(dlg).getByRole('button', { name: 'Remover' }));
+        expect(await within(notifications()).findByText('vinculo nao encontrado')).toBeInTheDocument();
+        expect(within(await linha('Bob Adv')).getByText('Assistente')).toBeInTheDocument();
+      });
+    });
+
+    test('usuário criado em "Novo Usuário" aparece já vinculado', async () => {
+      renderIt();
+      await within(await linha('Bob Adv')).findByText('Assistente');
+      const base = vi.mocked(global.fetch).getMockImplementation()!;
+      vi.mocked(global.fetch).mockImplementation((input: any, init?: any) => {
+        if (String(input) === '/users' && init?.method === 'POST') {
+          vinculosNoServidor = [...vinculosNoServidor, { ...VINCULO_BOB, vinculo_id: 'vin-novo', user_id: 'uuid-novo' }];
+        } else if (String(input) === '/users' && postUsers()) {
+          return Promise.resolve(okJson({ users: [...USERS, { user_id: 'uuid-novo', login: 'caio', nome: 'Caio Novo', role: 'assistente', ativo: true }] }));
+        }
+        return base(input, init);
+      });
+      // A recarga dos vínculos demora: mesmo assim a linha nova nunca diz "Sem vínculo".
+      let liberar!: () => void;
+      responderVinculos = () => new Promise((res) => { liberar = () => res(okJson({ vinculos: vinculosNoServidor })); });
+      await abrir();
+      preencher('assistente');
+      criar();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const caio = await linha('Caio Novo');
+      expect(within(caio).getByText('Assistente')).toBeInTheDocument();
+      liberar();
+      expect(await within(caio).findByText('desde 02/01/2023')).toBeInTheDocument();
+    });
   });
 });

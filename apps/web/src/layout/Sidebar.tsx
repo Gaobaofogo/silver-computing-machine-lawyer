@@ -4,15 +4,15 @@
 import React, { useState } from 'react';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
-import { useCurrentOffice, useOfficeLink, type Office, type Vinculo } from '../contexts/OfficeContext';
+import { useCurrentOffice, useOfficeLink, type Office } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
 import { escritorioLogoSrc } from '../lib/escritorioLogo';
+import { VINCULO_PAPEL_LABEL } from '../lib/format';
 import { Badge } from '../ui/Badge';
 import {
   BriefcaseIcon,
   DashboardIcon,
   FolderIcon,
-  LinkIcon,
   ScalesIcon,
   ShieldIcon,
   UserIcon,
@@ -37,7 +37,6 @@ const NAV_LINKS: ReadonlyArray<{
   { path: '/admin/escritorios', label: 'Escritórios', icon: BriefcaseIcon, admin: true },
   { path: '/admin/auditoria', label: 'Auditoria', icon: ShieldIcon, admin: true },
   { path: '/admin/usuarios', label: 'Usuários', icon: UsersIcon, admin: true },
-  { path: '/admin/vinculos', label: 'Vínculos', icon: LinkIcon, admin: true },
 ];
 
 // Destaque do link: o link ativo usa exatamente os tokens do hover (ficam lado a lado para
@@ -54,11 +53,6 @@ const navLinkClass = (isActive: boolean) =>
 
 /** O endereço é o caminho dado ou um detalhe dele. */
 const isUnder = (path: string, pathname: string) => matchPath({ path, end: false }, pathname) !== null;
-
-const PAPEL_LABEL: Record<Vinculo['role'], string> = {
-  advogado: 'Advogado',
-  assistente: 'Assistente',
-};
 
 /** Nome do Escritório na sidebar (cartão e seletor): nome fantasia → razão social → id. */
 const officeDisplayName = (office: Office): string =>
@@ -138,7 +132,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             ))}
           </select>
           <div className="flex flex-wrap gap-2">
-            <Badge tone="info">{currentVinculo ? PAPEL_LABEL[currentVinculo.role] : 'Sem vínculo'}</Badge>
+            <Badge tone="info">{currentVinculo ? VINCULO_PAPEL_LABEL[currentVinculo.role] : 'Sem vínculo'}</Badge>
             {isAdmin && <Badge tone="neutral">Admin</Badge>}
           </div>
         </div>

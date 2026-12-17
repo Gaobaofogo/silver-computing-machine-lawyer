@@ -47,3 +47,6 @@ export const reclamadoLabel = (r: {
   r.tipo === 'pj' || (!r.nome && r.razao)
     ? `${r.razao || '(sem nome)'} — ${maskCnpjLgpd(r.cnpj)}`
     : `${r.nome || '(sem nome)'} — ${maskCpfLgpd(r.cpf)}`;
+
+/** Papel do Vínculo para exibição. */
+export const VINCULO_PAPEL_LABEL = { advogado: 'Advogado', assistente: 'Assistente' } as const;
