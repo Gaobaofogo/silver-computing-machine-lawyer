@@ -368,6 +368,149 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
       expect(await enviar(onSubmit)).toEqual(tresNiveis);
     });
 
+    describe('tabelas', () => {
+      const celula = (rotulo?: string) => ({
+        type: 'tableCell',
+        attrs: { colspan: 1, rowspan: 1, colwidth: null },
+        content: [rotulo ? paragrafo({ type: 'text', text: rotulo }) : paragrafo()],
+      });
+      const linha = (...celulas: object[]) => ({ type: 'tableRow', content: celulas });
+      const tabela = (...linhas: object[]) => ({ type: 'table', content: linhas });
+      const comTabela = {
+        type: 'doc',
+        content: [tabela(linha(celula('a'), celula('b')), linha(celula('c'), celula('d'))), paragrafo(texto())],
+      };
+      const botao = (nome: string) => screen.getByRole('button', { name: nome });
+      /** Cursor no texto `rotulo` (dentro de uma célula), como ao clicar nele. */
+      const cursorEm = (rotulo: string) => {
+        const editor = richTextEditorOf(campo());
+        let pos = 0;
+        editor.state.doc.descendants((no, p) => {
+          if (no.isText && no.text === rotulo) pos = p;
+        });
+        act(() => {
+          editor.commands.setTextSelection(pos);
+        });
+      };
+
+      it('Inserir tabela põe uma tabela 2×2 de células simples, sem cabeçalho, após o parágrafo', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+        act(() => {
+          richTextEditorOf(campo()).commands.setTextSelection(9);
+        });
+
+        fireEvent.click(botao('Inserir tabela'));
+
+        const corpo = await enviar(onSubmit);
+        expect(corpo?.content?.slice(0, 2)).toEqual([
+          paragrafo(texto()),
+          tabela(linha(celula(), celula()), linha(celula(), celula())),
+        ]);
+      });
+
+      it('o valor com tabela vai e volta pelo formulário sem mudar', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario inicial={comTabela} onSubmit={onSubmit} />);
+
+        expect(campo().querySelector('table')).toBeInTheDocument();
+        expect(await enviar(onSubmit)).toEqual(comTabela);
+      });
+
+      it('adiciona e remove linhas e colunas na posição do cursor', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario inicial={comTabela} onSubmit={onSubmit} />);
+
+        cursorEm('a');
+        fireEvent.click(botao('Adicionar linha abaixo'));
+        expect((await enviar(onSubmit))?.content?.[0]).toEqual(
+          tabela(linha(celula('a'), celula('b')), linha(celula(), celula()), linha(celula('c'), celula('d'))),
+        );
+
+        cursorEm('c');
+        fireEvent.click(botao('Remover linha'));
+        expect((await enviar(onSubmit))?.content?.[0]).toEqual(
+          tabela(linha(celula('a'), celula('b')), linha(celula(), celula())),
+        );
+
+        cursorEm('a');
+        fireEvent.click(botao('Adicionar coluna à direita'));
+        expect((await enviar(onSubmit))?.content?.[0]).toEqual(
+          tabela(linha(celula('a'), celula(), celula('b')), linha(celula(), celula(), celula())),
+        );
+
+        cursorEm('b');
+        fireEvent.click(botao('Remover coluna'));
+        expect((await enviar(onSubmit))?.content?.[0]).toEqual(
+          tabela(linha(celula('a'), celula()), linha(celula(), celula())),
+        );
+
+        cursorEm('a');
+        fireEvent.click(botao('Excluir tabela'));
+        expect(await enviar(onSubmit)).toEqual(comTexto);
+      });
+
+      it('os comandos de linha e coluna só ficam disponíveis dentro de uma tabela', async () => {
+        render(<Formulario inicial={comTabela} onSubmit={vi.fn()} />);
+        const deTabela = ['Adicionar linha abaixo', 'Remover linha', 'Adicionar coluna à direita', 'Remover coluna', 'Excluir tabela'];
+
+        act(() => {
+          richTextEditorOf(campo()).commands.setTextSelection(richTextEditorOf(campo()).state.doc.content.size - 2);
+        });
+        await waitFor(() => deTabela.forEach((nome) => expect(botao(nome)).toBeDisabled()));
+        expect(botao('Inserir tabela')).toBeEnabled();
+
+        cursorEm('a');
+        await waitFor(() => deTabela.forEach((nome) => expect(botao(nome)).toBeEnabled()));
+        // Sem tabela dentro de tabela.
+        expect(botao('Inserir tabela')).toBeDisabled();
+      });
+
+      it('não põe tabela dentro de lista', async () => {
+        const naLista = {
+          type: 'doc',
+          content: [{ type: 'bulletList', content: [{ type: 'listItem', content: [paragrafo(texto())] }] }],
+        };
+        const onSubmit = vi.fn();
+        render(<Formulario inicial={naLista} onSubmit={onSubmit} />);
+        act(() => {
+          richTextEditorOf(campo()).commands.setTextSelection(4);
+        });
+
+        await waitFor(() => expect(botao('Inserir tabela')).toBeDisabled());
+        act(() => {
+          richTextEditorOf(campo()).chain().insertTable({ rows: 2, cols: 2, withHeaderRow: false }).run();
+        });
+
+        expect(await enviar(onSubmit)).toEqual(naLista);
+      });
+
+      it('colar tabela com cabeçalho, células mescladas e blocos nas células guarda só células simples', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario onSubmit={onSubmit} />);
+
+        act(() => {
+          richTextEditorOf(campo()).view.pasteHTML(
+            '<table><tr><th>a</th><th>b</th></tr><tr><td colspan="2">c</td></tr>' +
+              '<tr><td><ul><li>d</li></ul></td><td><table><tr><td>e</td></tr></table></td></tr></table>',
+            new Event('paste') as ClipboardEvent,
+          );
+        });
+
+        type No = { type: string; attrs?: Record<string, unknown>; content?: No[] };
+        const corpo = (await enviar(onSubmit)) as No;
+        expect(JSON.stringify(corpo)).not.toMatch(/tableHeader|"colspan":2/);
+        const tabelas = corpo.content?.filter((no) => no.type === 'table') ?? [];
+        expect(tabelas[0].content?.[0]).toEqual(linha(celula('a'), celula('b')));
+        // Listas e tabelas coladas numa célula saem para o topo: célula só com parágrafos.
+        const celulas = tabelas.flatMap((t) => t.content ?? []).flatMap((l) => l.content ?? []);
+        celulas.forEach((c) => {
+          expect(c.attrs).toEqual({ colspan: 1, rowspan: 1, colwidth: null });
+          c.content?.forEach((bloco) => expect(bloco.type).toBe('paragraph'));
+        });
+      });
+    });
+
     it('fica num grupo de ferramentas com o nome do campo', () => {
       render(<Formulario onSubmit={vi.fn()} />);
       expect(screen.getByRole('toolbar', { name: 'Formatação de Corpo' })).toBeInTheDocument();

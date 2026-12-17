@@ -86,7 +86,7 @@ function EditorField({
           'aria-label': label,
           'aria-invalid': String(invalid),
           ...(describedBy ? { 'aria-describedby': describedBy } : {}),
-          class: `${controlClass} min-h-24 whitespace-pre-wrap [&_p]:text-justify [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-6 [&_ol]:pl-6`,
+          class: `${controlClass} min-h-24 whitespace-pre-wrap [&_p]:text-justify [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-6 [&_ol]:pl-6 [&_table]:w-full [&_table]:table-fixed [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-1 [&_td]:align-top`,
         },
       },
     });

@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle } from '@tiptap/extension-text-style';
+import { Table, TableCell, TableRow } from '@tiptap/extension-table';
 
 /** Documento TipTap/ProseMirror em JSON: o valor do campo de texto formatado. */
 export type TextoFormatado = JSONContent;
@@ -115,13 +116,52 @@ const LimiteDeNiveisDeLista = Extension.create({
 });
 
 /**
+ * Tabelas simples (espelho do backend): célula só com parágrafos, sem mesclagem
+ * (colspan = rowspan = 1) e sem cabeçalho. Ao colar, `<th>` vira célula comum e
+ * colspan/rowspan são ignorados (o editor completa as linhas que ficarem curtas).
+ */
+const umaColuna = { default: 1, parseHTML: () => 1, renderHTML: () => ({}) };
+
+const CelulaDaTabela = TableCell.extend({
+  content: 'paragraph+',
+  parseHTML() {
+    return [{ tag: 'td' }, { tag: 'th' }];
+  },
+  addAttributes() {
+    // Só os atributos da allowlist (sem `align`): colwidth fica null (o PDF divide igualmente).
+    return { colspan: umaColuna, rowspan: umaColuna, colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) } };
+  },
+});
+
+const LinhaDaTabela = TableRow.extend({ content: 'tableCell+' });
+
+/** Tabela só no topo do documento: nunca dentro de lista (nem de outra tabela). */
+const tabelaForaDoTopo = (doc: NoDoEditor): boolean => {
+  let fora = false;
+  doc.descendants((no, _pos, pai) => {
+    if (no.type.name === 'table' && pai !== doc) fora = true;
+    return !fora;
+  });
+  return fora;
+};
+
+/** Recusa toda mudança que poria uma tabela fora do topo (inserir numa lista, colar). */
+const TabelaSoNoTopo = Extension.create({
+  name: 'tabelaSoNoTopo',
+  addProseMirrorPlugins() {
+    return [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !tabelaForaDoTopo(tr.doc) })];
+  },
+});
+
+/**
  * Allowlist do texto formatado no editor (espelho de `services/texto_formatado.py`).
  * O schema do editor só tem o que está aqui, então colar de Word/Google Docs
  * descarta o resto. Hoje: parágrafos (alinhados; padrão justificado), quebras de
  * linha, listas com marcadores e numeradas (até 3 níveis; Tab/Shift+Tab mudam o
  * nível), as marcas negrito, itálico, sublinhado, tachado e realce (só amarelo,
- * sem cor no JSON) e a marca `textStyle` com tamanho e cor (tokens acima). Cada nova formatação entra aqui (extensão) e na barra do campo
- * (`RichTextToolbar.tsx`).
+ * sem cor no JSON), a marca `textStyle` com tamanho e cor (tokens acima) e
+ * tabelas simples (acima). Cada nova formatação entra aqui (extensão) e na barra
+ * do campo (`RichTextToolbar.tsx`).
  */
 export const extensoesDoTextoFormatado = (): Extensions => [
   StarterKit.configure({
@@ -137,4 +177,8 @@ export const extensoesDoTextoFormatado = (): Extensions => [
   TextAlign.configure({ types: ['paragraph'], alignments: [...ALINHAMENTOS], defaultAlignment: 'justify' }),
   EstiloDoTexto,
   LimiteDeNiveisDeLista,
+  Table.configure({ resizable: false, allowTableNodeSelection: false }),
+  LinhaDaTabela,
+  CelulaDaTabela,
+  TabelaSoNoTopo,
 ];
