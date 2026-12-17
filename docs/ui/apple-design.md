@@ -43,9 +43,14 @@ All reusable UI components are located under `src/ui/`. Each component page cont
 
 ### Component list
 
-- `Button`
+- `Badge`
+- `Button`: variants `primary`, `secondary`, `outline`, `ghost`, `danger` (red destructive action, e.g. Excluir) and `subtle` (low-emphasis action, e.g. Limpar filtros). Colours come only from the variant: a colour class passed in `className` loses to the variant's in Tailwind's output, so add a variant instead.
 - `Card`
 - `Chip`
+- `ClearFiltersButton`: the "Limpar filtros" button of every list with filters (`type="button"`, so it never submits the filter form)
+- `Combobox`
+- `DataTable`
+- `DescriptionList`
 - `EmptyState`
 - `FilterChip`
 - `Input`
@@ -55,6 +60,7 @@ All reusable UI components are located under `src/ui/`. Each component page cont
 - `Skeleton`
 - `Tabs`
 - `Toast`
+- `useConfirm`
 
 *(Add more as the UI grows.)*
 
