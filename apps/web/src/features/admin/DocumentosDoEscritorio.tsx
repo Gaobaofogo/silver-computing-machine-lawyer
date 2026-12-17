@@ -1,6 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useFieldArray, useForm } from 'react-hook-form';
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
 import { Field, RichTextField, type TextoFormatado } from '../../fields';
 import { Button, Tabs, useConfirm, useToast } from '../../ui';
@@ -142,6 +158,18 @@ function DocumentoAba({
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  const sensores = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const soltar = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    move(
+      fields.findIndex((f) => f.id === active.id),
+      fields.findIndex((f) => f.id === over.id),
+    );
+  };
+
   // Preenche uma vez por resposta carregada; um refetch não apaga edições em andamento.
   const preenchidoCom = useRef<DocumentoResponse | null>(null);
   useEffect(() => {
@@ -203,50 +231,57 @@ function DocumentoAba({
         )}
 
         {fields.length === 0 && <p className="text-sm text-muted">Nenhuma Seção neste documento.</p>}
-        <ol className="space-y-4">
-          {fields.map((item, indice) => (
-            <li key={item.id}>
-              <fieldset className="space-y-3 rounded-md border border-border p-4">
-                <legend className="px-1 text-sm font-semibold text-text">Seção {indice + 1}</legend>
-                <Field
-                  name={`secoes.${indice}.titulo`}
-                  id={`${documento}-secao-${item.id}-titulo`}
-                  label="Título"
-                  maxLength={200}
-                  hint="Opcional. Imprime em maiúsculas, numerado pela posição."
-                />
-                <RichTextField
-                  name={`secoes.${indice}.corpo`}
-                  id={`${documento}-secao-${item.id}-corpo`}
-                  label="Corpo"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="subtle"
-                    aria-label="Mover para cima"
-                    disabled={indice === 0}
-                    onClick={() => move(indice, indice - 1)}
-                  >
-                    ↑
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="subtle"
-                    aria-label="Mover para baixo"
-                    disabled={indice === fields.length - 1}
-                    onClick={() => move(indice, indice + 1)}
-                  >
-                    ↓
-                  </Button>
-                  <Button type="button" variant="danger" onClick={() => remover(indice)}>
-                    Remover
-                  </Button>
-                </div>
-              </fieldset>
-            </li>
-          ))}
-        </ol>
+        <DndContext sensors={sensores} collisionDetection={closestCenter} onDragEnd={soltar}>
+          <SortableContext items={fields.map((f) => f.id)} strategy={verticalListSortingStrategy}>
+            <ol className="space-y-4">
+              {fields.map((item, indice) => (
+                <SecaoItem key={item.id} id={item.id}>
+                  {(alca) => (
+                    <fieldset className="space-y-3 rounded-md border border-border bg-surface p-4">
+                      <legend className="px-1 text-sm font-semibold text-text">Seção {indice + 1}</legend>
+                      <Field
+                        name={`secoes.${indice}.titulo`}
+                        id={`${documento}-secao-${item.id}-titulo`}
+                        label="Título"
+                        maxLength={200}
+                        hint="Opcional. Imprime em maiúsculas, numerado pela posição."
+                      />
+                      <RichTextField
+                        name={`secoes.${indice}.corpo`}
+                        id={`${documento}-secao-${item.id}-corpo`}
+                        label="Corpo"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {alca}
+                        <Button
+                          type="button"
+                          variant="subtle"
+                          aria-label="Mover para cima"
+                          disabled={indice === 0}
+                          onClick={() => move(indice, indice - 1)}
+                        >
+                          ↑
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="subtle"
+                          aria-label="Mover para baixo"
+                          disabled={indice === fields.length - 1}
+                          onClick={() => move(indice, indice + 1)}
+                        >
+                          ↓
+                        </Button>
+                        <Button type="button" variant="danger" onClick={() => remover(indice)}>
+                          Remover
+                        </Button>
+                      </div>
+                    </fieldset>
+                  )}
+                </SecaoItem>
+              ))}
+            </ol>
+          </SortableContext>
+        </DndContext>
 
         <Button type="button" variant="ghost" onClick={() => append({ titulo: '', corpo: null })}>
           Adicionar seção
@@ -265,5 +300,36 @@ function DocumentoAba({
         </div>
       </form>
     </FormProvider>
+  );
+}
+
+/**
+ * Item arrastável da lista de Seções: o `<li>` se move e a alça (passada ao
+ * conteúdo) inicia o arraste, pelo ponteiro ou pelo teclado (Espaço, setas, Espaço).
+ */
+function SecaoItem({ id, children }: { id: string; children: (alca: React.ReactNode) => React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id });
+  const alca = (
+    <Button
+      ref={setActivatorNodeRef}
+      type="button"
+      variant="subtle"
+      className="cursor-grab touch-none"
+      {...attributes}
+      {...listeners}
+      aria-label="Arrastar para reordenar"
+    >
+      ⠿
+    </Button>
+  );
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={isDragging ? 'relative z-10 opacity-80' : undefined}
+    >
+      {children(alca)}
+    </li>
   );
 }
