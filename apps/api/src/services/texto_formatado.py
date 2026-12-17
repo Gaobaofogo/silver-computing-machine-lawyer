@@ -40,6 +40,10 @@ _ALINHAMENTOS: dict[str | None, int] = {
 _ATTRS: dict[str, dict[str, frozenset]] = {
     "paragraph": {"textAlign": frozenset(_ALINHAMENTOS)},
 }
+# Tamanhos do texto (atributo `fontSize` da marca `textStyle`): token → pontos.
+# "normal" (ou sem tamanho) é o tamanho do corpo do layout (`Estilo.font_size`).
+# O editor espelha estes tokens (`apps/web/src/fields/textoFormatado.ts`).
+TAMANHOS: dict[str, float | None] = {"pequeno": 8, "normal": None, "grande": 12, "titulo": 14}
 # Allowlist: marca → atributo → valores permitidos (marca sem atributos: {}).
 # O realce é só amarelo: o editor emite a marca sem cor; a cor explícita só pode ser o amarelo.
 REALCE_AMARELO = "#ffff00"
@@ -49,6 +53,7 @@ _MARKS: dict[str, dict[str, frozenset]] = {
     "underline": {},
     "strike": {},
     "highlight": {"color": frozenset({None, REALCE_AMARELO})},
+    "textStyle": {"fontSize": frozenset({None, *TAMANHOS}), "color": frozenset({None})},
 }
 
 
@@ -152,21 +157,47 @@ _MARK_TAGS: dict[str, tuple[str, str]] = {
 }
 
 
+def _tamanho(mark: dict) -> float | None:
+    """Pontos do tamanho da marca `textStyle`; None no tamanho do corpo."""
+    return TAMANHOS.get((mark.get("attrs") or {}).get("fontSize"))
+
+
+def _text_style_tags(mark: dict) -> tuple[str, str]:
+    tamanho = _tamanho(mark)
+    if tamanho is None:
+        return "", ""
+    return f'<font size="{tamanho}">', "</font>"
+
+
+def _mark_tags(mark: dict) -> tuple[str, str]:
+    if mark["type"] == "textStyle":
+        return _text_style_tags(mark)
+    return _MARK_TAGS[mark["type"]]
+
+
 def _inline_markup(node: dict) -> str:
     if node["type"] == "hardBreak":
         return "<br/>"
     markup = escape(node["text"])
     for mark in node.get("marks") or []:
-        opening, closing = _MARK_TAGS[mark["type"]]
+        opening, closing = _mark_tags(mark)
         markup = f"{opening}{markup}{closing}"
     return markup
+
+
+def _entrelinha(node: dict, estilo: Estilo) -> float:
+    """Entrelinha do parágrafo: a do layout, crescida na proporção do maior tamanho usado."""
+    tamanhos = [tamanho for child in node.get("content") or [] for mark in child.get("marks") or []
+                if mark.get("type") == "textStyle" and (tamanho := _tamanho(mark)) is not None]
+    maior = max(tamanhos, default=estilo.font_size)
+    return max(estilo.leading, estilo.leading * maior / estilo.font_size)
 
 
 def _paragraph_flowable(node: dict, estilo: Estilo) -> Paragraph:
     markup = "".join(_inline_markup(child) for child in node.get("content") or [])
     style = ParagraphStyle(
         "texto_formatado", fontName=estilo.font_name, fontSize=estilo.font_size,
-        leading=estilo.leading, textColor=estilo.color,
+        leading=_entrelinha(node, estilo), textColor=estilo.color,
         alignment=_ALINHAMENTOS[(node.get("attrs") or {}).get("textAlign")],
     )
     return Paragraph(markup, style)

@@ -253,3 +253,49 @@ def test_render_alinha_cada_paragrafo_pelo_seu_text_align(alinhamento, esperado)
 def test_validate_recusa_alinhamento_desconhecido(alinhamento):
     with pytest.raises(TextoFormatadoInvalido, match="atributo 'textAlign' inválido em 'paragraph'"):
         validate(_doc(_alinhado(alinhamento)))
+
+
+def _fragmento_com(paragrafo, palavra):
+    (frag,) = [frag for frag in paragrafo.frags if palavra in frag.text]
+    return frag
+
+
+def _estilo_do_texto(**attrs):
+    return {"type": "textStyle", "attrs": attrs}
+
+
+@pytest.mark.parametrize("token, pontos", [
+    ("pequeno", 8), ("normal", 9.7), ("grande", 12), ("titulo", 14), (None, 9.7),
+])
+def test_render_desenha_cada_tamanho_em_pontos_com_normal_no_tamanho_do_estilo(token, pontos):
+    corpo = _doc(_paragrafo(_texto("corpo "), _marcado("tamanho", _estilo_do_texto(fontSize=token, color=None))))
+
+    assert validate(corpo) == corpo
+    (paragrafo,) = render(corpo, _estilo())
+    assert _fragmento_com(paragrafo, "tamanho").fontSize == pontos
+    assert _fragmento_com(paragrafo, "corpo").fontSize == 9.7
+
+
+def test_render_normal_acompanha_o_tamanho_do_corpo_de_cada_layout():
+    regular, _, _ = select_fonts()
+    estilo = Estilo(font_name=regular, font_size=11, leading=13, color=CINZA_DO_CORPO, width=505)
+    corpo = _doc(_paragrafo(_marcado("normal", _estilo_do_texto(fontSize="normal"))))
+
+    (paragrafo,) = render(corpo, estilo)
+
+    assert paragrafo.frags[0].fontSize == 11
+
+
+@pytest.mark.parametrize("token, entrelinha", [(None, 12), ("pequeno", 12), ("titulo", 12 * 14 / 9.7)])
+def test_render_paragrafo_com_texto_maior_cresce_a_entrelinha_na_proporcao_do_layout(token, entrelinha):
+    corpo = _doc(_paragrafo(_texto("Cláusula "), _marcado("primeira", _estilo_do_texto(fontSize=token))))
+
+    (paragrafo,) = render(corpo, _estilo())
+
+    assert paragrafo.style.leading == pytest.approx(entrelinha)
+
+
+@pytest.mark.parametrize("tamanho", [10, "10", "12pt", "enorme", "Grande"])
+def test_validate_recusa_tamanho_livre(tamanho):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'fontSize' inválido em 'textStyle'"):
+        validate(_doc(_paragrafo(_marcado("x", _estilo_do_texto(fontSize=tamanho)))))
