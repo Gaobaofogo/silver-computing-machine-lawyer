@@ -293,13 +293,13 @@ def _markers(list_node: dict) -> Iterator[str]:
 _MARKER_ONLY_LINE = {"type": "paragraph", "content": [{"type": "text", "text": "\u00a0"}]}
 
 
-def _list_flowables(list_node: dict, body_style: BodyStyle, level: int) -> list[Flowable]:
+def _list_flowables(list_node: dict, body_style: BodyStyle, level: int) -> list[Paragraph]:
     """Um parágrafo por parágrafo de cada item: o 1º com o marcador; sublistas um nível adentro.
 
     Item que começa por uma sublista ganha uma linha só com o seu marcador, para
     que a numeração do item continue visível.
     """
-    flowables: list[Flowable] = []
+    flowables: list[Paragraph] = []
     for item, marker in zip(list_node.get("content") or [], _markers(list_node)):
         blocks = item.get("content") or []
         if blocks and blocks[0]["type"] in _LISTS:
@@ -376,11 +376,7 @@ class TableRow(Flowable):
 class PageBreak(Flowable):
     """Quebra de página manual: não desenha nada; o `Flow` do layout fecha a
     página atual (rodapé e número) e segue o documento numa página de continuação.
-
-    `page_break` é a marca que o `Flow` reconhece.
     """
-
-    page_break = True
 
     def wrap(self, availWidth, availHeight):
         return 0, 0
@@ -389,7 +385,14 @@ class PageBreak(Flowable):
         pass
 
 
-def _table_flowables(table_node: dict, body_style: BodyStyle) -> list[Flowable]:
+# O que `render` devolve, e o contrato com o `Flow` dos layouts: `Paragraph` e
+# `TableRow` têm `style` (tamanho e entrelinha para posicionar pela 1ª linha
+# base); `TableRow.continues_table` cola a linha na anterior; `PageBreak` não
+# desenha, fecha a página.
+RenderedBlock = Paragraph | TableRow | PageBreak
+
+
+def _table_flowables(table_node: dict, body_style: BodyStyle) -> list[TableRow]:
     return [
         TableRow([[_paragraph_flowable(p, body_style) for p in cell["content"]]
                        for cell in row["content"]], body_style, continues_table=i > 0)
@@ -397,7 +400,7 @@ def _table_flowables(table_node: dict, body_style: BodyStyle) -> list[Flowable]:
     ]
 
 
-def render(corpo: dict | None, body_style: BodyStyle) -> list[Flowable]:
+def render(corpo: dict | None, body_style: BodyStyle) -> list[RenderedBlock]:
     """Corpo (já validado) → flowables do ReportLab, um por parágrafo.
 
     Cada item de lista vira seu(s) próprio(s) parágrafo(s), recuado(s) pelo nível,
@@ -406,7 +409,7 @@ def render(corpo: dict | None, body_style: BodyStyle) -> list[Flowable]:
     """
     if corpo is None:
         return []
-    flowables: list[Flowable] = []
+    flowables: list[RenderedBlock] = []
     for node in corpo.get("content") or []:
         if node["type"] in _LISTS:
             flowables += _list_flowables(node, body_style, level=1)

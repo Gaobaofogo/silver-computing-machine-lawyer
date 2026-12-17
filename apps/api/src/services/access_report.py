@@ -30,7 +30,6 @@ from reportlab.pdfbase.pdfmetrics import (
 )
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Flowable
 
 from apps.api.src.services import texto_formatado
 
@@ -331,7 +330,7 @@ def draw_cliente_block(p: Page, style: FieldStyle, label_rows_y: Sequence[float]
 
 
 class BaselineFlowable:
-    """Flowable do ReportLab (um bloco de topo do texto formatado) posicionado
+    """Bloco de `texto_formatado.render` (`RenderedBlock`) posicionado
     pela primeira linha base, como o `Flow` espera.
 
     `depth` é a extensão abaixo da primeira linha base. Num `Paragraph`, a 1ª
@@ -343,23 +342,27 @@ class BaselineFlowable:
     que cada uma comece exatamente no fundo da anterior.
     """
 
-    def __init__(self, p: Page, flowable: Flowable, *, x: float, width: float):
+    def __init__(self, p: Page, block: texto_formatado.RenderedBlock, *, x: float, width: float):
         self._p = p
         self._x = x
         self._width = width
-        self._flowable = flowable
-        _, self._height = flowable.wrap(width, PAGE_H)
-        style = getattr(flowable, "style", None)
-        self._ascent = style.fontSize if style is not None else 0
-        self.depth = self._height - (style.leading if style is not None else 0)
-        self.gap_before = style.leading if getattr(flowable, "continues_table", False) else None
+        self._block = block
+        _, self._height = block.wrap(width, PAGE_H)
+        self.gap_before: float | None = None
         # Quebra de página manual: o `Flow` não a desenha, fecha a página.
-        self.page_break = getattr(flowable, "page_break", False)
+        self.page_break = isinstance(block, texto_formatado.PageBreak)
+        if self.page_break:
+            self._ascent = self.depth = 0
+            return
+        self._ascent = block.style.fontSize
+        self.depth = self._height - block.style.leading
+        if isinstance(block, texto_formatado.TableRow) and block.continues_table:
+            self.gap_before = block.style.leading
 
     def split(self, max_depth: float) -> list["BaselineFlowable"]:
         """Pedaços de no máximo `max_depth` (o 1º) colados uns nos outros; [] se não divide."""
         leading = self._height - self.depth
-        pieces = self._flowable.split(self._width, max_depth + leading)
+        pieces = self._block.split(self._width, max_depth + leading)
         if len(pieces) < 2:
             return []
         out = [BaselineFlowable(self._p, piece, x=self._x, width=self._width) for piece in pieces]
@@ -370,7 +373,7 @@ class BaselineFlowable:
 
     def draw(self, first_baseline: float) -> None:
         top = first_baseline - self._ascent
-        self._flowable.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
+        self._block.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
 
 
 def body_paragraphs(p: Page, corpo: dict | None, *, x: float, width: float, size: float,
@@ -380,7 +383,7 @@ def body_paragraphs(p: Page, corpo: dict | None, *, x: float, width: float, size
     `size` é o tamanho "Normal" do documento; `color`, a cor padrão do corpo.
     """
     body_style = texto_formatado.BodyStyle(font_name=p.regular, font_size=size, leading=leading,
-                                    color=color, width=width)
+                                           color=color, width=width)
     return [BaselineFlowable(p, f, x=x, width=width)
             for f in texto_formatado.render(corpo, body_style)]
 
