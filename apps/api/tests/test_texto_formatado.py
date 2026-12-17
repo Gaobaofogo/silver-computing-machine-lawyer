@@ -410,6 +410,20 @@ def test_render_numeracao_da_sublista_e_propria():
     assert [f.bulletText for f in render(validate(corpo), _estilo())] == ["1.", "1.", "2.", "2."]
 
 
+def test_render_item_que_comeca_por_sublista_mantem_o_seu_marcador():
+    corpo = _doc(_numerada(
+        _item(_marcadores(_item_de_texto("sub"))),
+        _item_de_texto("dois"),
+    ))
+
+    flowables = render(validate(corpo), _estilo())
+
+    assert [f.bulletText for f in flowables] == ["1.", "•", "2."]
+    assert [f.getPlainText().strip() for f in flowables] == ["", "sub", "dois"]
+    assert flowables[0].wrap(505, 1000)[1] > 0  # a linha do marcador ocupa altura e é desenhada
+    assert flowables[0].style.leftIndent == flowables[2].style.leftIndent < flowables[1].style.leftIndent
+
+
 def test_render_item_de_lista_mantem_marcas_alinhamento_tamanho_e_cor():
     regular, negrito, _ = select_fonts()
     corpo = _doc(_marcadores(_item(

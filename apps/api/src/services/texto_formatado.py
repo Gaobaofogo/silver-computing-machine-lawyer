@@ -289,11 +289,22 @@ def _markers(lista: dict) -> Iterator[str]:
     return (f"{numero}." for numero in count((lista.get("attrs") or {}).get("start", 1)))
 
 
+# Linha só com o marcador: um espaço não separável, que o ReportLab desenha com altura de linha.
+_MARKER_ONLY_LINE = {"type": "paragraph", "content": [{"type": "text", "text": "\u00a0"}]}
+
+
 def _list_flowables(lista: dict, estilo: Estilo, level: int) -> list[Flowable]:
-    """Um parágrafo por parágrafo de cada item: o 1º com o marcador; sublistas um nível adentro."""
+    """Um parágrafo por parágrafo de cada item: o 1º com o marcador; sublistas um nível adentro.
+
+    Item que começa por uma sublista ganha uma linha só com o seu marcador, para
+    que a numeração do item continue visível.
+    """
     flowables: list[Flowable] = []
     for item, marker in zip(lista.get("content") or [], _markers(lista)):
-        for i, block in enumerate(item.get("content") or []):
+        blocks = item.get("content") or []
+        if blocks and blocks[0]["type"] in _LISTS:
+            flowables.append(_paragraph_flowable(_MARKER_ONLY_LINE, estilo, level=level, marker=marker))
+        for i, block in enumerate(blocks):
             if block["type"] in _LISTS:
                 flowables += _list_flowables(block, estilo, level + 1)
             else:
