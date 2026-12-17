@@ -86,7 +86,7 @@ export const AdminUsuarios: React.FC = () => {
           <button onClick={() => setSenhaTemp(null)} className="underline">Ocultar</button>
         </div>
       )}
-      <div className="flex flex-wrap gap-2 items-end">
+      <div className="flex flex-wrap gap-4 items-end">
         <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
                value={list.filters.busca} onChange={(e) => list.setFilters({ busca: e.target.value }, { replace: true })} />
         <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
