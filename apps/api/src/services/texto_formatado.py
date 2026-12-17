@@ -36,15 +36,24 @@ _CHILDREN: dict[str, frozenset[str] | None] = {
 _ATTRS: dict[str, dict[str, frozenset]] = {
     "paragraph": {"textAlign": frozenset({None, "justify"})},
 }
-_MARKS: frozenset[str] = frozenset()
+# Allowlist: marca → atributo → valores permitidos (marca sem atributos: {}).
+# O realce é só amarelo: o editor emite a marca sem cor; a cor explícita só pode ser o amarelo.
+REALCE_AMARELO = "#ffff00"
+_MARKS: dict[str, dict[str, frozenset]] = {
+    "bold": {},
+    "italic": {},
+    "underline": {},
+    "strike": {},
+    "highlight": {"color": frozenset({None, REALCE_AMARELO})},
+}
 
 
 def _invalid(motivo: str) -> TextoFormatadoInvalido:
     return TextoFormatadoInvalido(f"texto formatado inválido: {motivo}")
 
 
-def _check_attrs(node: dict, type_: str) -> None:
-    allowed = _ATTRS.get(type_, {})
+def _check_attrs(node: dict, type_: str, allowlist: dict[str, dict[str, frozenset]] = _ATTRS) -> None:
+    allowed = allowlist.get(type_, {})
     for name, value in (node.get("attrs") or {}).items():
         if name not in allowed or value not in allowed[name]:
             raise _invalid(f"atributo {name!r} inválido em {type_!r}: {value!r}")
@@ -55,6 +64,7 @@ def _check_marks(node: dict) -> None:
         type_ = mark.get("type") if isinstance(mark, dict) else mark
         if type_ not in _MARKS:
             raise _invalid(f"marca {type_!r} não permitida")
+        _check_attrs(mark, type_, _MARKS)
 
 
 def _check_node(node, parent: str) -> None:
@@ -126,10 +136,26 @@ class Estilo:
     width: float
 
 
+# Marca → (abertura, fechamento) no markup de Paragraph do ReportLab. Negrito e
+# itálico (<b>/<i>) saem da família da face regular do Estilo (Carlito ou o
+# fallback de `ensure_fonts`, ambas registradas com registerFontFamily).
+_MARK_TAGS: dict[str, tuple[str, str]] = {
+    "bold": ("<b>", "</b>"),
+    "italic": ("<i>", "</i>"),
+    "underline": ("<u>", "</u>"),
+    "strike": ("<strike>", "</strike>"),
+    "highlight": (f'<span backColor="{REALCE_AMARELO}">', "</span>"),
+}
+
+
 def _inline_markup(node: dict) -> str:
     if node["type"] == "hardBreak":
         return "<br/>"
-    return escape(node["text"])
+    markup = escape(node["text"])
+    for mark in node.get("marks") or []:
+        opening, closing = _MARK_TAGS[mark["type"]]
+        markup = f"{opening}{markup}{closing}"
+    return markup
 
 
 def _paragraph_flowable(node: dict, style: ParagraphStyle) -> Paragraph:

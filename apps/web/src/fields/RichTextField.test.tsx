@@ -111,7 +111,7 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
     expect(await enviar(onSubmit)).toBeNull();
   });
 
-  it('colar conteúdo rico guarda só parágrafos, quebras de linha e texto sem marcas', async () => {
+  it('colar conteúdo rico guarda só o que a allowlist permite', async () => {
     const onSubmit = vi.fn();
     render(<Formulario onSubmit={onSubmit} />);
     const editor = richTextEditorOf(campo());
@@ -119,7 +119,9 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
     act(() => {
       editor.view.pasteHTML(
         '<h1>Título</h1>' +
-          '<p><strong>negrito</strong> <em>itálico</em> <u>sub</u> <s>riscado</s> <a href="https://x">link</a> <code>cod</code><br>quebra</p>' +
+          '<p><strong>negrito</strong> <em>itálico</em> <u>sub</u> <s>riscado</s> <mark>realce</mark> ' +
+          '<mark data-color="#ff0000" style="background-color:#ff0000">vermelho</mark> ' +
+          '<a href="https://x">link</a> <code>cod</code><br>quebra</p>' +
           '<ul><li>item</li></ul><blockquote>citação</blockquote><pre><code>bloco</code></pre><hr>' +
           '<p style="text-align:center">centro</p>',
         // jsdom não tem ClipboardEvent.
@@ -129,15 +131,57 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
 
     const corpo = await enviar(onSubmit);
     const tipos = new Set<string>();
-    const visita = (no: { type: string; marks?: unknown[]; attrs?: Record<string, unknown>; content?: unknown[] }) => {
+    const marcas = new Set<string>();
+    type No = { type: string; marks?: { type: string; attrs?: unknown }[]; attrs?: Record<string, unknown>; content?: No[] };
+    const visita = (no: No) => {
       tipos.add(no.type);
-      expect(no.marks ?? []).toEqual([]);
+      no.marks?.forEach((m) => {
+        marcas.add(m.type);
+        expect(m.attrs).toBeUndefined();
+      });
       if (no.type === 'paragraph') expect(no.attrs).toEqual({ textAlign: 'justify' });
-      (no.content as (typeof no)[] | undefined)?.forEach(visita);
+      no.content?.forEach(visita);
     };
     visita(corpo as never);
     expect([...tipos].sort()).toEqual(['doc', 'hardBreak', 'paragraph', 'text']);
+    expect([...marcas].sort()).toEqual(['bold', 'highlight', 'italic', 'strike', 'underline']);
     expect(editor.getText()).toContain('negrito');
     expect(editor.getText()).toContain('centro');
+  });
+
+  describe('barra de formatação', () => {
+    const texto = (marks?: { type: string }[]) => ({ type: 'text', text: 'Cláusula', ...(marks ? { marks } : {}) });
+    const comTexto = { type: 'doc', content: [paragrafo(texto())] };
+
+    it.each([
+      ['Negrito', 'bold'],
+      ['Itálico', 'italic'],
+      ['Sublinhado', 'underline'],
+      ['Tachado', 'strike'],
+      ['Realçar', 'highlight'],
+    ])('o botão %s liga e desliga a marca %s na seleção', async (nome, marca) => {
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+      const botao = screen.getByRole('button', { name: nome });
+      act(() => {
+        richTextEditorOf(campo()).commands.selectAll();
+      });
+      expect(botao).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(botao);
+
+      expect(await enviar(onSubmit)).toEqual({ type: 'doc', content: [paragrafo(texto([{ type: marca }]))] });
+      await waitFor(() => expect(botao).toHaveAttribute('aria-pressed', 'true'));
+
+      fireEvent.click(botao);
+
+      expect(await enviar(onSubmit)).toEqual(comTexto);
+      await waitFor(() => expect(botao).toHaveAttribute('aria-pressed', 'false'));
+    });
+
+    it('fica num grupo de ferramentas com o nome do campo', () => {
+      render(<Formulario onSubmit={vi.fn()} />);
+      expect(screen.getByRole('toolbar', { name: 'Formatação de Corpo' })).toBeInTheDocument();
+    });
   });
 });

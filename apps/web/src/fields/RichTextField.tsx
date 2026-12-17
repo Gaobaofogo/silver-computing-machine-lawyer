@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { useController, useFormContext } from 'react-hook-form';
 import { controlClass, FieldShell, type BaseFieldProps } from './FieldShell';
+import { RichTextToolbar } from './RichTextToolbar';
 import { extensoesDoTextoFormatado, type TextoFormatado } from './textoFormatado';
 
 export type { TextoFormatado } from './textoFormatado';
@@ -91,5 +92,10 @@ function EditorField({
     });
   }, [editor, id, label, invalid, describedBy]);
 
-  return <EditorContent editor={editor} />;
+  return (
+    <div>
+      <RichTextToolbar editor={editor} label={label} />
+      <EditorContent editor={editor} />
+    </div>
+  );
 }
