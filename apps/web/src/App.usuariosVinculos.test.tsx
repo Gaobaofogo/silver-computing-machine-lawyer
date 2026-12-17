@@ -4,7 +4,7 @@
  * mudar o próprio Vínculo. Providers reais; só o fetch é falso. Ana é admin com
  * Vínculo em A (mais antigo, advogado) e em B (assistente); Bob só em A.
  */
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import React from 'react';
@@ -153,4 +153,24 @@ test('criar o próprio Vínculo atualiza o papel no cartão da sidebar', async (
   expect(await sidebar().findByText('Assistente')).toBeInTheDocument();
   expect(sidebar().queryByText('Advogado')).not.toBeInTheDocument();
   expect(endereco).toBe('/admin/usuarios?escritorio_id=esc-a');
+});
+
+describe('a confirmação de "Remover vínculo" aberta em A fecha como cancelada ao trocar de Escritório', () => {
+  test.each([
+    ['pelo Voltar', () => act(() => navegar(-1))],
+    ['por um link', () => act(() => navegar('/admin/usuarios?escritorio_id=esc-b'))],
+    ['pelo seletor', () => fireEvent.change(screen.getByRole('combobox', { name: 'Selecionar escritório', hidden: true }), { target: { value: 'esc-b' } })],
+  ])('%s', async (_como, trocar) => {
+    abrir('/admin/usuarios?escritorio_id=esc-b', '/admin/usuarios?escritorio_id=esc-a');
+    fireEvent.click(await within(await linha('Bob Reis')).findByRole('button', { name: 'Remover vínculo' }));
+    await screen.findByRole('alertdialog', { name: 'Remover vínculo?' });
+    trocar();
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    // O diálogo não deixa a página atrás dele escondida nem sem cliques.
+    expect(await within(await linha('Bob Reis')).findByText('Sem vínculo')).toBeInTheDocument();
+    expect(endereco).toBe('/admin/usuarios?escritorio_id=esc-b');
+    expect(document.body.style.pointerEvents).not.toBe('none');
+    expect(vinculos).toContain(BOB_A);
+  });
 });

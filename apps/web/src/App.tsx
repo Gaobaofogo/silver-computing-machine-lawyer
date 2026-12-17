@@ -92,11 +92,12 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-      <ConfirmProvider>
       <AuthProvider>
         <OfficeProvider>
           <AppLayout>
             <ActiveOfficeScreen>
+            {/* Dentro da tela do Escritório: trocar de Escritório cancela a confirmação aberta. */}
+            <ConfirmProvider>
             <NoVinculoRedirect>
               <Routes>
                 <Route element={<TabbedPage title="Processos" tabs={PROCESSOS_TABS} />}>
@@ -130,11 +131,11 @@ function App() {
                 </Route>
               </Routes>
             </NoVinculoRedirect>
+            </ConfirmProvider>
             </ActiveOfficeScreen>
           </AppLayout>
         </OfficeProvider>
       </AuthProvider>
-      </ConfirmProvider>
       </ToastProvider>
       {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>
