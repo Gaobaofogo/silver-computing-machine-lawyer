@@ -1,5 +1,5 @@
 import { Extension, Node, type Extensions, type JSONContent } from '@tiptap/react';
-import type { Node as NoDoEditor } from '@tiptap/pm/model';
+import type { Node as EditorNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Highlight from '@tiptap/extension-highlight';
@@ -11,40 +11,40 @@ import { Table, TableCell, TableRow } from '@tiptap/extension-table';
 export type TextoFormatado = JSONContent;
 
 /** Alinhamentos do parágrafo; sem escolha, justificado. */
-export const ALINHAMENTOS = ['left', 'center', 'right', 'justify'] as const;
-export type Alinhamento = (typeof ALINHAMENTOS)[number];
+export const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
+export type Alignment = (typeof ALIGNMENTS)[number];
 
 /**
  * Tamanhos do texto: o token fica no atributo `fontSize` da marca `textStyle`
  * (espelho de `TAMANHOS` em `services/texto_formatado.py`; os pontos são do
  * backend: pequeno 8, normal = corpo do documento, grande 12, título 14).
- * "Normal" não grava atributo. `classe` é o tamanho relativo no editor.
+ * "Normal" não grava atributo. `className` é o tamanho relativo no editor.
  */
 export const TAMANHOS = [
-  { token: 'pequeno', nome: 'Pequeno', classe: 'text-doc-pequeno' },
-  { token: 'normal', nome: 'Normal', classe: '' },
-  { token: 'grande', nome: 'Grande', classe: 'text-doc-grande' },
-  { token: 'titulo', nome: 'Título', classe: 'text-doc-titulo' },
+  { token: 'pequeno', label: 'Pequeno', className: 'text-doc-pequeno' },
+  { token: 'normal', label: 'Normal', className: '' },
+  { token: 'grande', label: 'Grande', className: 'text-doc-grande' },
+  { token: 'titulo', label: 'Título', className: 'text-doc-titulo' },
 ] as const;
-export type TamanhoDoTexto = (typeof TAMANHOS)[number]['token'];
+export type TextSize = (typeof TAMANHOS)[number]['token'];
 
 /**
  * Paleta de cores do texto: o hex fica no atributo `color` da marca `textStyle`
  * (espelho de `CORES` em `services/texto_formatado.py`). "Padrão" não grava cor:
- * o PDF usa a cor do corpo de cada documento. `classe` é a cor no editor
+ * o PDF usa a cor do corpo de cada documento. `className` é a cor no editor
  * (variáveis `--color-doc-*` do tema).
  */
 export const CORES = [
-  { hex: null, nome: 'Padrão', classe: '' },
-  { hex: '#000000', nome: 'Preto', classe: 'text-doc-preto' },
-  { hex: '#8b0000', nome: 'Vermelho escuro', classe: 'text-doc-vermelho-escuro' },
-  { hex: '#00008b', nome: 'Azul escuro', classe: 'text-doc-azul-escuro' },
-  { hex: '#006400', nome: 'Verde escuro', classe: 'text-doc-verde-escuro' },
+  { hex: null, label: 'Padrão', className: '' },
+  { hex: '#000000', label: 'Preto', className: 'text-doc-preto' },
+  { hex: '#8b0000', label: 'Vermelho escuro', className: 'text-doc-vermelho-escuro' },
+  { hex: '#00008b', label: 'Azul escuro', className: 'text-doc-azul-escuro' },
+  { hex: '#006400', label: 'Verde escuro', className: 'text-doc-verde-escuro' },
 ] as const;
-export type CorDoTexto = NonNullable<(typeof CORES)[number]['hex']>;
+export type TextColor = NonNullable<(typeof CORES)[number]['hex']>;
 
-const tamanhoDoToken = (token: unknown) => TAMANHOS.find((t) => t.token === token && t.token !== 'normal');
-const corDoHex = (hex: unknown) => CORES.find((c) => c.hex !== null && c.hex === hex);
+const sizeOfToken = (token: unknown) => TAMANHOS.find((t) => t.token === token && t.token !== 'normal');
+const colorOfHex = (hex: unknown) => CORES.find((c) => c.hex !== null && c.hex === hex);
 
 /**
  * Marca `textStyle` só com tamanho e cor da allowlist. No editor ela vira um
@@ -52,14 +52,14 @@ const corDoHex = (hex: unknown) => CORES.find((c) => c.hex !== null && c.hex ===
  * colar, só esses spans voltam a ser a marca, então tamanhos e cores de fora
  * (Word, Google Docs) são descartados.
  */
-const EstiloDoTexto = TextStyle.extend({
+const AllowedTextStyle = TextStyle.extend({
   parseHTML() {
     return [
       {
         tag: 'span',
         consuming: false,
         getAttrs: (el) =>
-          tamanhoDoToken(el.getAttribute('data-tamanho')) || corDoHex(el.getAttribute('data-cor')) ? null : false,
+          sizeOfToken(el.getAttribute('data-tamanho')) || colorOfHex(el.getAttribute('data-cor')) ? null : false,
       },
     ];
   },
@@ -67,49 +67,49 @@ const EstiloDoTexto = TextStyle.extend({
     return {
       fontSize: {
         default: null,
-        parseHTML: (el) => tamanhoDoToken(el.getAttribute('data-tamanho'))?.token ?? null,
+        parseHTML: (el) => sizeOfToken(el.getAttribute('data-tamanho'))?.token ?? null,
         renderHTML: ({ fontSize }) => {
-          const tamanho = tamanhoDoToken(fontSize);
-          return tamanho ? { 'data-tamanho': tamanho.token, class: tamanho.classe } : {};
+          const option = sizeOfToken(fontSize);
+          return option ? { 'data-tamanho': option.token, class: option.className } : {};
         },
       },
       color: {
         default: null,
-        parseHTML: (el) => corDoHex(el.getAttribute('data-cor'))?.hex ?? null,
+        parseHTML: (el) => colorOfHex(el.getAttribute('data-cor'))?.hex ?? null,
         renderHTML: ({ color }) => {
-          const cor = corDoHex(color);
-          return cor ? { 'data-cor': cor.hex, class: cor.classe } : {};
+          const option = colorOfHex(color);
+          return option ? { 'data-cor': option.hex, class: option.className } : {};
         },
       },
     };
   },
 });
 
-/** Listas aninham no máximo 3 níveis (espelho de `MAX_NIVEIS_DE_LISTA` no backend). */
-export const MAX_NIVEIS_DE_LISTA = 3;
-const TIPOS_DE_LISTA = new Set(['bulletList', 'orderedList']);
+/** Listas aninham no máximo 3 níveis (espelho de `MAX_LIST_DEPTH` no backend). */
+export const MAX_LIST_DEPTH = 3;
+const LIST_TYPES = new Set(['bulletList', 'orderedList']);
 
-/** Maior nível de lista dentro de `no` (0: nenhuma lista). */
-const niveisDeLista = (no: NoDoEditor, nivel = 0): number => {
-  const aqui = TIPOS_DE_LISTA.has(no.type.name) ? nivel + 1 : nivel;
-  let maior = aqui;
-  no.forEach((filho) => {
-    maior = Math.max(maior, niveisDeLista(filho, aqui));
+/** Maior nível de lista dentro de `node` (0: nenhuma lista). */
+const listDepth = (node: EditorNode, depth = 0): number => {
+  const here = LIST_TYPES.has(node.type.name) ? depth + 1 : depth;
+  let deepest = here;
+  node.forEach((child) => {
+    deepest = Math.max(deepest, listDepth(child, here));
   });
-  return maior;
+  return deepest;
 };
 
 /**
- * Recusa toda mudança que deixaria uma lista com mais de `MAX_NIVEIS_DE_LISTA`
+ * Recusa toda mudança que deixaria uma lista com mais de `MAX_LIST_DEPTH`
  * níveis (Tab num item do 3º nível, colar listas mais fundas): o documento fica
  * como estava.
  */
-const LimiteDeNiveisDeLista = Extension.create({
-  name: 'limiteDeNiveisDeLista',
+const ListDepthLimit = Extension.create({
+  name: 'listDepthLimit',
   addProseMirrorPlugins() {
     return [
       new Plugin({
-        filterTransaction: (tr) => !tr.docChanged || niveisDeLista(tr.doc) <= MAX_NIVEIS_DE_LISTA,
+        filterTransaction: (tr) => !tr.docChanged || listDepth(tr.doc) <= MAX_LIST_DEPTH,
       }),
     ];
   },
@@ -120,27 +120,27 @@ const LimiteDeNiveisDeLista = Extension.create({
  * (colspan = rowspan = 1) e sem cabeçalho. Ao colar, `<th>` vira célula comum e
  * colspan/rowspan são ignorados (o editor completa as linhas que ficarem curtas).
  */
-const umaColuna = { default: 1, parseHTML: () => 1, renderHTML: () => ({}) };
+const singleSpan = { default: 1, parseHTML: () => 1, renderHTML: () => ({}) };
 
-const CelulaDaTabela = TableCell.extend({
+const SimpleTableCell = TableCell.extend({
   content: 'paragraph+',
   parseHTML() {
     return [{ tag: 'td' }, { tag: 'th' }];
   },
   addAttributes() {
     // Só os atributos da allowlist (sem `align`): colwidth fica null (o PDF divide igualmente).
-    return { colspan: umaColuna, rowspan: umaColuna, colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) } };
+    return { colspan: singleSpan, rowspan: singleSpan, colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) } };
   },
 });
 
-const LinhaDaTabela = TableRow.extend({ content: 'tableCell+' });
+const SimpleTableRow = TableRow.extend({ content: 'tableCell+' });
 
 /**
  * Quebra de página manual (nó `pageBreak`, espelho do backend): sem atributos
  * nem conteúdo. No PDF fecha a página e segue na de continuação; no editor é um
  * marcador visível "Quebra de página".
  */
-const QuebraDePagina = Node.create({
+const PageBreak = Node.create({
   name: 'pageBreak',
   group: 'block',
   atom: true,
@@ -161,22 +161,22 @@ const QuebraDePagina = Node.create({
 });
 
 /** Nós só permitidos no topo do documento: nunca dentro de lista nem de tabela. */
-const NOS_SO_NO_TOPO = new Set(['table', 'pageBreak']);
+const TOP_LEVEL_ONLY_NODES = new Set(['table', 'pageBreak']);
 
-const noForaDoTopo = (doc: NoDoEditor): boolean => {
-  let fora = false;
-  doc.descendants((no, _pos, pai) => {
-    if (NOS_SO_NO_TOPO.has(no.type.name) && pai !== doc) fora = true;
-    return !fora;
+const hasNestedTopLevelOnlyNode = (doc: EditorNode): boolean => {
+  let nested = false;
+  doc.descendants((node, _pos, parent) => {
+    if (TOP_LEVEL_ONLY_NODES.has(node.type.name) && parent !== doc) nested = true;
+    return !nested;
   });
-  return fora;
+  return nested;
 };
 
 /** Recusa toda mudança que poria uma tabela ou quebra de página fora do topo (inserir numa lista, colar). */
-const SoNoTopo = Extension.create({
-  name: 'soNoTopo',
+const TopLevelOnly = Extension.create({
+  name: 'topLevelOnly',
   addProseMirrorPlugins() {
-    return [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !noForaDoTopo(tr.doc) })];
+    return [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !hasNestedTopLevelOnlyNode(tr.doc) })];
   },
 });
 
@@ -190,7 +190,7 @@ const SoNoTopo = Extension.create({
  * tabelas simples e a quebra de página (acima; ambas só no topo). Cada nova formatação entra aqui (extensão) e na barra
  * do campo (`RichTextToolbar.tsx`).
  */
-export const extensoesDoTextoFormatado = (): Extensions => [
+export const textoFormatadoExtensions = (): Extensions => [
   StarterKit.configure({
     blockquote: false,
     code: false,
@@ -201,12 +201,12 @@ export const extensoesDoTextoFormatado = (): Extensions => [
     trailingNode: false,
   }),
   Highlight.configure({ multicolor: false }),
-  TextAlign.configure({ types: ['paragraph'], alignments: [...ALINHAMENTOS], defaultAlignment: 'justify' }),
-  EstiloDoTexto,
-  LimiteDeNiveisDeLista,
+  TextAlign.configure({ types: ['paragraph'], alignments: [...ALIGNMENTS], defaultAlignment: 'justify' }),
+  AllowedTextStyle,
+  ListDepthLimit,
   Table.configure({ resizable: false, allowTableNodeSelection: false }),
-  LinhaDaTabela,
-  CelulaDaTabela,
-  QuebraDePagina,
-  SoNoTopo,
+  SimpleTableRow,
+  SimpleTableCell,
+  PageBreak,
+  TopLevelOnly,
 ];

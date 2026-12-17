@@ -1,27 +1,27 @@
 import React from 'react';
 import { useEditorState, type ChainedCommands, type Editor } from '@tiptap/react';
-import { CORES, TAMANHOS, type Alinhamento } from './textoFormatado';
+import { CORES, TAMANHOS, type Alignment } from './textoFormatado';
 
 /**
  * Um botão de alternância da barra: nome acessível (em português), o rótulo
  * visível, se está ativo na seleção e o comando que aplica.
  */
-export type BotaoDaBarra = {
-  nome: string;
-  rotulo: React.ReactNode;
-  ativo: (editor: Editor) => boolean;
-  aplicar: (chain: ChainedCommands) => ChainedCommands;
+export type ToolbarToggle = {
+  name: string;
+  icon: React.ReactNode;
+  isActive: (editor: Editor) => boolean;
+  apply: (chain: ChainedCommands) => ChainedCommands;
 };
 
 /**
  * Um seletor da barra (lista de opções): nome acessível (em português), as
  * opções, o valor da seleção e o comando que aplica a opção escolhida.
  */
-export type SeletorDaBarra = {
-  nome: string;
-  opcoes: readonly { valor: string; nome: string }[];
-  valor: (editor: Editor) => string;
-  aplicar: (chain: ChainedCommands, valor: string) => ChainedCommands;
+export type ToolbarSelect = {
+  name: string;
+  options: readonly { value: string; label: string }[];
+  value: (editor: Editor) => string;
+  apply: (chain: ChainedCommands, value: string) => ChainedCommands;
 };
 
 /**
@@ -29,144 +29,144 @@ export type SeletorDaBarra = {
  * nome acessível (em português), o rótulo visível, se está disponível na
  * seleção (senão fica desabilitada) e o comando que executa.
  */
-export type AcaoDaBarra = {
-  nome: string;
-  rotulo: React.ReactNode;
-  disponivel: (editor: Editor) => boolean;
-  executar: (chain: ChainedCommands) => ChainedCommands;
+export type ToolbarAction = {
+  name: string;
+  icon: React.ReactNode;
+  isEnabled: (editor: Editor) => boolean;
+  run: (chain: ChainedCommands) => ChainedCommands;
 };
 
 /** Item da barra: botão de alternância, seletor ou ação. */
-export type ItemDaBarra = BotaoDaBarra | SeletorDaBarra | AcaoDaBarra;
+export type ToolbarItem = ToolbarToggle | ToolbarSelect | ToolbarAction;
 
-const ehSeletor = (item: ItemDaBarra): item is SeletorDaBarra => 'opcoes' in item;
-const ehAcao = (item: ItemDaBarra): item is AcaoDaBarra => 'executar' in item;
+const isSelect = (item: ToolbarItem): item is ToolbarSelect => 'options' in item;
+const isAction = (item: ToolbarItem): item is ToolbarAction => 'run' in item;
 
 /**
  * Estado do item na seleção: ligado/desligado (botão), a opção atual (seletor)
  * ou disponível/indisponível (ação).
  */
-const estadoDo = (item: ItemDaBarra, editor: Editor): boolean | string => {
-  if (ehSeletor(item)) return item.valor(editor);
-  if (ehAcao(item)) return item.disponivel(editor);
-  return item.ativo(editor);
+const stateOf = (item: ToolbarItem, editor: Editor): boolean | string => {
+  if (isSelect(item)) return item.value(editor);
+  if (isAction(item)) return item.isEnabled(editor);
+  return item.isActive(editor);
 };
 
 /** Marcas inline do texto formatado (allowlist em `textoFormatado.ts`). */
-const MARCAS: BotaoDaBarra[] = [
-  { nome: 'Negrito', rotulo: <b>N</b>, ativo: (e) => e.isActive('bold'), aplicar: (c) => c.toggleBold() },
-  { nome: 'Itálico', rotulo: <i>I</i>, ativo: (e) => e.isActive('italic'), aplicar: (c) => c.toggleItalic() },
-  { nome: 'Sublinhado', rotulo: <u>S</u>, ativo: (e) => e.isActive('underline'), aplicar: (c) => c.toggleUnderline() },
-  { nome: 'Tachado', rotulo: <s>T</s>, ativo: (e) => e.isActive('strike'), aplicar: (c) => c.toggleStrike() },
+const MARKS: ToolbarToggle[] = [
+  { name: 'Negrito', icon: <b>N</b>, isActive: (e) => e.isActive('bold'), apply: (c) => c.toggleBold() },
+  { name: 'Itálico', icon: <i>I</i>, isActive: (e) => e.isActive('italic'), apply: (c) => c.toggleItalic() },
+  { name: 'Sublinhado', icon: <u>S</u>, isActive: (e) => e.isActive('underline'), apply: (c) => c.toggleUnderline() },
+  { name: 'Tachado', icon: <s>T</s>, isActive: (e) => e.isActive('strike'), apply: (c) => c.toggleStrike() },
   {
-    nome: 'Realçar',
-    rotulo: <mark>R</mark>,
-    ativo: (e) => e.isActive('highlight'),
-    aplicar: (c) => c.toggleHighlight(),
+    name: 'Realçar',
+    icon: <mark>R</mark>,
+    isActive: (e) => e.isActive('highlight'),
+    apply: (c) => c.toggleHighlight(),
   },
 ];
 
-const botaoDeAlinhamento = (alinhamento: Alinhamento, nome: string, rotulo: string): BotaoDaBarra => ({
-  nome,
-  rotulo,
-  ativo: (e) => e.isActive({ textAlign: alinhamento }),
-  aplicar: (c) => c.setTextAlign(alinhamento),
+const alignmentToggle = (alignment: Alignment, name: string, icon: string): ToolbarToggle => ({
+  name,
+  icon,
+  isActive: (e) => e.isActive({ textAlign: alignment }),
+  apply: (c) => c.setTextAlign(alignment),
 });
 
 /** Alinhamento do parágrafo; o padrão é justificado. */
-const ALINHAMENTO: BotaoDaBarra[] = [
-  botaoDeAlinhamento('left', 'Alinhar à esquerda', '⇤'),
-  botaoDeAlinhamento('center', 'Centralizar', '↔'),
-  botaoDeAlinhamento('right', 'Alinhar à direita', '⇥'),
-  botaoDeAlinhamento('justify', 'Justificar', '☰'),
+const ALIGNMENT: ToolbarToggle[] = [
+  alignmentToggle('left', 'Alinhar à esquerda', '⇤'),
+  alignmentToggle('center', 'Centralizar', '↔'),
+  alignmentToggle('right', 'Alinhar à direita', '⇥'),
+  alignmentToggle('justify', 'Justificar', '☰'),
 ];
 
 /** Grava (ou, com null, tira) um atributo da marca `textStyle` na seleção. */
-const estiloDoTexto = (chain: ChainedCommands, atributo: 'fontSize' | 'color', valor: string | null) =>
-  valor ? chain.setMark('textStyle', { [atributo]: valor }) : chain.setMark('textStyle', { [atributo]: null }).removeEmptyTextStyle();
+const setTextStyle = (chain: ChainedCommands, attribute: 'fontSize' | 'color', value: string | null) =>
+  value ? chain.setMark('textStyle', { [attribute]: value }) : chain.setMark('textStyle', { [attribute]: null }).removeEmptyTextStyle();
 
 /** Tamanho e cor do texto (tokens e paleta em `textoFormatado.ts`). */
-const TAMANHO_E_COR: SeletorDaBarra[] = [
+const SIZE_AND_COLOR: ToolbarSelect[] = [
   {
-    nome: 'Tamanho do texto',
-    opcoes: TAMANHOS.map((t) => ({ valor: t.token, nome: t.nome })),
-    valor: (e) => (e.getAttributes('textStyle').fontSize as string | null) ?? 'normal',
-    aplicar: (c, valor) => estiloDoTexto(c, 'fontSize', valor === 'normal' ? null : valor),
+    name: 'Tamanho do texto',
+    options: TAMANHOS.map((t) => ({ value: t.token, label: t.label })),
+    value: (e) => (e.getAttributes('textStyle').fontSize as string | null) ?? 'normal',
+    apply: (c, value) => setTextStyle(c, 'fontSize', value === 'normal' ? null : value),
   },
   {
-    nome: 'Cor do texto',
-    opcoes: CORES.map((c) => ({ valor: c.hex ?? '', nome: c.nome })),
-    valor: (e) => (e.getAttributes('textStyle').color as string | null) ?? '',
-    aplicar: (c, valor) => estiloDoTexto(c, 'color', valor || null),
+    name: 'Cor do texto',
+    options: CORES.map((c) => ({ value: c.hex ?? '', label: c.label })),
+    value: (e) => (e.getAttributes('textStyle').color as string | null) ?? '',
+    apply: (c, value) => setTextStyle(c, 'color', value || null),
   },
 ];
 
 /** Listas com marcadores e numeradas; o nível muda com Tab/Shift+Tab no item. */
-const LISTAS: BotaoDaBarra[] = [
+const LISTS: ToolbarToggle[] = [
   {
-    nome: 'Lista com marcadores',
-    rotulo: '•≡',
-    ativo: (e) => e.isActive('bulletList'),
-    aplicar: (c) => c.toggleBulletList(),
+    name: 'Lista com marcadores',
+    icon: '•≡',
+    isActive: (e) => e.isActive('bulletList'),
+    apply: (c) => c.toggleBulletList(),
   },
   {
-    nome: 'Lista numerada',
-    rotulo: '1.≡',
-    ativo: (e) => e.isActive('orderedList'),
-    aplicar: (c) => c.toggleOrderedList(),
+    name: 'Lista numerada',
+    icon: '1.≡',
+    isActive: (e) => e.isActive('orderedList'),
+    apply: (c) => c.toggleOrderedList(),
   },
 ];
 
-const naTabela = (e: Editor) => e.isActive('table');
+const inTable = (e: Editor) => e.isActive('table');
 /** Cursor no topo do documento: fora de lista e de tabela (onde cabem tabela e quebra de página). */
-const noTopo = (e: Editor) => !naTabela(e) && !e.isActive('bulletList') && !e.isActive('orderedList');
-const acaoDeTabela = (nome: string, rotulo: string, executar: AcaoDaBarra['executar']): AcaoDaBarra => ({
-  nome,
-  rotulo,
-  disponivel: naTabela,
-  executar,
+const atTopLevel = (e: Editor) => !inTable(e) && !e.isActive('bulletList') && !e.isActive('orderedList');
+const tableAction = (name: string, icon: string, run: ToolbarAction['run']): ToolbarAction => ({
+  name,
+  icon,
+  isEnabled: inTable,
+  run,
 });
 
 /**
  * Tabelas simples: inserir (fora de lista e de tabela; 2×2, sem cabeçalho) e,
  * com o cursor numa célula, linhas, colunas e excluir. Sem mesclar células.
  */
-const TABELA: AcaoDaBarra[] = [
+const TABLE: ToolbarAction[] = [
   {
-    nome: 'Inserir tabela',
-    rotulo: '⊞',
-    disponivel: noTopo,
-    executar: (c) => c.insertTable({ rows: 2, cols: 2, withHeaderRow: false }),
+    name: 'Inserir tabela',
+    icon: '⊞',
+    isEnabled: atTopLevel,
+    run: (c) => c.insertTable({ rows: 2, cols: 2, withHeaderRow: false }),
   },
-  acaoDeTabela('Adicionar linha abaixo', '+≡', (c) => c.addRowAfter()),
-  acaoDeTabela('Remover linha', '−≡', (c) => c.deleteRow()),
-  acaoDeTabela('Adicionar coluna à direita', '+⫴', (c) => c.addColumnAfter()),
-  acaoDeTabela('Remover coluna', '−⫴', (c) => c.deleteColumn()),
-  acaoDeTabela('Excluir tabela', '⊠', (c) => c.deleteTable()),
+  tableAction('Adicionar linha abaixo', '+≡', (c) => c.addRowAfter()),
+  tableAction('Remover linha', '−≡', (c) => c.deleteRow()),
+  tableAction('Adicionar coluna à direita', '+⫴', (c) => c.addColumnAfter()),
+  tableAction('Remover coluna', '−⫴', (c) => c.deleteColumn()),
+  tableAction('Excluir tabela', '⊠', (c) => c.deleteTable()),
 ];
 
 /** Quebra de página manual: só no topo do documento (fora de lista e de tabela). */
-const QUEBRA: AcaoDaBarra[] = [
+const PAGE_BREAK: ToolbarAction[] = [
   {
-    nome: 'Quebra de página',
-    rotulo: '⤓',
-    disponivel: noTopo,
-    executar: (c) => c.insertContent({ type: 'pageBreak' }),
+    name: 'Quebra de página',
+    icon: '⤓',
+    isEnabled: atTopLevel,
+    run: (c) => c.insertContent({ type: 'pageBreak' }),
   },
 ];
 
 /**
  * Grupos de itens da barra, na ordem em que aparecem (separados visualmente).
  * Novas formatações entram como novos grupos aqui: botões
- * (`BotaoDaBarra`), seletores (`SeletorDaBarra`) ou ações (`AcaoDaBarra`).
+ * (`ToolbarToggle`), seletores (`ToolbarSelect`) ou ações (`ToolbarAction`).
  */
-const GRUPOS: ItemDaBarra[][] = [MARCAS, ALINHAMENTO, TAMANHO_E_COR, LISTAS, TABELA, QUEBRA];
+const GROUPS: ToolbarItem[][] = [MARKS, ALIGNMENT, SIZE_AND_COLOR, LISTS, TABLE, PAGE_BREAK];
 
 /** Barra de formatação do campo de texto formatado; os comandos agem sobre a seleção. */
 export function RichTextToolbar({ editor, label }: { editor: Editor | null; label: string }) {
-  const ativos = useEditorState({
+  const states = useEditorState({
     editor,
-    selector: ({ editor: e }) => (e ? GRUPOS.map((grupo) => grupo.map((item) => estadoDo(item, e))) : null),
+    selector: ({ editor: e }) => (e ? GROUPS.map((group) => group.map((item) => stateOf(item, e))) : null),
   });
 
   return (
@@ -175,34 +175,34 @@ export function RichTextToolbar({ editor, label }: { editor: Editor | null; labe
       aria-label={`Formatação de ${label}`}
       className="flex flex-wrap items-center gap-1 rounded-t-md border border-b-0 border-border bg-surface p-1"
     >
-      {GRUPOS.map((grupo, g) => (
+      {GROUPS.map((group, g) => (
         <div key={g} role="group" className="flex items-center gap-1">
-          {grupo.map((item, i) => {
-            const estado = ativos?.[g]?.[i];
-            if (ehAcao(item)) {
+          {group.map((item, i) => {
+            const state = states?.[g]?.[i];
+            if (isAction(item)) {
               return (
-                <BotaoDeAcao
-                  key={item.nome}
-                  acao={item}
-                  onClick={() => editor && item.executar(editor.chain().focus()).run()}
-                  disabled={!editor || estado !== true}
+                <ActionButton
+                  key={item.name}
+                  action={item}
+                  onClick={() => editor && item.run(editor.chain().focus()).run()}
+                  disabled={!editor || state !== true}
                 />
               );
             }
-            return ehSeletor(item) ? (
-              <Seletor
-                key={item.nome}
-                seletor={item}
-                valor={typeof estado === 'string' ? estado : ''}
-                onChange={(valor) => editor && item.aplicar(editor.chain().focus(), valor).run()}
+            return isSelect(item) ? (
+              <SelectControl
+                key={item.name}
+                select={item}
+                value={typeof state === 'string' ? state : ''}
+                onChange={(value) => editor && item.apply(editor.chain().focus(), value).run()}
                 disabled={!editor}
               />
             ) : (
-              <BotaoDeAlternancia
-                key={item.nome}
-                botao={item}
-                ativo={estado === true}
-                onClick={() => editor && item.aplicar(editor.chain().focus()).run()}
+              <ToggleButton
+                key={item.name}
+                toggle={item}
+                isActive={state === true}
+                onClick={() => editor && item.apply(editor.chain().focus()).run()}
                 disabled={!editor}
               />
             );
@@ -213,69 +213,69 @@ export function RichTextToolbar({ editor, label }: { editor: Editor | null; labe
   );
 }
 
-function Seletor({ seletor, valor, onChange, disabled }: {
-  seletor: SeletorDaBarra;
-  valor: string;
-  onChange: (valor: string) => void;
+function SelectControl({ select, value, onChange, disabled }: {
+  select: ToolbarSelect;
+  value: string;
+  onChange: (value: string) => void;
   disabled: boolean;
 }) {
   return (
     <select
-      aria-label={seletor.nome}
-      title={seletor.nome}
-      value={valor}
+      aria-label={select.name}
+      title={select.name}
+      value={value}
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
       className="rounded border border-border bg-background px-1 py-1 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
     >
-      {seletor.opcoes.map((opcao) => (
-        <option key={opcao.valor} value={opcao.valor}>
-          {opcao.nome}
+      {select.options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
         </option>
       ))}
     </select>
   );
 }
 
-const classeDoBotao =
+const buttonClass =
   'min-w-8 rounded px-2 py-1 text-sm text-text transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
 
-function BotaoDeAcao({ acao, onClick, disabled }: { acao: AcaoDaBarra; onClick: () => void; disabled: boolean }) {
+function ActionButton({ action, onClick, disabled }: { action: ToolbarAction; onClick: () => void; disabled: boolean }) {
   return (
     <button
       type="button"
-      aria-label={acao.nome}
-      title={acao.nome}
+      aria-label={action.name}
+      title={action.name}
       disabled={disabled}
       // Não tira o foco (e a seleção) do editor.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className={classeDoBotao}
+      className={buttonClass}
     >
-      {acao.rotulo}
+      {action.icon}
     </button>
   );
 }
 
-function BotaoDeAlternancia({ botao, ativo, onClick, disabled }: {
-  botao: BotaoDaBarra;
-  ativo: boolean;
+function ToggleButton({ toggle, isActive, onClick, disabled }: {
+  toggle: ToolbarToggle;
+  isActive: boolean;
   onClick: () => void;
   disabled: boolean;
 }) {
   return (
     <button
       type="button"
-      aria-label={botao.nome}
-      title={botao.nome}
-      aria-pressed={ativo}
+      aria-label={toggle.name}
+      title={toggle.name}
+      aria-pressed={isActive}
       disabled={disabled}
       // Não tira o foco (e a seleção) do editor.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className={`${classeDoBotao} ${ativo ? 'bg-primary/15' : ''}`}
+      className={`${buttonClass} ${isActive ? 'bg-primary/15' : ''}`}
     >
-      {botao.rotulo}
+      {toggle.icon}
     </button>
   );
 }
