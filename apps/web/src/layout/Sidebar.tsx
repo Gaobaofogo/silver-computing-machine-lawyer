@@ -2,7 +2,7 @@
 // Substitui o antigo Sidebar e o NavBar (desktop + mobile sidebar unificado).
 // Recebe children (conteúdo das rotas) e os renderiza dentro da área principal.
 import React, { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
 import { useCurrentOffice, type Office } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
@@ -10,9 +10,7 @@ import { escritorioLogoSrc } from '../lib/escritorioLogo';
 import { VINCULO_PAPEL_LABEL } from '../lib/format';
 import { Badge } from '../ui/Badge';
 import {
-  ActivityIcon,
   BriefcaseIcon,
-  BuildingIcon,
   DashboardIcon,
   FolderIcon,
   ScalesIcon,
@@ -27,15 +25,15 @@ interface SidebarProps {
 
 const NAV_LINKS: ReadonlyArray<{
   path: string;
+  /** Segundo caminho do item (a outra aba da página): nele, como em `path`, o item fica ativo. */
+  alsoOwns?: string;
   label: string;
   icon: React.FC<{ className?: string }>;
   admin?: boolean;
 }> = [
   { path: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
-  { path: '/processos', label: 'Processos', icon: FolderIcon },
-  { path: '/movimentacoes', label: 'Movimentações', icon: ActivityIcon },
-  { path: '/clientes', label: 'Clientes', icon: UserIcon },
-  { path: '/reclamados', label: 'Reclamados', icon: BuildingIcon },
+  { path: '/processos', alsoOwns: '/movimentacoes', label: 'Processos', icon: FolderIcon },
+  { path: '/clientes', alsoOwns: '/reclamados', label: 'Partes', icon: UserIcon },
   { path: '/admin/escritorios', label: 'Escritórios', icon: BriefcaseIcon, admin: true },
   { path: '/admin/auditoria', label: 'Auditoria', icon: ShieldIcon, admin: true },
   { path: '/admin/usuarios', label: 'Usuários', icon: UsersIcon, admin: true },
@@ -50,8 +48,11 @@ const HIGHLIGHT = {
 const NAV_LINK_BASE =
   'flex items-center gap-3 px-3 py-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
-const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+const navLinkClass = (isActive: boolean) =>
   `${NAV_LINK_BASE} ${HIGHLIGHT.hover} ${isActive ? HIGHLIGHT.active : 'text-text'}`;
+
+/** O endereço é o caminho dado ou um detalhe dele. */
+const isUnder = (path: string, pathname: string) => matchPath({ path, end: false }, pathname) !== null;
 
 /** Nome do Escritório na sidebar (cartão e seletor): nome fantasia → razão social → id. */
 const officeDisplayName = (office: Office): string =>
@@ -89,6 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
   const { user } = useAuth();
   const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } =
     useCurrentOffice();
+  const { pathname } = useLocation();
   if (!user) return <>{children}</>;
 
   const isAdmin = user.role === 'admin';
@@ -135,12 +137,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
         </div>
 
         <nav className="space-y-2">
-          {NAV_LINKS.filter((l) => !l.admin || isAdmin).map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={path} className={navLinkClass}>
-              <Icon className="h-5 w-5 shrink-0" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
+          {NAV_LINKS.filter((l) => !l.admin || isAdmin).map(({ path, alsoOwns, label, icon: Icon }) => {
+            const isActive = isUnder(path, pathname) || (alsoOwns !== undefined && isUnder(alsoOwns, pathname));
+            return (
+              <Link key={path} to={path} aria-current={isActive ? 'page' : undefined} className={navLinkClass(isActive)}>
+                <Icon className="h-5 w-5 shrink-0" />
+                <span>{label}</span>
+              </Link>
+            );
+          })}
         </nav>
       </aside>
 

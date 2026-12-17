@@ -51,11 +51,6 @@ export const MovimentacaoList: React.FC = () => {
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-primary">Movimentações</h1>
-        <p className="text-sm text-muted">Movimentações dos processos do escritório, das mais recentes às mais antigas.</p>
-      </div>
-
       {/* Datas aplicam na hora (levando junto o texto pendente); texto espera a pausa. */}
       <form {...list.filterFormProps} className="space-y-4" aria-label="Filtros">
         <ListToolbar
