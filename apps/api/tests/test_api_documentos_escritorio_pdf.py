@@ -149,3 +149,17 @@ def test_lista_vazia_ainda_emite_os_blocos_fixos(ids, documento):
     assert linhas[-1] == "Página 1 de 1"
     fixos = {"1 - OUTORGANTE", "2 - O OBJETO DO CONTRATO"}
     assert not any(re.match(r"\d+ - ", l) and l not in fixos for l in linhas)
+
+
+@pytest.mark.parametrize("documento", ["declaracao-hipossuficiencia", "procuracao", "contrato"])
+def test_secao_com_marcas_inline_emite_e_o_texto_sai_no_pdf(ids, documento):
+    corpo = {"type": "doc", "content": [{"type": "paragraph", "content": [
+        {"type": "text", "text": "Parte em ", "marks": [{"type": "italic"}]},
+        {"type": "text", "text": "negrito", "marks": [{"type": "bold"}, {"type": "underline"}]},
+        {"type": "text", "text": " e realce.", "marks": [{"type": "highlight"}, {"type": "strike"}]},
+    ]}]}
+    _salva(ESCRITORIO_A, documento, [{"titulo": "Destaques", "corpo": corpo}])
+
+    linhas = _linhas(documento, *ids)
+
+    assert "Parte em negrito e realce." in linhas

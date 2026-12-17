@@ -148,3 +148,85 @@ def test_render_quebra_a_linha_no_hard_break():
 
 def test_render_de_corpo_nulo_nao_da_nada():
     assert render(None, _estilo()) == []
+
+
+# --- Marcas inline: negrito, itálico, sublinhado, tachado, realce amarelo ----
+
+def _marcado(texto, *marcas):
+    return {"type": "text", "text": texto, "marks": list(marcas)}
+
+
+AMARELO = {"type": "highlight", "attrs": {"color": "#ffff00"}}
+
+
+@pytest.mark.parametrize("marca", [
+    {"type": "bold"}, {"type": "italic"}, {"type": "underline"}, {"type": "strike"},
+    {"type": "highlight"}, AMARELO,
+])
+def test_validate_aceita_as_marcas_inline(marca):
+    corpo = _doc(_paragrafo(_marcado("destaque", marca)))
+
+    assert validate(corpo) == corpo
+
+
+@pytest.mark.parametrize("marca", [
+    {"type": "highlight", "attrs": {"color": "#ff0000"}},
+    {"type": "highlight", "attrs": {"color": "green"}},
+])
+def test_validate_recusa_realce_que_nao_e_amarelo(marca):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'color' inválido em 'highlight'"):
+        validate(_doc(_paragrafo(_marcado("x", marca))))
+
+
+def test_validate_recusa_atributo_em_marca_sem_atributos():
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'level' inválido em 'bold'"):
+        validate(_doc(_paragrafo(_marcado("x", {"type": "bold", "attrs": {"level": 2}}))))
+
+
+def _fragmentos(corpo):
+    (paragrafo,) = render(corpo, _estilo())
+    return {frag.text: frag for frag in paragrafo.frags}
+
+
+def test_render_desenha_negrito_e_italico_com_as_faces_da_familia():
+    regular, negrito, italico = select_fonts()
+    corpo = _doc(_paragrafo(
+        _texto("normal "), _marcado("forte", {"type": "bold"}), _marcado(" inclinado", {"type": "italic"}),
+    ))
+
+    frags = _fragmentos(corpo)
+
+    assert frags["normal "].fontName == regular
+    assert frags["forte"].fontName == negrito
+    assert frags[" inclinado"].fontName == italico
+
+
+def test_render_desenha_sublinhado_tachado_e_realce_amarelo():
+    corpo = _doc(_paragrafo(
+        _marcado("sub", {"type": "underline"}),
+        _marcado("riscado", {"type": "strike"}),
+        _marcado("realce", AMARELO),
+        _texto("liso"),
+    ))
+
+    frags = _fragmentos(corpo)
+    linhas = {texto: [linha[1] for linha in frag.us_lines] for texto, frag in frags.items()}
+
+    assert linhas == {"sub": ["underline"], "riscado": ["strike"], "realce": [], "liso": []}
+    assert frags["realce"].backColor == HexColor("#FFFF00")
+    assert getattr(frags["liso"], "backColor", None) is None
+
+
+def test_render_escapa_o_texto_marcado():
+    (paragrafo,) = render(_doc(_paragrafo(_marcado("A & <B>", {"type": "bold"}))), _estilo())
+
+    assert paragrafo.getPlainText() == "A & <B>"
+
+
+def test_render_sem_a_carlito_usa_o_negrito_do_fallback(tmp_path):
+    regular, negrito, _ = select_fonts(carlito_dir=tmp_path)
+    estilo = Estilo(font_name=regular, font_size=9.7, leading=12, color=CINZA_DO_CORPO, width=505)
+
+    (paragrafo,) = render(_doc(_paragrafo(_marcado("forte", {"type": "bold"}))), estilo)
+
+    assert paragrafo.frags[0].fontName == negrito
