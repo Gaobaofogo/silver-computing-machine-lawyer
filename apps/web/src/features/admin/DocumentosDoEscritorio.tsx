@@ -68,7 +68,7 @@ const DESCARTAR = {
 
 /**
  * Pergunta antes de descartar as alterações dos documentos (true: pode seguir).
- * Para os controles da própria página (Cancelar, Voltar).
+ * Para a troca de aba e para os controles da própria página (Cancelar, Voltar).
  */
 export const useDescartarDocumentos = (alterados: boolean) => {
   const confirm = useConfirm();
@@ -87,9 +87,9 @@ export function DocumentosDoEscritorio({
   /** Avisa se a aba aberta tem alterações não salvas. */
   onAlteradosChange?: (alterados: boolean) => void;
 }) {
-  const confirm = useConfirm();
   const [ativa, setAtiva] = useState<Documento>(DOCUMENTOS[0].slug);
   const [alterados, setAlterados] = useState(false);
+  const podeDescartar = useDescartarDocumentos(alterados);
 
   useEffect(() => onAlteradosChange?.(alterados), [alterados, onAlteradosChange]);
 
@@ -104,7 +104,7 @@ export function DocumentosDoEscritorio({
   }, [alterados]);
 
   const trocarDeAba = async (proxima: string) => {
-    if (alterados && !(await confirm(DESCARTAR))) return;
+    if (!(await podeDescartar())) return;
     setAlterados(false);
     setAtiva(proxima as Documento);
   };
