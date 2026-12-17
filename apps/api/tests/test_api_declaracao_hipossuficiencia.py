@@ -17,7 +17,7 @@ from apps.api.src.infra import database
 from apps.api.src.main import app
 from apps.api.tests._secoes import semear_secoes
 from apps.api.src.models.cliente import Cliente
-from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.escritorio import DocumentoEscritorio, Escritorio
 
 ESCRITORIO_A = "00000000-0000-0000-0000-0000000000a1"
 ESCRITORIO_B = "00000000-0000-0000-0000-0000000000b2"
@@ -543,3 +543,39 @@ def test_regua_apos_a_ficha_acompanha_a_declaracao_na_quebra_de_pagina(client):
     ]
     assert reguas_acima, "régua 2 ficou sozinha na página anterior"
     assert 0 < y_decl - max(reguas_acima) < 60
+
+
+# --- Ticket esd-09: listas no texto formatado -------------------------------
+
+def _lista_numerada(n):
+    return {"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "Declaro ainda que:"}]},
+        {"type": "orderedList", "attrs": {"start": 1, "type": None}, "content": [
+            {"type": "listItem", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": f"Item numero {i} da lista"}]},
+            ]}
+            for i in range(1, n + 1)
+        ]},
+    ]}
+
+
+def test_lista_longa_continua_na_segunda_pagina_com_todos_os_itens_numerados_e_recuados(client):
+    with Session(database.engine) as s:
+        escritorio = s.get(Escritorio, UUID(ESCRITORIO_A))
+        database.update_secoes_documento(
+            s, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA, [(None, _lista_numerada(60))])
+    cid = _criar_cliente(client, _cliente_referencia())
+
+    r = client.get(f"/reports/hipossufencia/{cid}")
+
+    assert r.status_code == 200, r.text
+    assert len(PdfReader(io.BytesIO(r.content)).pages) >= 2
+    trechos = _trechos(r.content)
+    itens = {t: (n, x) for n, _, x, t in trechos if t.startswith("Item numero")}
+    assert sorted(itens) == sorted(f"Item numero {i} da lista" for i in range(1, 61))
+    assert itens["Item numero 1 da lista"][0] == 1
+    assert itens["Item numero 60 da lista"][0] >= 2
+    numeros = {t for _, _, _, t in trechos}
+    assert {f"{i}." for i in range(1, 61)} <= numeros
+    (x_paragrafo,) = {x for _, _, x, t in trechos if t == "Declaro ainda que:"}
+    assert all(x > x_paragrafo for _, x in itens.values())
