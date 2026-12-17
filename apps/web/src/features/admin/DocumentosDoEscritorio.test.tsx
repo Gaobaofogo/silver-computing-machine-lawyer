@@ -303,6 +303,25 @@ describe('Documentos do Escritório — abas', () => {
     expect(titulos()).toEqual(['NOVO']);
   });
 
+  it('erro de validação de uma Seção diz qual Seção falhou', async () => {
+    await abrirEdicao(
+      backend({
+        status: 422,
+        detail: [
+          { msg: 'Seção sem título ou corpo', loc: ['body', 'secoes', 2] },
+          { msg: 'texto formatado inválido: nó None não permitido', loc: ['body', 'secoes', 0, 'corpo'] },
+        ],
+      }),
+    );
+    fireEvent.change(within(secao(1)).getByRole('textbox', { name: 'Título' }), { target: { value: 'NOVO' } });
+
+    salvar();
+
+    expect(await within(painel()).findByRole('alert')).toHaveTextContent(
+      'Seção 3: Seção sem título ou corpo; Seção 1: texto formatado inválido: nó None não permitido',
+    );
+  });
+
   it('Cancelar da página pede confirmação quando há alterações nos documentos', async () => {
     await abrirEdicao();
     fireEvent.change(within(secao(1)).getByRole('textbox', { name: 'Título' }), { target: { value: 'X' } });

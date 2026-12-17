@@ -205,6 +205,16 @@ def test_mensagens_de_validacao_sem_o_prefixo_do_pydantic(body):
     assert msgs and not any(m.startswith("Value error") for m in msgs), msgs
 
 
+def test_erro_de_uma_secao_aponta_a_posicao_no_loc():
+    """A aba usa o `loc` para dizer qual Seção falhou ("Seção 2: ...")."""
+    resp = client.put(_url("procuracao"), json={"secoes": [
+        {"titulo": "Foro", "corpo": None}, {"titulo": None, "corpo": None}]})
+
+    assert resp.status_code == 422
+    assert [(e["loc"], e["msg"]) for e in resp.json()["detail"]] == [
+        (["body", "secoes", 1], "Seção sem título ou corpo")]
+
+
 def test_422_nao_altera_o_que_estava_salvo():
     client.put(_url("procuracao"), json={"secoes": [{"titulo": "Outorgado", "corpo": None}]})
 

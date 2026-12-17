@@ -109,20 +109,38 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
 /**
  * Mensagem legível de um erro da API: `detail` do backend quando for texto; quando for lista,
  * seus itens texto (ex.: regras da política de senha) ou as `msg` dos erros de validação
- * (`detail: [{msg}]`), unidos por "; "; senão `fallback`.
+ * (`detail: [{msg, loc}]`), unidos por "; "; senão `fallback`.
+ *
+ * `labelOf(loc)`, se dado, nomeia o item do formulário de um erro de validação pelo seu
+ * `loc` (ex.: `['body', 'secoes', 2]` → "Seção 3"); a mensagem sai como "<rótulo>: <msg>".
+ * Sem rótulo (null), sai só a `msg`.
  */
-export const apiErrorMessage = (err: unknown, fallback: string): string => {
+export const apiErrorMessage = (
+  err: unknown,
+  fallback: string,
+  labelOf?: (loc: readonly unknown[]) => string | null,
+): string => {
   if (err instanceof ApiError) {
     const detail = (err.body as { detail?: unknown } | null)?.detail;
     if (typeof detail === 'string' && detail) return detail;
     if (Array.isArray(detail)) {
       const messages = detail
-        .map((d) => (typeof d === 'string' ? d : (d as { msg?: unknown } | null)?.msg))
+        .map((d) => (typeof d === 'string' ? d : validationMessage(d, labelOf)))
         .filter((m): m is string => typeof m === 'string' && m !== '');
       if (messages.length) return messages.join('; ');
     }
   }
   return fallback;
+};
+
+const validationMessage = (
+  error: unknown,
+  labelOf?: (loc: readonly unknown[]) => string | null,
+): string | null => {
+  const { msg, loc } = (error ?? {}) as { msg?: unknown; loc?: unknown };
+  if (typeof msg !== 'string' || msg === '') return null;
+  const label = labelOf && Array.isArray(loc) ? labelOf(loc) : null;
+  return label ? `${label}: ${msg}` : msg;
 };
 
 /**

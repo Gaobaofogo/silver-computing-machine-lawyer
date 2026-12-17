@@ -54,7 +54,11 @@ const paraPayload = (documento: Documento, data: FormSecoes) => ({
   ...(temContratado(documento) ? { contratado: data.contratado } : {}),
 });
 
-const mensagemDeErro = (e: unknown) => apiErrorMessage(e, 'Erro ao salvar o documento.');
+/** Erro de validação de uma Seção (`loc: ['body', 'secoes', i, ...]`) → "Seção i+1". */
+const secaoLabel = (loc: readonly unknown[]) =>
+  loc[1] === 'secoes' && typeof loc[2] === 'number' ? `Seção ${loc[2] + 1}` : null;
+
+const saveErrorMessage = (e: unknown) => apiErrorMessage(e, 'Erro ao salvar o documento.', secaoLabel);
 
 const DESCARTAR = {
   title: 'Descartar alterações não salvas?',
@@ -192,7 +196,7 @@ function DocumentoAba({
       reset(paraFormulario(salvo));
       toast.success('Documento salvo.');
     } catch (e) {
-      setErro(mensagemDeErro(e));
+      setErro(saveErrorMessage(e));
     } finally {
       setSalvando(false);
     }
