@@ -376,6 +376,17 @@ describe('ProcessoList — Novo Processo', () => {
     expect(postCalls()).toHaveLength(0);
   });
 
+  test('Limpar filtros mantém o modal aberto e novo=1 na URL', async () => {
+    renderList('advogado', '/processos?novo=1&area=Civel&page=2');
+    expect(await screen.findByRole('dialog', { name: 'Novo Processo' })).toBeInTheDocument();
+
+    // O modal deixa o resto da página fora da árvore de acessibilidade.
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros', hidden: true }));
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/processos\?novo=1$/));
+    expect(screen.getByRole('dialog', { name: 'Novo Processo' })).toBeInTheDocument();
+  });
+
   test('/processos?novo=1 abre o modal e fechar limpa o parâmetro', async () => {
     renderList('advogado', '/processos?novo=1');
     const dialog = await screen.findByRole('dialog', { name: 'Novo Processo' });

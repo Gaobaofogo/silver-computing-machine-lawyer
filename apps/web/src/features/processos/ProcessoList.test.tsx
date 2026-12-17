@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ProcessoList } from './ProcessoList';
@@ -68,6 +68,27 @@ const renderList = (url = '/processos') => {
         <Routes>
           <Route path="/processos" element={<><ProcessoList /><LocationProbe /></>} />
           <Route path="/processos/:id" element={<div>detalhe-page</div>} />
+        </Routes>
+      </MemoryRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+};
+
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderListAfterHome = (url: string) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={qc}>
+      <ToastProvider>
+      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+        <Routes>
+          <Route path="/inicio" element={<div>inicio-page</div>} />
+          <Route path="/processos" element={<><ProcessoList /><LocationProbe /><Back /></>} />
         </Routes>
       </MemoryRouter>
       </ToastProvider>
@@ -279,6 +300,76 @@ describe('ProcessoList', () => {
     await waitFor(() => expect(requests('/clientes')).toContain('/clientes/outro-escritorio'));
     expect(screen.getByRole('combobox', { name: 'Cliente' })).toHaveValue('');
     expect(processosRequests()).toEqual(['/processos?id_cliente=outro-escritorio&limit=20&offset=0']);
+  });
+
+  test('Limpar filtros fica visível e habilitado mesmo sem filtro', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeEnabled();
+  });
+
+  test('Limpar filtros esvazia seletores, Área, Rito e datas, pede a lista sem filtro a partir da página 1 e limpa a URL', async () => {
+    renderList('/processos?id_cliente=c2&id_reclamado=r1&area=Civel&rito=Sumario'
+      + '&data_autuacao_de=2025-01-01&data_autuacao_ate=2025-12-31&page=2');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Cliente' }))
+      .toHaveValue('José Pereira — ***.***.***-35'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Reclamado' }))
+      .toHaveValue('CONSTRUTORA ALFA LTDA — **.***.***/****-81'));
+    (global.fetch as any).mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+
+    await waitFor(() => expect(location()).toBe('/processos'));
+    await waitFor(() => expect(processosRequests()).toEqual(['/processos?limit=20&offset=0']));
+    expect(screen.getByRole('combobox', { name: 'Cliente' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Reclamado' })).toHaveValue('');
+    expect(screen.getByLabelText('Área')).toHaveDisplayValue('Todas');
+    expect(screen.getByLabelText('Rito')).toHaveDisplayValue('Todos');
+    expect(screen.getByLabelText('De')).toHaveValue('');
+    expect(screen.getByLabelText('Até')).toHaveValue('');
+  });
+
+  test('Limpar filtros apaga o texto digitado nos seletores sem escolher opção', async () => {
+    renderList('/processos?area=Civel');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    const cliente = screen.getByRole('combobox', { name: 'Cliente' });
+    const reclamado = screen.getByRole('combobox', { name: 'Reclamado' });
+    fireEvent.change(cliente, { target: { value: 'mar' } });
+    fireEvent.change(reclamado, { target: { value: 'alfa' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+
+    await waitFor(() => expect(location()).toBe('/processos'));
+    expect(screen.getByRole('combobox', { name: 'Cliente' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Reclamado' })).toHaveValue('');
+  });
+
+  test('Limpar filtros tira o erro De depois de Até, esvazia as datas e libera Gerar PDF', async () => {
+    renderList();
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-12-31' } });
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2025-01-01' } });
+    await screen.findByText(/não pode ser posterior/);
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+
+    await waitFor(() => expect(screen.queryByText(/não pode ser posterior/)).not.toBeInTheDocument());
+    expect(screen.getByLabelText('De')).toHaveValue('');
+    expect(screen.getByLabelText('Até')).toHaveValue('');
+    expect(screen.getByLabelText('Até')).not.toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeEnabled());
+    expect(location()).toBe('/processos');
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderListAfterHome('/processos?area=Civel');
+    await screen.findByText('0001234-56.2026.8.06.0001');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(location()).toBe('/processos'));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {
