@@ -142,11 +142,7 @@ export const ProcessoList: React.FC = () => {
   ];
 
   return (
-    <section className="p-6 space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold text-primary">Processos</h1>
-      </div>
-
+    <section className="space-y-6">
       <FormProvider {...form}>
         <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
               className="grid grid-cols-2 gap-3 md:grid-cols-4">

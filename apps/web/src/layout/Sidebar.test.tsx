@@ -60,7 +60,7 @@ describe('Sidebar', () => {
 
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'user' }));
       rerender(tree());
-      expect(await screen.findByRole('link', { name: 'Clientes' })).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Partes' })).toBeInTheDocument();
 
       vi.mocked(useAuth).mockReturnValue(authWith(null));
       rerender(tree());
@@ -84,7 +84,7 @@ describe('Sidebar', () => {
 
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u2', nome: 'Bia', role: 'advogado' }));
     render(tree());
-    expect(await screen.findByRole('link', { name: 'Clientes' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Partes' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Escritórios' })).not.toBeInTheDocument();
   });
 
@@ -99,12 +99,12 @@ describe('Sidebar', () => {
     const activeLinks = () =>
       screen.getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page');
 
-    test('em /clientes só "Clientes" é a página atual', async () => {
+    test('em /clientes só "Partes" é a página atual', async () => {
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
       render(tree('/clientes'));
-      const clientes = await screen.findByRole('link', { name: 'Clientes' });
-      expect(clientes).toHaveAttribute('aria-current', 'page');
-      expect(activeLinks()).toEqual([clientes]);
+      const partes = await screen.findByRole('link', { name: 'Partes' });
+      expect(partes).toHaveAttribute('aria-current', 'page');
+      expect(activeLinks()).toEqual([partes]);
     });
 
     test('em /processos/123 "Processos" continua ativo', async () => {
@@ -131,18 +131,18 @@ describe('Sidebar', () => {
     test('link ativo tem as mesmas classes de token do hover, sem hover', async () => {
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
       render(tree('/clientes'));
-      const clientes = await screen.findByRole('link', { name: 'Clientes' });
-      expect(clientes).toHaveClass('bg-primary/5', 'text-primary');
-      const reclamados = screen.getByRole('link', { name: 'Reclamados' });
-      expect(reclamados).not.toHaveClass('bg-primary/5');
-      expect(reclamados).toHaveClass('hover:bg-primary/5', 'hover:text-primary');
+      const partes = await screen.findByRole('link', { name: 'Partes' });
+      expect(partes).toHaveClass('bg-primary/5', 'text-primary');
+      const processos = screen.getByRole('link', { name: 'Processos' });
+      expect(processos).not.toHaveClass('bg-primary/5');
+      expect(processos).toHaveClass('hover:bg-primary/5', 'hover:text-primary');
     });
 
     test('foco de teclado tem anel visível', async () => {
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
       render(tree('/clientes'));
-      const clientes = await screen.findByRole('link', { name: 'Clientes' });
-      expect(clientes).toHaveClass('focus-visible:ring-2');
+      const partes = await screen.findByRole('link', { name: 'Partes' });
+      expect(partes).toHaveClass('focus-visible:ring-2');
     });
   });
 
@@ -150,7 +150,7 @@ describe('Sidebar', () => {
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
     render(tree('/dashboard'));
     const nomes = [
-      'Dashboard', 'Processos', 'Movimentações', 'Clientes', 'Reclamados',
+      'Dashboard', 'Processos', 'Partes',
       'Escritórios', 'Auditoria', 'Usuários', 'Vínculos',
     ];
     await screen.findByRole('link', { name: 'Dashboard' });
