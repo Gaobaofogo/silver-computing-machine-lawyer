@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminEscritorios } from './AdminEscritorios';
@@ -27,6 +27,33 @@ const renderIt = (url = '/admin/escritorios') =>
       </ToastProvider>
     </QueryClientProvider>,
   );
+
+const LocationProbe: React.FC = () => {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+};
+
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderAfterHome = (url: string) => {
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ToastProvider>
+        <ConfirmProvider>
+          <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+            <Routes>
+              <Route path="/inicio" element={<div>inicio-page</div>} />
+              <Route path="/admin/escritorios" element={<><AdminEscritorios /><LocationProbe /><Back /></>} />
+            </Routes>
+          </MemoryRouter>
+        </ConfirmProvider>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+};
 
 const notifications = () => screen.getByRole('region', { name: /Notificações/ });
 
@@ -152,6 +179,32 @@ describe('AdminEscritorios — lista e filtro', () => {
     fireEvent.change(campo, { target: { value: '' } });
     expect(linhas()).toHaveLength(3);
     expect((global.fetch as any).mock.calls).toHaveLength(1);
+  });
+
+  test('Limpar filtros fica visível e habilitado mesmo sem filtro', async () => {
+    renderIt();
+    await screen.findByText('Souza Lima');
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeEnabled();
+  });
+
+  test('Limpar filtros esvazia a busca, mostra todos os escritórios sem nova requisição e limpa a URL', async () => {
+    renderAfterHome('/admin/escritorios?busca=sociedade');
+    await screen.findByText('Souza Lima');
+    expect(linhas()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByLabelText('Filtrar escritórios')).toHaveValue('');
+    expect(linhas()).toHaveLength(3);
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/admin\/escritorios$/);
+    expect((global.fetch as any).mock.calls).toHaveLength(1);
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderAfterHome('/admin/escritorios?busca=sociedade');
+    await screen.findByText('Souza Lima');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/admin\/escritorios$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
   });
 
   test('o filtro vem da URL e sem resultado mostra o estado vazio', async () => {

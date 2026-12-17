@@ -2,6 +2,7 @@ import React from 'react';
 import { useEntityList } from '../../hooks/useEntityList';
 import { listLoadError } from '../../lib/api';
 import type { LogAcesso, LogsResponse } from '../../types/api';
+import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
@@ -39,6 +40,7 @@ export const AdminAuditoria: React.FC = () => {
         <Input id="auditoria-busca" label="Buscar (operação ou path)" placeholder="GET, /clientes…"
                value={list.filterInputs.busca}
                onChange={(e) => list.editFilters({ busca: e.target.value }, { debounce: true })} />
+        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
       </form>
 
       <DataTable
