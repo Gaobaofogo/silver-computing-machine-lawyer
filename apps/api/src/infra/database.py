@@ -682,7 +682,7 @@ def reclamado_to_dict(row) -> dict:
 # Helpers de Escritório e Vínculo (ADR-0008)
 # ------------------------------------------------------------------
 def create_escritorio(session, payload):
-    from apps.api.src.models.escritorio import TEXTOS_ESCRITORIO, Escritorio
+    from apps.api.src.models.escritorio import Escritorio
     row = Escritorio(
         razao_social=payload.razao_social,
         nome_fantasia=payload.nome_fantasia,
@@ -691,7 +691,6 @@ def create_escritorio(session, payload):
         telefone=payload.telefone,
         email=payload.email,
         responsavel_id=payload.responsavel_id,
-        **{campo: getattr(payload, campo) for campo in TEXTOS_ESCRITORIO},
     )
     session.add(row)
     session.commit()
@@ -712,7 +711,7 @@ def get_escritorio(session, escritorio_id):
 
 
 def update_escritorio(session, escritorio_id, payload):
-    from apps.api.src.models.escritorio import TEXTOS_ESCRITORIO, Escritorio
+    from apps.api.src.models.escritorio import Escritorio
     from uuid import UUID
     try:
         eid = UUID(str(escritorio_id))
@@ -728,8 +727,6 @@ def update_escritorio(session, escritorio_id, payload):
     row.telefone = payload.telefone
     row.email = payload.email
     row.responsavel_id = payload.responsavel_id
-    for campo in TEXTOS_ESCRITORIO:
-        setattr(row, campo, getattr(payload, campo))
     row.updated_at = datetime.now().astimezone()
     session.add(row)
     session.commit()
@@ -776,7 +773,6 @@ def list_escritorios(session, ids=None) -> list:
 
 
 def escritorio_to_dict(row) -> dict:
-    from apps.api.src.models.escritorio import TEXTOS_ESCRITORIO
     return {
         "escritorio_id": str(row.escritorio_id),
         "razao_social": row.razao_social,
@@ -787,10 +783,57 @@ def escritorio_to_dict(row) -> dict:
         "email": row.email,
         "responsavel_id": str(row.responsavel_id),
         "logo_url": f"/escritorios/{row.escritorio_id}/logo" if row.logo else None,
-        **{campo: getattr(row, campo) for campo in TEXTOS_ESCRITORIO},
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
+
+
+def list_secoes_documento(session, escritorio_id, documento) -> list:
+    """Seções do Documento do Escritório, na ordem (`posicao`)."""
+    from apps.api.src.models.escritorio import SecaoDocumento
+    return list(session.exec(
+        select(SecaoDocumento)
+        .where(SecaoDocumento.escritorio_id == _as_uuid(escritorio_id))
+        .where(SecaoDocumento.documento == documento)
+        .order_by(SecaoDocumento.posicao)
+    ))
+
+
+def update_secoes_documento(session, escritorio, documento, secoes, contratado=None) -> list:
+    """Troca a lista inteira de Seções do documento numa só transação.
+
+    `secoes`: [(titulo, corpo), ...] já validadas, na ordem. No Contrato,
+    `contratado` substitui também o CONTRATADO. Devolve as Seções salvas.
+    """
+    from sqlmodel import delete
+    from apps.api.src.models.escritorio import SecaoDocumento
+    session.exec(
+        delete(SecaoDocumento)
+        .where(SecaoDocumento.escritorio_id == escritorio.escritorio_id)
+        .where(SecaoDocumento.documento == documento)
+    )
+    session.add_all([
+        SecaoDocumento(escritorio_id=escritorio.escritorio_id, documento=documento,
+                       posicao=posicao, titulo=titulo, corpo=corpo)
+        for posicao, (titulo, corpo) in enumerate(secoes)
+    ])
+    if documento.tem_contratado:
+        escritorio.contratado = contratado
+        session.add(escritorio)
+    session.commit()
+    session.refresh(escritorio)
+    return list_secoes_documento(session, escritorio.escritorio_id, documento)
+
+
+def documento_escritorio_to_dict(escritorio, documento, secoes) -> dict:
+    """Seções (e, no Contrato, o CONTRATADO) no formato da API."""
+    out = {
+        "documento": documento.slug,
+        "secoes": [{"titulo": s.titulo, "corpo": s.corpo} for s in secoes],
+    }
+    if documento.tem_contratado:
+        out["contratado"] = escritorio.contratado
+    return out
 
 
 def get_user(session, user_id):

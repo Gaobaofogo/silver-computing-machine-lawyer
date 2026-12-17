@@ -5,6 +5,8 @@ export interface TabItem {
   id: string;
   label: string;
   content?: React.ReactNode;
+  /** Aba visível mas não selecionável. */
+  disabled?: boolean;
 }
 
 export interface TabsProps {
@@ -41,16 +43,17 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
             <RadixTabs.Trigger
               key={tab.id}
               value={tab.id}
+              disabled={tab.disabled}
               // Radix ativa no mousedown; o click garante o mesmo efeito para
               // quem dispara só click (ex.: fireEvent.click nos testes).
-              onClick={() => select(tab.id)}
-              className="-mb-px border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=active]:border-primary data-[state=active]:text-primary"
+              onClick={() => { if (!tab.disabled) select(tab.id); }}
+              className="-mb-px disabled:cursor-not-allowed disabled:opacity-50 border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=active]:border-primary data-[state=active]:text-primary"
             >
               {tab.label}
             </RadixTabs.Trigger>
           ))}
         </RadixTabs.List>
-        {tabs.map((tab) => (
+        {tabs.filter((tab) => !tab.disabled).map((tab) => (
           <RadixTabs.Content
             key={tab.id}
             value={tab.id}

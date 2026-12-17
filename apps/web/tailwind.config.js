@@ -27,6 +27,13 @@ export default {
         muted: color('muted'),
         border: color('border'),
         overlay: color('overlay'),
+        // Paleta do texto formatado dos documentos (fields/textoFormatado.ts).
+        doc: {
+          preto: color('doc-preto'),
+          'vermelho-escuro': color('doc-vermelho-escuro'),
+          'azul-escuro': color('doc-azul-escuro'),
+          'verde-escuro': color('doc-verde-escuro'),
+        },
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
@@ -48,6 +55,10 @@ export default {
         xl: ['1.25rem', { lineHeight: '1.75rem' }],
         '2xl': ['1.5rem', { lineHeight: '2rem' }],
         '3xl': ['1.875rem', { lineHeight: '2.25rem' }],
+        // Tamanhos do texto formatado relativos ao "Normal" (9.7 pt no PDF): 8, 12 e 14 pt.
+        'doc-pequeno': '0.82em',
+        'doc-grande': '1.24em',
+        'doc-titulo': '1.44em',
       },
       screens: {
         sm: '640px',

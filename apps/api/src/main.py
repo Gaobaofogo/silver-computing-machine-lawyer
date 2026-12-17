@@ -25,6 +25,8 @@ app.add_middleware(
 
 from apps.api.src.schemas.cliente import ClienteSchema
 from apps.api.src.schemas.escritorio import EscritorioSchema
+from apps.api.src.schemas.documento_escritorio import ContratadoForaDoContrato, DocumentoEscritorioSchema
+from apps.api.src.models.escritorio import DocumentoEscritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
 from apps.api.src.schemas.reclamado import ReclamadoSchema
@@ -40,6 +42,7 @@ from apps.api.src.infra.database import (
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
     list_escritorios, update_escritorio, delete_escritorio, set_escritorio_logo,
     create_vinculo, delete_vinculo, get_vinculo, get_user,
+    list_secoes_documento, update_secoes_documento, documento_escritorio_to_dict,
     list_logs_acesso, log_acesso_to_dict,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
@@ -78,7 +81,8 @@ from apps.api.src.services.access_report import (
     build_processos_por_reclamado,
     build_relatorio_processo,
     build_report_inputs,
-    build_textos_contrato,
+    build_contratado,
+    build_secoes,
     build_timbre,
     read_escritorio_logo,
 )
@@ -133,6 +137,11 @@ def _get_escritorio_do_usuario(db, user):
     if escritorio is None:
         raise HTTPException(status_code=404, detail="Escritório do usuário não encontrado")
     return escritorio
+
+
+def _secoes_do_documento(db, escritorio, documento: DocumentoEscritorio):
+    """Seções do Escritório do usuário para o documento, prontas para o layout."""
+    return build_secoes(list_secoes_documento(db, escritorio.escritorio_id, documento))
 
 
 def _timbre_do_escritorio(escritorio, store: ObjectStore):
@@ -588,6 +597,40 @@ def deletar_escritorio(id: str, db: Session = Depends(get_db), store: ObjectStor
 _STORAGE_DOWN = "armazenamento indisponivel"
 
 
+def _documento_do_escritorio(db, id: str, documento: str):
+    """(Escritório, Documento do Escritório) do caminho, ou 404."""
+    doc = DocumentoEscritorio.from_slug(documento)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="documento nao encontrado")
+    escritorio = get_escritorio(db, id)
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    return escritorio, doc
+
+
+@app.get("/escritorios/{id}/documentos/{documento}", dependencies=[Depends(require_role("admin"))])
+def consultar_documento_escritorio(id: str, documento: str, db: Session = Depends(get_db)):
+    """Seções do Documento do Escritório (e o CONTRATADO, no Contrato), na ordem."""
+    escritorio, doc = _documento_do_escritorio(db, id, documento)
+    return documento_escritorio_to_dict(escritorio, doc, list_secoes_documento(db, escritorio.escritorio_id, doc))
+
+
+@app.put("/escritorios/{id}/documentos/{documento}", dependencies=[Depends(require_role("admin"))])
+def atualizar_documento_escritorio(
+    id: str, documento: str, payload: DocumentoEscritorioSchema, db: Session = Depends(get_db),
+):
+    """Troca a lista inteira de Seções (e o CONTRATADO, no Contrato); devolve o estado salvo."""
+    escritorio, doc = _documento_do_escritorio(db, id, documento)
+    try:
+        payload.check_documento(doc)
+    except ContratadoForaDoContrato as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    secoes = update_secoes_documento(
+        db, escritorio, doc, [(s.titulo, s.corpo) for s in payload.secoes], payload.contratado,
+    )
+    return documento_escritorio_to_dict(escritorio, doc, secoes)
+
+
 @app.put("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])
 async def enviar_logo_escritorio(
     id: str,
@@ -875,7 +918,8 @@ def relatorio_hipossufencia(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_declaracao_hipossuficiencia(
-        timbre, declarante, escritorio.declaracao_hipossuficiencia, _agora_fortaleza()
+        timbre, declarante, _secoes_do_documento(db, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA),
+        _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"declaracao_hipossufencia_{id_cliente}.pdf")
@@ -892,7 +936,7 @@ def relatorio_procuracao(
     db: Session = Depends(get_db),
     store: ObjectStore = Depends(get_object_store),
 ):
-    """Gera a Procuração por Cliente em PDF; o texto do outorgado vem do Escritório.
+    """Gera a Procuração por Cliente em PDF; as Seções vêm do Escritório do usuário.
 
     Só advogado vinculado com OAB cadastrada emite.
 
@@ -915,7 +959,7 @@ def relatorio_procuracao(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_procuracao_por_cliente(
-        timbre, outorgante, escritorio.outorgado, _agora_fortaleza(),
+        timbre, outorgante, _secoes_do_documento(db, escritorio, DocumentoEscritorio.PROCURACAO), _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"procuracao_por_cliente_{cliente_uuid}.pdf")
@@ -1010,7 +1054,7 @@ def relatorio_contrato(
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
         timbre, contratante, build_advogado_emissor(advogado), objeto,
-        build_textos_contrato(escritorio),
+        build_contratado(escritorio), _secoes_do_documento(db, escritorio, DocumentoEscritorio.CONTRATO),
         _agora_fortaleza(),
     )
 

@@ -18,10 +18,8 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from reportlab.lib.colors import Color, HexColor, black
-from reportlab.lib.enums import TA_JUSTIFY
 from reportlab.lib.fonts import tt2ps
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfbase.pdfmetrics import (
     getRegisteredFontNames,
@@ -32,13 +30,14 @@ from reportlab.pdfbase.pdfmetrics import (
 )
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Paragraph
+
+from apps.api.src.services import texto_formatado
 
 from apps.api.src.infra.database import SensitiveDataError, decrypt_sensitive
 from apps.api.src.domain.partes import reclamado_display_name
 from apps.api.src.models.auth import User
 from apps.api.src.models.cliente import Cliente
-from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.escritorio import Escritorio, SecaoDocumento
 from apps.api.src.models.processo import Processo
 from apps.api.src.models.reclamado import Reclamado
 from apps.api.src.services.report import ensure_fonts
@@ -96,15 +95,14 @@ class DadosObjetoContrato:
 
 
 @dataclass(frozen=True)
-class TextosContrato:
-    """Textos do Escritório que o contrato imprime, como cadastrados (nulo = seção vazia)."""
-    contratado: str | None = None
-    atividade: str | None = None
-    das_despesas: str | None = None
-    atos_processuais: str | None = None
-    honorarios: str | None = None
-    duracao_e_rescisao: str | None = None
-    foro: str | None = None
+class Secao:
+    """Seção de um Documento do Escritório: título opcional + corpo.
+
+    O corpo é texto formatado (ADR-0014), desenhado no estilo de cada layout.
+    O título é impresso em maiúsculas, numerado pela posição.
+    """
+    titulo: str | None = None
+    corpo: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -331,30 +329,63 @@ def draw_cliente_block(p: Page, style: FieldStyle, label_rows_y: Sequence[float]
     return draw_author_block(p, style, list(zip(label_rows_y, rows)))
 
 
-class BaselineParagraph:
-    """Parágrafo do ReportLab posicionado pela primeira linha base.
+class BaselineFlowable:
+    """Bloco de `texto_formatado.render` (`RenderedBlock`) posicionado
+    pela primeira linha base, como o `Flow` espera.
 
-    `depth` é a extensão abaixo da primeira linha base; `lines`, o número de
-    linhas.
+    `depth` é a extensão abaixo da primeira linha base. Num `Paragraph`, a 1ª
+    linha base fica `fontSize` abaixo do topo e a última, `leading` acima do fundo;
+    uma linha de tabela (`TableRow`) tem o mesmo `style` e se mede igual.
+
+    `gap_before` substitui o espaço entre parágrafos do layout (None: o do
+    layout). As linhas de uma tabela depois da 1ª o fixam em `leading`, para
+    que cada uma comece exatamente no fundo da anterior.
     """
 
-    def __init__(self, p: Page, markup: str, *, x: float, width: float, size: float,
-                 leading: float, alignment=TA_JUSTIFY):
-        style = ParagraphStyle(
-            "body", fontName=p.regular, fontSize=size, leading=leading,
-            alignment=alignment, textColor=black,
-        )
+    def __init__(self, p: Page, block: texto_formatado.RenderedBlock, *, x: float, width: float):
         self._p = p
         self._x = x
-        self._size = size
-        self._para = Paragraph(markup, style)
-        _, self._height = self._para.wrap(width, PAGE_H)
-        self.lines = max(len(self._para.blPara.lines), 1)
-        self.depth = self._height - leading
+        self._width = width
+        self._block = block
+        _, self._height = block.wrap(width, PAGE_H)
+        self.gap_before: float | None = None
+        # Quebra de página manual: o `Flow` não a desenha, fecha a página.
+        self.page_break = isinstance(block, texto_formatado.PageBreak)
+        if self.page_break:
+            self._ascent = self.depth = 0
+            return
+        self._ascent = block.style.fontSize
+        self.depth = self._height - block.style.leading
+        if isinstance(block, texto_formatado.TableRow) and block.continues_table:
+            self.gap_before = block.style.leading
+
+    def split(self, max_depth: float) -> list["BaselineFlowable"]:
+        """Pedaços de no máximo `max_depth` (o 1º) colados uns nos outros; [] se não divide."""
+        leading = self._height - self.depth
+        pieces = self._block.split(self._width, max_depth + leading)
+        if len(pieces) < 2:
+            return []
+        out = [BaselineFlowable(self._p, piece, x=self._x, width=self._width) for piece in pieces]
+        out[0].gap_before = self.gap_before
+        for piece in out[1:]:
+            piece.gap_before = leading
+        return out
 
     def draw(self, first_baseline: float) -> None:
-        top = first_baseline - self._size  # o Paragraph põe a 1ª linha base fontSize abaixo do topo
-        self._para.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
+        top = first_baseline - self._ascent
+        self._block.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
+
+
+def body_paragraphs(p: Page, corpo: dict | None, *, x: float, width: float, size: float,
+                    leading: float, color: Color = black) -> list["BaselineFlowable"]:
+    """Corpo em texto formatado → blocos que o `Flow` posiciona, no estilo do layout.
+
+    `size` é o tamanho "Normal" do documento; `color`, a cor padrão do corpo.
+    """
+    body_style = texto_formatado.BodyStyle(font_name=p.regular, font_size=size, leading=leading,
+                                           color=color, width=width)
+    return [BaselineFlowable(p, f, x=x, width=width)
+            for f in texto_formatado.render(corpo, body_style)]
 
 
 def fit_text(text: str, font: str, size: float, width: float) -> str:
@@ -374,20 +405,16 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
-def text_paragraphs(texto: str | None) -> list[str]:
-    """Texto do Escritório → parágrafos: uma linha por parágrafo, sem as linhas em branco.
-
-    Nulo ou só espaços → nenhum parágrafo. O escape fica a cargo de quem desenha.
-    """
-    if not texto:
-        return []
-    return [linha.strip() for linha in texto.splitlines() if linha.strip()]
-
-
 class FlowParagraph(Protocol):
-    """Parágrafo que o `Flow` sabe posicionar (ex.: `BaselineParagraph`)."""
+    """Parágrafo que o `Flow` sabe posicionar (ex.: `BaselineFlowable`)."""
 
     depth: float  # extensão abaixo da primeira linha base
+    gap_before: float | None  # espaço até o bloco anterior; None: o do layout
+    page_break: bool  # quebra de página manual: `Flow.break_page` em vez de desenhar
+
+    def split(self, max_depth: float) -> Sequence["FlowParagraph"]:
+        """Pedaços colados, o 1º de extensão até `max_depth`; vazio se não divide."""
+        ...
 
     def draw(self, first_baseline: float) -> None: ...
 
@@ -414,6 +441,8 @@ class Flow:
         # True enquanto o bloco atual (o último passado a `block`) abriu uma
         # página de continuação; já vale dentro de `draw(y)`.
         self.opened_page = False
+        # Quebra de página manual à espera do próximo bloco (`break_page`).
+        self._break_pending = False
 
     def close_page(self) -> None:
         self._draw_footer(self.p, self.page, self.total)
@@ -426,7 +455,8 @@ class Flow:
         Devolve (e expõe em `opened_page`, já durante `draw`) se o bloco abriu
         uma página de continuação."""
         y = self.y + gap
-        self.opened_page = y + height > self._content_limit_y
+        self.opened_page = self._break_pending or y + height > self._content_limit_y
+        self._break_pending = False
         if self.opened_page:
             self.close_page()
             self.page += 1
@@ -437,6 +467,25 @@ class Flow:
         self.y = y + height
         return self.opened_page
 
+    def break_page(self) -> None:
+        """Quebra de página manual: o próximo bloco abre uma página de continuação.
+
+        A quebra só vale quando chega o próximo bloco: quebras seguidas valem
+        uma só, e uma quebra sem nada depois não deixa página em branco.
+        """
+        self._break_pending = True
+
+    def _fit_to_page(self, paragraphs: list[FlowParagraph], reserved: float) -> list[FlowParagraph]:
+        """Divide cada parágrafo de extensão maior que a página (menos `reserved`)."""
+        max_depth = self._content_limit_y - self._continuation_top_y - reserved
+        fitted: list[FlowParagraph] = []
+        for paragraph in paragraphs:
+            while paragraph.depth > max_depth and (pieces := paragraph.split(max_depth)):
+                *done, paragraph = pieces
+                fitted += done
+            fitted.append(paragraph)
+        return fitted
+
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
                 empty_depth: float = 0,
@@ -444,7 +493,10 @@ class Flow:
                 draw_closing: Callable[[float], object] | None = None) -> None:
         """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
-        abaixo do anterior.
+        (ou o `gap_before` do parágrafo) abaixo do anterior. Uma tabela chega
+        como um parágrafo por linha: a página só quebra entre linhas. Uma
+        quebra de página manual (`page_break`) vira `break_page`; no início
+        do corpo, leva a seção inteira à página seguinte.
 
         `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
         a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
@@ -454,25 +506,109 @@ class Flow:
         `closing_gap` abaixo da última linha base, no mesmo bloco do último
         parágrafo (ou do título), para nunca abrir uma página sozinho.
         """
-        first, *rest = paragraphs or [None]
+        paragraphs = list(paragraphs)
+        # Quebra de página no início do corpo leva a seção inteira, com o
+        # título, à página seguinte.
+        while paragraphs and paragraphs[0].page_break:
+            paragraphs.pop(0)
+            self.break_page()
+        # Parágrafo (ou linha de tabela) mais alto que uma página inteira se
+        # divide em pedaços que cabem nela, para nunca passar do rodapé.
+        paragraphs = self._fit_to_page(paragraphs, body_offset + closing_gap)
+        first = paragraphs.pop(0) if paragraphs else None
 
         def head(y):
             heading(y)
             if first is not None:
                 first.draw(y + body_offset)
 
-        blocks = [(gap, body_offset + first.depth if first is not None else empty_depth, head)]
-        blocks += [(paragraph_gap, paragraph.depth, paragraph.draw) for paragraph in rest]
+        # Blocos a desenhar; None marca uma quebra de página manual.
+        blocks: list[tuple[float, float, Callable[[float], object]] | None] = [
+            (gap, body_offset + first.depth if first is not None else empty_depth, head)]
+        blocks += [None if paragraph.page_break else
+                   (paragraph_gap if paragraph.gap_before is None else paragraph.gap_before,
+                    paragraph.depth, paragraph.draw) for paragraph in paragraphs]
         if draw_closing is not None:
-            last_gap, last_depth, draw_last = blocks[-1]
+            # O fecho vai com o último bloco desenhado, antes de qualquer quebra final.
+            last = max(i for i, block in enumerate(blocks) if block is not None)
+            last_gap, last_depth, draw_last = blocks[last]
 
             def last_with_closing(y):
                 draw_last(y)
                 draw_closing(y + last_depth + closing_gap)
 
-            blocks[-1] = (last_gap, last_depth + closing_gap, last_with_closing)
-        for block_gap, depth, draw in blocks:
-            self.block(block_gap, depth, draw)
+            blocks[last] = (last_gap, last_depth + closing_gap, last_with_closing)
+        for block in blocks:
+            if block is None:
+                self.break_page()
+            else:
+                self.block(*block)
+
+
+@dataclass(frozen=True)
+class SecaoStyle:
+    """Como um layout desenha sua lista de Seções (distâncias entre linhas base).
+
+    `first_number` é o número da 1ª Seção com título (None = sem numeração).
+    `secao_gap` vai da última linha base de uma Seção ao início da seguinte.
+    """
+    heading_x: float
+    heading_size: float
+    heading_to_body: float
+    paragraph_gap: float
+    secao_gap: float
+    first_number: int | None
+
+
+def secao_heading(titulo: str, number: int | None) -> str:
+    """Título impresso de uma Seção: "N - TÍTULO" (ou só "TÍTULO" sem numeração)."""
+    titulo = titulo.upper()
+    return titulo if number is None else f"{number} - {titulo}"
+
+
+def draw_secoes(flow: Flow, secoes: Sequence[Secao], style: SecaoStyle,
+                body: Callable[[dict | None], Sequence[FlowParagraph]], *, gap: float,
+                lead: Callable[[float], object] | None = None, lead_depth: float = 0) -> None:
+    """Desenha as Seções em sequência no `flow`, a primeira `gap` abaixo do conteúdo anterior.
+
+    Título "N - TÍTULO" no estilo do layout, numerado pela posição entre as
+    Seções com título; Seção sem título imprime só o corpo; Seção sem corpo,
+    só o título. Cada Seção é uma `Flow.section` (o título nunca fica sozinho
+    no fim da página). `body(corpo)` desenha o corpo em blocos no estilo do layout.
+
+    `lead(y)`, se dado, desenha o que abre a lista (ex.: uma régua) no mesmo
+    bloco da 1ª Seção, que começa `lead_depth` abaixo dele; sem Seções, o
+    `lead` sai sozinho num bloco de extensão `lead_depth`.
+    """
+    number = style.first_number
+    pending_lead = lead
+    for secao in secoes:
+        titulo = (secao.titulo or "").strip()
+        paragraphs = list(body(secao.corpo))
+        if not titulo and not paragraphs:
+            continue
+        heading_text = None
+        if titulo:
+            heading_text = secao_heading(titulo, number)
+            if number is not None:
+                number += 1
+        offset = lead_depth if pending_lead is not None else 0
+        draw_lead = pending_lead
+
+        def heading(y, heading_text=heading_text, offset=offset, draw_lead=draw_lead):
+            if draw_lead is not None:
+                draw_lead(y)
+            if heading_text is not None:
+                flow.p.text(style.heading_x, y + offset, heading_text,
+                            flow.p.regular, style.heading_size, LABEL_GREY)
+
+        body_offset = offset + (style.heading_to_body if heading_text is not None else 0)
+        flow.section(gap, heading, body_offset, paragraphs, style.paragraph_gap,
+                     empty_depth=offset)
+        gap = style.secao_gap
+        pending_lead = None
+    if pending_lead is not None:
+        flow.block(gap, lead_depth, pending_lead)
 
 
 def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], int]) -> bytes:
@@ -556,17 +692,14 @@ def build_advogado_emissor(user: User) -> DadosAdvogadoEmissor:
     )
 
 
-def build_textos_contrato(escritorio: Escritorio) -> TextosContrato:
-    """Escritório → textos que o Contrato imprime, como cadastrados."""
-    return TextosContrato(
-        contratado=escritorio.contratado,
-        atividade=escritorio.atividade,
-        das_despesas=escritorio.das_despesas,
-        atos_processuais=escritorio.atos_processuais,
-        honorarios=escritorio.honorarios,
-        duracao_e_rescisao=escritorio.duracao_e_rescisao,
-        foro=escritorio.foro,
-    )
+def build_secoes(secoes: Sequence[SecaoDocumento]) -> list[Secao]:
+    """Seções do Escritório (já na ordem) → DTOs que o documento imprime."""
+    return [Secao(secao.titulo, secao.corpo) for secao in secoes]
+
+
+def build_contratado(escritorio: Escritorio) -> dict | None:
+    """Escritório → corpo do CONTRATADO do Contrato, em texto formatado."""
+    return escritorio.contratado
 
 
 def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObjetoContrato:

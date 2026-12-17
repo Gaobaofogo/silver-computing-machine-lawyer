@@ -5,17 +5,16 @@ tabela de geometria; y medido a partir do TOPO da página) e a função pública
 As peças comuns (timbre, ficha, rodapé, paginação, fontes, DTOs) vêm de
 `access_report`.
 
-O corpo da declaração é o texto `declaracao_hipossuficiencia` do Escritório
-emissor (uma linha = um parágrafo; vazio → sem corpo).
+O corpo da declaração são as Seções do Escritório emissor, sem numeração
+(spec `escritorio-secoes-dos-documentos`; sem Seções → sem corpo).
 
 `generate_declaracao_hipossuficiencia` recebe dados já formatados e decifrados:
 nunca vê o modelo ORM nem texto cifrado (os DTOs vêm de
 `access_report.build_report_inputs`).
 """
+from collections.abc import Sequence
 from datetime import datetime
 from functools import partial
-
-from reportlab.lib.utils import simpleSplit
 
 from apps.api.src.services.access_report import (
     CARLITO_FONT_DIR,
@@ -29,14 +28,17 @@ from apps.api.src.services.access_report import (
     FieldStyle,
     Flow,
     Page,
+    Secao,
+    SecaoStyle,
     TimbreEscritorio,
     draw_author_block,
     draw_footer,
     draw_letterhead,
+    body_paragraphs,
+    draw_secoes,
     draw_spaced_title,
     render_pdf,
     select_fonts,
-    text_paragraphs,
 )
 
 # Nome histórico: os testes e chamadores da Declaração ainda importam daqui.
@@ -78,6 +80,15 @@ _DECLARATION_WIDTH = _DECLARATION_RIGHT - _LEFT_COL
 _AUTHOR_TO_RULE = 34.4  # última linha da ficha → régua 2
 _RULE_TO_DECLARATION = 50  # régua 2 → 1ª linha da declaração
 _DECLARATION_TO_DATE = 62.2
+# Sem medida no Access (só havia um corpo sem título): títulos como os da
+# Procuração, distância entre Seções como a do Contrato.
+_SECOES = SecaoStyle(
+    heading_x=_LEFT_COL, heading_size=11,
+    heading_to_body=17,
+    paragraph_gap=_DECLARATION_LEADING + _PARAGRAPH_GAP,
+    secao_gap=23.5,
+    first_number=None,
+)
 _DATE_TO_SIGNATURE = 49
 _SIGNATURE_LINE_LEFT, _SIGNATURE_LINE_RIGHT = 176, 423.3
 _SIGNATURE_TO_NAME = 11.4
@@ -115,21 +126,13 @@ def _author_block(p: Page, d: DadosDeclarante) -> float:
     return draw_author_block(p, _FIELD_STYLE, list(zip(_LABEL_ROWS_Y, rows)))
 
 
-class _DeclarationParagraph:
-    """Parágrafo da declaração (texto simples quebrado na largura do corpo)."""
-
-    def __init__(self, p: Page, text: str):
-        self._p = p
-        self._text = text
-        lines = simpleSplit(text, p.regular, _DECLARATION_SIZE, _DECLARATION_WIDTH)
-        self.depth = max(len(lines) - 1, 0) * _DECLARATION_LEADING
-
-    def draw(self, first_baseline: float) -> None:
-        self._p.paragraph(_LEFT_COL, first_baseline, _DECLARATION_WIDTH, self._text,
-                          self._p.regular, _DECLARATION_SIZE, _DECLARATION_LEADING)
+def _body(p: Page, corpo: dict | None):
+    """Texto formatado do Escritório → blocos do corpo, no estilo da Declaração."""
+    return body_paragraphs(p, corpo, x=_LEFT_COL, width=_DECLARATION_WIDTH,
+                           size=_DECLARATION_SIZE, leading=_DECLARATION_LEADING)
 
 
-def _draw(p: Page, timbre, declarante, declaracao, generated_at, total) -> int:
+def _draw(p: Page, timbre, declarante, secoes, generated_at, total) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
     _title(p)
@@ -139,16 +142,13 @@ def _draw(p: Page, timbre, declarante, declaracao, generated_at, total) -> int:
         draw_title=_title, draw_footer=_footer,
     )
 
-    # Régua 2 + texto do Escritório: a régua nunca fica sozinha no fim de uma
-    # página. Texto vazio: a régua e o espaço do corpo ficam, sem parágrafo.
-    flow.section(
-        _AUTHOR_TO_RULE,
-        lambda y: p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH),
-        _RULE_TO_DECLARATION,
-        [_DeclarationParagraph(p, t) for t in text_paragraphs(declaracao)],
-        _DECLARATION_LEADING + _PARAGRAPH_GAP,
-        empty_depth=_RULE_TO_DECLARATION,
-    )
+    # Régua 2 + Seções do Escritório: a régua vai no bloco da 1ª Seção e nunca
+    # fica sozinha no fim de uma página. Sem Seções: a régua e o espaço do
+    # corpo ficam, sem parágrafo.
+    draw_secoes(flow, secoes, _SECOES, partial(_body, p),
+                gap=_AUTHOR_TO_RULE,
+                lead=lambda y: p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH),
+                lead_depth=_RULE_TO_DECLARATION)
 
     date_line = f"{PLACE}, {generated_at.strftime(_DATE_FORMAT)}"
     flow.block(_DECLARATION_TO_DATE, 0,
@@ -168,14 +168,14 @@ def _draw(p: Page, timbre, declarante, declaracao, generated_at, total) -> int:
 def generate_declaracao_hipossuficiencia(
     timbre: TimbreEscritorio,
     declarante: DadosDeclarante,
-    declaracao: str | None,
+    secoes: Sequence[Secao],
     generated_at: datetime,
 ) -> bytes:
-    """Timbre + declarante + texto da declaração do Escritório + data/hora (com fuso) → PDF."""
+    """Timbre + declarante + Seções do Escritório + data/hora (com fuso) → PDF."""
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
         TITLE.title(), fonts,
-        lambda p, total: _draw(p, timbre, declarante, declaracao, generated_at, total),
+        lambda p, total: _draw(p, timbre, declarante, secoes, generated_at, total),
     )
 

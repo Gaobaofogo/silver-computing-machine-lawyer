@@ -24,6 +24,9 @@ The Apple design language guides layout, spacing and component behaviour. The **
 | `text`, `muted` | `--color-text`, `--color-muted` | body text, de-emphasised text |
 | `border` | `--color-border` | borders and dividers |
 | `overlay` | `--color-overlay` | modal backdrop (`bg-overlay/50`) |
+| `doc-preto`, `doc-vermelho-escuro`, `doc-azul-escuro`, `doc-verde-escuro` | `--color-doc-preto`… | texto formatado palette only (`fields/textoFormatado.ts`): same values as `CORES` in `services/texto_formatado.py`, which saves and prints them; not for UI chrome |
+
+Font sizes `text-doc-pequeno`, `text-doc-grande`, `text-doc-titulo` (`0.82em`, `1.24em`, `1.44em`, in `tailwind.config.js` `fontSize`) are the texto formatado sizes relative to the editor's "Normal" text (8, 12 and 14 pt against 9.7 pt in the PDF); like the `doc-*` colours, use them only inside the texto formatado editor.
 
 Radii: `rounded-sm`, `rounded`, `rounded-md`, `rounded-lg`, `rounded-xl` map to `--radius-sm`, `--radius`, `--radius-md`, `--radius-lg`, `--radius-xl`.
 

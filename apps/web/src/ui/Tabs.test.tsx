@@ -56,4 +56,20 @@ describe('Tabs', () => {
     rerender(<Tabs label="Seções" tabs={TABS} value="dados" onValueChange={(id) => changes.push(id)} />);
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Painel de dados');
   });
+
+  test('aba desabilitada aparece, não é selecionável e não tem painel', () => {
+    const changes: string[] = [];
+    render(
+      <Tabs
+        label="Seções"
+        tabs={TABS.map((tab) => ({ ...tab, disabled: true }))}
+        onValueChange={(id) => changes.push(id)}
+      />,
+    );
+
+    expect(screen.getByRole('tab', { name: 'Movimentações' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    expect(changes).toEqual([]);
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+  });
 });

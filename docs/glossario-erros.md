@@ -8,6 +8,15 @@ semântica de cada um. Criado pela issue 04c (flag `ativo` no `User`).
 - `401` = problema de autenticação (a credencial apresentada não é válida).
 - `403` = problema de autorização (a credencial é válida, mas o acesso é recusado).
 - `404` = recurso inexistente/invisível (usado também como anti-enumeração em tenant).
+- Grafia do `detail`: os 404 das rotas de cadastro seguem o padrão curto sem
+  acento `<recurso> nao encontrado` (ex.: `escritorio nao encontrado`); as
+  mensagens que a tela mostra ao usuário para ele corrigir o que enviou (422 de
+  regra ou de validação) e as dos relatórios levam acento (ex.: `cliente não
+  encontrado no escritório`).
+- Erros de validação do Pydantic (`422`) vêm como lista: `{"detail": [{"loc":
+  [...], "msg": "<mensagem>", ...}]}`; a tela mostra as `msg` com
+  `apiErrorMessage` de `apps/web/src/lib/api.ts`, que pode prefixá-las com um
+  rótulo tirado do `loc` (ex.: `Seção 3: ...`).
 
 ## Telas de lista (frontend)
 
@@ -207,3 +216,26 @@ semanticamente inválida — `422`. A mesma mensagem cobre "inexistente" e "de
 outro escritório", para não revelar dados de outros tenants (ADR-0008). As
 checagens rodam depois da checagem de permissão do valor da causa, então o 403
 da assistente continua tendo precedência.
+
+## Documentos do Escritório (Seções)
+
+Rotas `GET` e `PUT /escritorios/{id}/documentos/{documento}` (só admin; spec
+`docs/specs/escritorio-secoes-dos-documentos.md`, ADR-0014). `documento` é
+`declaracao-hipossuficiencia`, `procuracao` ou `contrato`. Um `422` no `PUT`
+não altera o que estava salvo.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
+| 404 | `documento nao encontrado` | `documento` fora dos três acima | Recurso inexistente |
+| 404 | `escritorio nao encontrado` | Escritório inexistente ou `id` fora do formato UUID | Recurso inexistente |
+| 422 | `contratado só é aceito no documento contrato` | `contratado` enviado para a Declaração ou a Procuração | Requisição semanticamente inválida |
+| 422 | `msg`: `no máximo 50 Seções por documento` | Mais de 50 Seções (`loc`: `["body", "secoes"]`) | Validação do corpo |
+| 422 | `msg`: `título da Seção acima de 200 caracteres` | Título aparado com mais de 200 caracteres (`loc`: `["body", "secoes", i, "titulo"]`) | Validação do corpo |
+| 422 | `msg`: `corpo da Seção acima de 200 KB` / `contratado acima de 200 KB` | JSON serializado do corpo (ou do CONTRATADO) acima de 200 KB | Validação do corpo |
+| 422 | `msg`: `Seção sem título ou corpo` | Seção com título em branco e corpo sem conteúdo visível (`loc`: `["body", "secoes", i]`) | Validação do corpo |
+| 422 | `msg`: `texto formatado inválido: <motivo>` | Corpo ou CONTRATADO fora da allowlist do texto formatado (nó, marca, atributo, cor ou tamanho não permitidos; lista com mais de 3 níveis; tabela mal formada) | Validação do corpo |
+
+As `msg` de validação vêm sem o prefixo `Value error, ` do Pydantic. A aba do
+documento mostra cada uma prefixada pela Seção do `loc` (`Seção 3: Seção sem
+título ou corpo`); as demais saem como vieram.

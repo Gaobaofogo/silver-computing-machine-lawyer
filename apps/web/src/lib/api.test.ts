@@ -50,6 +50,16 @@ describe('apiErrorMessage', () => {
     const err = new ApiError(422, { detail: [{ msg: 'campo A inválido' }, { loc: ['b'] }, { msg: 'campo B inválido' }] });
     expect(apiErrorMessage(err, 'x')).toBe('campo A inválido; campo B inválido');
   });
+  it('prefixa a msg com o rótulo que `labelOf` dá ao `loc` do erro', () => {
+    const err = new ApiError(422, {
+      detail: [
+        { msg: 'sem corpo', loc: ['body', 'itens', 2] },
+        { msg: 'acima do limite', loc: ['body', 'total'] },
+      ],
+    });
+    const labelOf = (loc: readonly unknown[]) => (typeof loc[2] === 'number' ? `Item ${loc[2] + 1}` : null);
+    expect(apiErrorMessage(err, 'x', labelOf)).toBe('Item 3: sem corpo; acima do limite');
+  });
   it('cai no fallback sem detail utilizável', () => {
     expect(apiErrorMessage(new ApiError(500, null), 'Erro genérico')).toBe('Erro genérico');
     expect(apiErrorMessage(new Error('boom'), 'Erro genérico')).toBe('Erro genérico');

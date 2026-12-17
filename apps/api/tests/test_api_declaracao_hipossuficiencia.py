@@ -15,8 +15,9 @@ from sqlmodel import Session
 from apps.api.src.auth.dependencies import current_user
 from apps.api.src.infra import database
 from apps.api.src.main import app
+from apps.api.tests._secoes import semear_secoes
 from apps.api.src.models.cliente import Cliente
-from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.escritorio import DocumentoEscritorio, Escritorio
 
 ESCRITORIO_A = "00000000-0000-0000-0000-0000000000a1"
 ESCRITORIO_B = "00000000-0000-0000-0000-0000000000b2"
@@ -43,7 +44,6 @@ def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone,
                      declaracao_hipossuficiencia=DECLARACAO):
     with Session(database.engine) as s:
         s.add(Escritorio(
-            declaracao_hipossuficiencia=declaracao_hipossuficiencia,
             escritorio_id=UUID(escritorio_id),
             razao_social=f"{nome_fantasia} Ltda",
             nome_fantasia=nome_fantasia,
@@ -54,6 +54,7 @@ def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone,
             responsavel_id=UUID("00000000-0000-0000-0000-000000000001"),
         ))
         s.commit()
+    semear_secoes(escritorio_id, declaracao_hipossuficiencia=declaracao_hipossuficiencia)
 
 
 def _login_como(escritorio_id):
@@ -542,3 +543,122 @@ def test_regua_apos_a_ficha_acompanha_a_declaracao_na_quebra_de_pagina(client):
     ]
     assert reguas_acima, "régua 2 ficou sozinha na página anterior"
     assert 0 < y_decl - max(reguas_acima) < 60
+
+
+# --- Ticket esd-09: listas no texto formatado -------------------------------
+
+def _lista_numerada(n):
+    return {"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "Declaro ainda que:"}]},
+        {"type": "orderedList", "attrs": {"start": 1, "type": None}, "content": [
+            {"type": "listItem", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": f"Item numero {i} da lista"}]},
+            ]}
+            for i in range(1, n + 1)
+        ]},
+    ]}
+
+
+def test_lista_longa_continua_na_segunda_pagina_com_todos_os_itens_numerados_e_recuados(client):
+    with Session(database.engine) as s:
+        escritorio = s.get(Escritorio, UUID(ESCRITORIO_A))
+        database.update_secoes_documento(
+            s, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA, [(None, _lista_numerada(60))])
+    cid = _criar_cliente(client, _cliente_referencia())
+
+    r = client.get(f"/reports/hipossufencia/{cid}")
+
+    assert r.status_code == 200, r.text
+    assert len(PdfReader(io.BytesIO(r.content)).pages) >= 2
+    trechos = _trechos(r.content)
+    itens = {t: (n, x) for n, _, x, t in trechos if t.startswith("Item numero")}
+    assert sorted(itens) == sorted(f"Item numero {i} da lista" for i in range(1, 61))
+    assert itens["Item numero 1 da lista"][0] == 1
+    assert itens["Item numero 60 da lista"][0] >= 2
+    numeros = {t for _, _, _, t in trechos}
+    assert {f"{i}." for i in range(1, 61)} <= numeros
+    (x_paragrafo,) = {x for _, _, x, t in trechos if t == "Declaro ainda que:"}
+    assert all(x > x_paragrafo for _, x in itens.values())
+
+
+# --- Ticket esd-10: tabelas no texto formatado ------------------------------
+
+def _tabela_longa(n):
+    def celula(texto):
+        return {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": None},
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": texto}]}]}
+
+    return {"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "Tabela de bens:"}]},
+        {"type": "table", "content": [
+            {"type": "tableRow", "content": [celula(f"Bem numero {i}"), celula(f"Valor {i}")]}
+            for i in range(1, n + 1)
+        ]},
+        {"type": "paragraph", "content": [{"type": "text", "text": "Fim da tabela."}]},
+    ]}
+
+
+def test_tabela_longa_continua_na_segunda_pagina_com_todas_as_linhas_inteiras_e_coladas(client):
+    with Session(database.engine) as s:
+        escritorio = s.get(Escritorio, UUID(ESCRITORIO_A))
+        database.update_secoes_documento(
+            s, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA, [(None, _tabela_longa(45))])
+    cid = _criar_cliente(client, _cliente_referencia())
+
+    r = client.get(f"/reports/hipossufencia/{cid}")
+
+    assert r.status_code == 200, r.text
+    assert len(PdfReader(io.BytesIO(r.content)).pages) >= 2
+    trechos = _trechos(r.content)
+    bens = {t: (n, y, x) for n, y, x, t in trechos if t.startswith("Bem numero")}
+    valores = {t: (n, y, x) for n, y, x, t in trechos if t.startswith("Valor ")}
+    assert sorted(bens) == sorted(f"Bem numero {i}" for i in range(1, 46))
+    assert sorted(valores) == sorted(f"Valor {i}" for i in range(1, 46))
+    assert bens["Bem numero 1"][0] == 1
+    assert bens["Bem numero 45"][0] >= 2
+    for i in range(1, 46):
+        (pagina, y, x_bem), (pagina_valor, y_valor, x_valor) = bens[f"Bem numero {i}"], valores[f"Valor {i}"]
+        # Linha inteira numa só página, acima do rodapé, células lado a lado.
+        assert pagina == pagina_valor and y == pytest.approx(y_valor)
+        assert y < 790
+        assert x_valor > x_bem
+    # Linhas coladas: na mesma página, uma linha de texto (12) + respiro de cima e de baixo (3 + 3).
+    for i in range(1, 45):
+        (pagina, y, _), (proxima_pagina, proximo_y, _) = bens[f"Bem numero {i}"], bens[f"Bem numero {i + 1}"]
+        if pagina == proxima_pagina:
+            assert proximo_y - y == pytest.approx(18, abs=0.1)
+    assert _y_de(trechos, "Fim da tabela.") > 0
+
+
+def _tabela_de_uma_linha_alta(n):
+    """Uma tabela de uma só linha cuja 1ª célula tem `n` parágrafos: mais alta que a página."""
+    def celula(*textos):
+        return {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": None},
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}
+                            for t in textos]}
+
+    return {"type": "doc", "content": [
+        {"type": "table", "content": [{"type": "tableRow", "content": [
+            celula(*[f"Linha alta {i}" for i in range(1, n + 1)]), celula("Coluna B")]}]},
+        {"type": "paragraph", "content": [{"type": "text", "text": "Fim da tabela."}]},
+    ]}
+
+
+def test_linha_de_tabela_mais_alta_que_a_pagina_se_divide_sem_passar_do_rodape(client):
+    with Session(database.engine) as s:
+        escritorio = s.get(Escritorio, UUID(ESCRITORIO_A))
+        database.update_secoes_documento(
+            s, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA,
+            [(None, _tabela_de_uma_linha_alta(100))])
+    cid = _criar_cliente(client, _cliente_referencia())
+
+    r = client.get(f"/reports/hipossufencia/{cid}")
+
+    assert r.status_code == 200, r.text
+    trechos = _trechos(r.content)
+    linhas = {t: (n, y) for n, y, _, t in trechos if t.startswith("Linha alta")}
+    assert sorted(linhas) == sorted(f"Linha alta {i}" for i in range(1, 101))
+    # Nenhuma linha passa da última linha base utilizável (790), acima do rodapé.
+    assert all(y <= 790 for _, y in linhas.values()), max(y for _, y in linhas.values())
+    assert len({n for n, _ in linhas.values()}) >= 2
+    assert _y_de(trechos, "Fim da tabela.") <= 790
