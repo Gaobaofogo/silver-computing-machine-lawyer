@@ -7,11 +7,12 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
-import type { Office, Vinculo } from '../../contexts/OfficeContext';
+import type { Vinculo } from '../../contexts/OfficeContext';
 import { SelectField } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
+import { OfficeName, type ActiveOffice } from './activeOffice';
 
 interface FormValues { role: Vinculo['role'] }
 
@@ -23,7 +24,7 @@ const FORM_ID = 'vincular-usuario-form';
 
 export interface VincularUsuarioModalProps {
   user: UserOut;
-  office: Office;
+  office: ActiveOffice;
   /** Chamado com o Vínculo criado; quem abre o diálogo o fecha e atualiza a tabela. */
   onSuccess: (vinculo: Vinculo) => void;
   onCancel: () => void;
@@ -40,7 +41,7 @@ export const VincularUsuarioModal: React.FC<VincularUsuarioModalProps> = ({ user
       apiFetch<{ vinculo: Vinculo }>('/vinculos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: user.user_id, escritorio_id: office.escritorio_id, role }),
+        body: JSON.stringify({ user_id: user.user_id, escritorio_id: office.id, role }),
       }),
     onSuccess: ({ vinculo }) => { toast.success('Vínculo criado.'); onSuccess(vinculo); },
     onError: (e) => setApiError(apiErrorMessage(e, 'Erro ao vincular usuário.')),
@@ -71,7 +72,7 @@ export const VincularUsuarioModal: React.FC<VincularUsuarioModalProps> = ({ user
       <FormProvider {...form}>
         <form id={FORM_ID} aria-label="Vincular usuário" noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
           <p className="text-sm">
-            {user.nome} ({user.login}) será vinculado ao escritório <strong>{office.nome_fantasia}</strong>.
+            {user.nome} ({user.login}) será vinculado ao escritório <OfficeName office={office} />.
           </p>
           <SelectField name="role" id="vincular-usuario-role" label="Papel" options={ROLE_OPTIONS} />
           {apiError && <p role="alert" className="text-error text-sm">{apiError}</p>}

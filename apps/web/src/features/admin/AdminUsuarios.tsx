@@ -4,7 +4,7 @@ import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import { formatDate, VINCULO_PAPEL_LABEL } from '../../lib/format';
-import { useCurrentOffice, type Vinculo } from '../../contexts/OfficeContext';
+import type { Vinculo } from '../../contexts/OfficeContext';
 import type { ResetSenhaResponse } from '../../types/api';
 import { controlClass } from '../../fields';
 import { Badge } from '../../ui/Badge';
@@ -15,6 +15,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
 import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
+import { OfficeName, useActiveOffice } from './activeOffice';
 import { NovoUsuarioModal } from './NovoUsuarioModal';
 import { VincularUsuarioModal } from './VincularUsuarioModal';
 import { useVinculosEscritorio } from './useVinculosEscritorio';
@@ -50,8 +51,8 @@ export const AdminUsuarios: React.FC = () => {
   const [novoAberto, setNovoAberto] = useState(false);
   const [vinculando, setVinculando] = useState<UserOut | null>(null);
 
-  const { currentOffice } = useCurrentOffice();
-  const vinculos = useVinculosEscritorio(currentOffice?.escritorio_id ?? null);
+  const office = useActiveOffice();
+  const vinculos = useVinculosEscritorio(office?.id ?? null);
 
   const { status: vinculosStatus, vinculoDe } = vinculos;
   const matchesUser = useCallback((u: UserOut, { busca, vinculo }: Filtros) => {
@@ -112,9 +113,10 @@ export const AdminUsuarios: React.FC = () => {
     onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
   const pedirRemocao = async (u: UserOut, vinculo: Vinculo) => {
+    if (!office) return;
     const ok = await confirm({
       title: 'Remover vínculo?',
-      description: <>{u.nome} ({u.login}) perderá o acesso ao escritório <strong>{currentOffice?.nome_fantasia}</strong>.</>,
+      description: <>{u.nome} ({u.login}) perderá o acesso ao escritório <OfficeName office={office} />.</>,
       confirmLabel: 'Remover',
       destructive: true,
     });
@@ -146,8 +148,8 @@ export const AdminUsuarios: React.FC = () => {
     <section className="p-6 space-y-4">
       <h1 className="text-2xl font-bold text-primary">Usuários</h1>
       <p className="text-sm">
-        {currentOffice
-          ? <>Os vínculos são do escritório <strong>{currentOffice.nome_fantasia}</strong>.</>
+        {office
+          ? <>Os vínculos são do escritório <OfficeName office={office} />.</>
           : SEM_ESCRITORIO}
       </p>
       {senhaTemp && (
@@ -186,10 +188,10 @@ export const AdminUsuarios: React.FC = () => {
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
       {novoAberto && <NovoUsuarioModal onSuccess={onUsuarioCriado} onCancel={() => setNovoAberto(false)} />}
-      {vinculando && currentOffice && (
+      {vinculando && office && (
         <VincularUsuarioModal
           user={vinculando}
-          office={currentOffice}
+          office={office}
           onSuccess={(vinculo) => { setVinculando(null); vinculos.onCriado(vinculo); }}
           onCancel={() => setVinculando(null)}
         />
