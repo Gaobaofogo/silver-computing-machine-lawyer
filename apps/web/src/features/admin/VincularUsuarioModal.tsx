@@ -33,7 +33,7 @@ export const VincularUsuarioModal: React.FC<VincularUsuarioModalProps> = ({ user
   // O papel `admin` é global e não existe no Vínculo.
   const form = useForm<FormValues>({ defaultValues: { role: user.role === 'admin' ? 'advogado' : user.role } });
 
-  const vincular = useMutation({
+  const createVinculo = useMutation({
     mutationFn: ({ role }: FormValues) =>
       apiFetch<{ vinculo: Vinculo }>('/vinculos', {
         method: 'POST',
@@ -43,12 +43,12 @@ export const VincularUsuarioModal: React.FC<VincularUsuarioModalProps> = ({ user
     onSuccess: ({ vinculo }) => { toast.success('Vínculo criado.'); onSuccess(vinculo); },
     onError: (e) => setApiError(apiErrorMessage(e, 'Erro ao vincular usuário.')),
   });
-  const busy = vincular.isPending;
+  const busy = createVinculo.isPending;
 
   const onSubmit = (values: FormValues) => {
     if (busy) return;
     setApiError(null);
-    vincular.mutate(values);
+    createVinculo.mutate(values);
   };
 
   return (

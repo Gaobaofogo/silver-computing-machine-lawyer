@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
-import { formatDate, VINCULO_PAPEL_LABEL } from '../../lib/format';
+import { formatDate, VINCULO_PAPEL_LABEL, VINCULO_PAPEL_OPTIONS } from '../../lib/format';
 import type { Vinculo } from '../../contexts/OfficeContext';
 import type { ResetSenhaResponse } from '../../types/api';
 import { controlClass } from '../../fields';
@@ -24,21 +24,20 @@ const ENDPOINT = '/users';
 const FILTERS = ['busca', 'vinculo'] as const;
 type Filtros = EntityListFilters<(typeof FILTERS)[number]>;
 
-const SEM_ESCRITORIO = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
+const NO_OFFICE_NOTE = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
 
 /** Valores do filtro "Neste escritório" (chave `vinculo` do endereço); qualquer outro é "Todos". */
-const FILTROS_VINCULO: ReadonlyArray<{ value: string; label: string; aceita: (v: Vinculo | undefined) => boolean }> = [
-  { value: 'vinculados', label: 'Vinculados', aceita: (v) => v !== undefined },
-  { value: 'advogado', label: VINCULO_PAPEL_LABEL.advogado, aceita: (v) => v?.role === 'advogado' },
-  { value: 'assistente', label: VINCULO_PAPEL_LABEL.assistente, aceita: (v) => v?.role === 'assistente' },
-  { value: 'sem', label: 'Sem vínculo', aceita: (v) => v === undefined },
+const VINCULO_FILTERS: ReadonlyArray<{ value: string; label: string; accepts: (v: Vinculo | undefined) => boolean }> = [
+  { value: 'vinculados', label: 'Vinculados', accepts: (v) => v !== undefined },
+  ...VINCULO_PAPEL_OPTIONS.map(({ value, label }) => ({ value, label, accepts: (v: Vinculo | undefined) => v?.role === value })),
+  { value: 'sem', label: 'Sem vínculo', accepts: (v) => v === undefined },
 ];
-const filtroVinculoDe = (value: string) => FILTROS_VINCULO.find((f) => f.value === value);
+const findVinculoFilter = (value: string) => VINCULO_FILTERS.find((f) => f.value === value);
 
 const selectUsers = (body: { users: UserOut[] }) => body.users;
 
 /** Busca sem diferenciar maiúsculas no login ou no nome. */
-const matchesBusca = (u: UserOut, busca: string) => {
+const matchesSearch = (u: UserOut, busca: string) => {
   const q = busca.trim().toLowerCase();
   return !q || u.login.toLowerCase().includes(q) || u.nome.toLowerCase().includes(q);
 };
@@ -49,29 +48,29 @@ export const AdminUsuarios: React.FC = () => {
   const confirm = useConfirm();
   const [senhaTemp, setSenhaTemp] = useState<{ login: string; senha: string } | null>(null);
   const [novoAberto, setNovoAberto] = useState(false);
-  const [vinculando, setVinculando] = useState<UserOut | null>(null);
+  const [linkingUser, setLinkingUser] = useState<UserOut | null>(null);
 
   const office = useActiveOffice();
   const vinculos = useVinculosEscritorio(office?.id ?? null);
 
-  const { status: vinculosStatus, vinculoDe } = vinculos;
+  const { status: vinculosStatus, vinculoOf } = vinculos;
   const matchesUser = useCallback((u: UserOut, { busca, vinculo }: Filtros) => {
-    if (!matchesBusca(u, busca)) return false;
-    const filtro = filtroVinculoDe(vinculo);
-    if (!filtro || vinculosStatus === 'sem-escritorio') return true;
-    return vinculosStatus === 'pronto' ? filtro.aceita(vinculoDe(u.user_id)) : undefined;
-  }, [vinculosStatus, vinculoDe]);
+    if (!matchesSearch(u, busca)) return false;
+    const filter = findVinculoFilter(vinculo);
+    if (!filter || vinculosStatus === 'no-office') return true;
+    return vinculosStatus === 'ready' ? filter.accepts(vinculoOf(u.user_id)) : undefined;
+  }, [vinculosStatus, vinculoOf]);
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectUsers, mode: 'client', matches: matchesUser });
-  const filtroVinculo = (vinculos.status !== 'sem-escritorio' && filtroVinculoDe(list.filters.vinculo)?.value) || '';
+  const vinculoFilter = (vinculos.status !== 'no-office' && findVinculoFilter(list.filters.vinculo)?.value) || '';
   // Com o filtro ativo as linhas dependem dos Vínculos: sem eles, a tabela mostra o carregamento ou o erro.
-  const vinculosError = filtroVinculo && vinculos.status === 'erro' ? listLoadError(vinculos.error, 'vínculos') : null;
+  const vinculosError = vinculoFilter && vinculos.status === 'error' ? listLoadError(vinculos.error, 'vínculos') : null;
   const refetchUsers = () => {
     void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
     void qc.invalidateQueries({ queryKey: ['users'] });
   };
   const onUsuarioCriado = (vinculo: Vinculo | null) => {
     // O Vínculo primeiro: a linha nova já aparece vinculada.
-    if (vinculo) vinculos.onCriado(vinculo);
+    if (vinculo) vinculos.onCreated(vinculo);
     refetchUsers();
     setNovoAberto(false);
   };
@@ -87,10 +86,10 @@ export const AdminUsuarios: React.FC = () => {
     onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
 
-  const nesteEscritorio = (u: UserOut) => {
-    if (vinculos.status === 'carregando') return <span className="text-muted">Carregando…</span>;
-    if (vinculos.status !== 'pronto') return '—';
-    const vinculo = vinculos.vinculoDe(u.user_id);
+  const renderVinculo = (u: UserOut) => {
+    if (vinculos.status === 'loading') return <span className="text-muted">Carregando…</span>;
+    if (vinculos.status !== 'ready') return '—';
+    const vinculo = vinculos.vinculoOf(u.user_id);
     if (!vinculo) return <span className="text-muted">Sem vínculo</span>;
     return (
       <>
@@ -99,20 +98,20 @@ export const AdminUsuarios: React.FC = () => {
       </>
     );
   };
-  const acaoDeVinculo = (u: UserOut) => {
-    if (vinculos.status !== 'pronto') return null;
-    const vinculo = vinculos.vinculoDe(u.user_id);
+  const renderVinculoAction = (u: UserOut) => {
+    if (vinculos.status !== 'ready') return null;
+    const vinculo = vinculos.vinculoOf(u.user_id);
     return vinculo
-      ? <Button type="button" variant="danger" disabled={remover.isPending} onClick={() => void pedirRemocao(u, vinculo)}>Remover vínculo</Button>
-      : <Button type="button" variant="ghost" onClick={() => setVinculando(u)}>Vincular</Button>;
+      ? <Button type="button" variant="danger" disabled={removeVinculo.isPending} onClick={() => void confirmRemoval(u, vinculo)}>Remover vínculo</Button>
+      : <Button type="button" variant="ghost" onClick={() => setLinkingUser(u)}>Vincular</Button>;
   };
 
-  const remover = useMutation({
+  const removeVinculo = useMutation({
     mutationFn: (v: Vinculo) => apiFetch(`/vinculos/${encodeURIComponent(v.vinculo_id)}`, { method: 'DELETE' }),
-    onSuccess: (_r, v) => { toast.success('Vínculo removido.'); vinculos.onRemovido(v); },
+    onSuccess: (_r, v) => { toast.success('Vínculo removido.'); vinculos.onRemoved(v); },
     onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
-  const pedirRemocao = async (u: UserOut, vinculo: Vinculo) => {
+  const confirmRemoval = async (u: UserOut, vinculo: Vinculo) => {
     if (!office) return;
     const ok = await confirm({
       title: 'Remover vínculo?',
@@ -120,7 +119,7 @@ export const AdminUsuarios: React.FC = () => {
       confirmLabel: 'Remover',
       destructive: true,
     });
-    if (ok) remover.mutate(vinculo);
+    if (ok) removeVinculo.mutate(vinculo);
   };
 
   const columns: DataTableColumn<UserOut>[] = [
@@ -131,12 +130,12 @@ export const AdminUsuarios: React.FC = () => {
       header: 'Situação',
       cell: (u) => <Badge tone={u.ativo ? 'success' : 'neutral'}>{u.ativo ? 'Ativo' : 'Inativo'}</Badge>,
     },
-    { header: 'Neste escritório', cell: nesteEscritorio, className: 'whitespace-nowrap' },
+    { header: 'Neste escritório', cell: renderVinculo, className: 'whitespace-nowrap' },
     {
       header: 'Ações',
       cell: (u) => (
         <div className="flex gap-2">
-          {acaoDeVinculo(u)}
+          {renderVinculoAction(u)}
           <Button type="button" variant="ghost" onClick={() => desativar.mutate(u)}>Desativar</Button>
           <Button type="button" variant="ghost" onClick={() => resetar.mutate(u)}>Resetar senha</Button>
         </div>
@@ -150,7 +149,7 @@ export const AdminUsuarios: React.FC = () => {
       <p className="text-sm">
         {office
           ? <>Os vínculos são do escritório <OfficeName office={office} />.</>
-          : SEM_ESCRITORIO}
+          : NO_OFFICE_NOTE}
       </p>
       {senhaTemp && (
         <div role="status" className="border-2 border-warning bg-warning/10 p-3 rounded">
@@ -163,10 +162,10 @@ export const AdminUsuarios: React.FC = () => {
         <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
                value={list.filters.busca} onChange={(e) => list.setFilters({ busca: e.target.value }, { replace: true })} />
         <label className="flex flex-col text-sm font-medium text-muted">Neste escritório
-          <select className={controlClass} value={filtroVinculo} disabled={vinculos.status === 'sem-escritorio'}
+          <select className={controlClass} value={vinculoFilter} disabled={vinculos.status === 'no-office'}
                   onChange={(e) => list.setFilters({ vinculo: e.target.value }, { replace: true })}>
             <option value="">Todos</option>
-            {FILTROS_VINCULO.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            {VINCULO_FILTERS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <ClearFiltersButton onClick={list.clearFilters} />
@@ -174,7 +173,7 @@ export const AdminUsuarios: React.FC = () => {
       <div className="flex justify-end gap-2">
         <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Usuário</Button>
       </div>
-      {vinculos.status === 'erro' && (
+      {vinculos.status === 'error' && (
         <p role="alert" className="text-error text-sm p-2 bg-error/10 border border-error/30 rounded">Erro ao carregar vínculos.</p>
       )}
       <DataTable
@@ -182,18 +181,18 @@ export const AdminUsuarios: React.FC = () => {
         columns={columns}
         rows={list.rows}
         rowKey={(u) => u.user_id}
-        isLoading={list.isLoading || (filtroVinculo !== '' && vinculos.status === 'carregando')}
+        isLoading={list.isLoading || (vinculoFilter !== '' && vinculos.status === 'loading')}
         error={list.error ? listLoadError(list.error, 'usuários') : vinculosError}
         emptyState={<EmptyState title="Nenhum usuário encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
       {novoAberto && <NovoUsuarioModal onSuccess={onUsuarioCriado} onCancel={() => setNovoAberto(false)} />}
-      {vinculando && office && (
+      {linkingUser && office && (
         <VincularUsuarioModal
-          user={vinculando}
+          user={linkingUser}
           office={office}
-          onSuccess={(vinculo) => { setVinculando(null); vinculos.onCriado(vinculo); }}
-          onCancel={() => setVinculando(null)}
+          onSuccess={(vinculo) => { setLinkingUser(null); vinculos.onCreated(vinculo); }}
+          onCancel={() => setLinkingUser(null)}
         />
       )}
     </section>

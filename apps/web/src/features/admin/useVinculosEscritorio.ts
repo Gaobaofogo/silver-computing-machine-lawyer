@@ -10,17 +10,17 @@ import { useAuth } from '../auth/useAuth';
 
 interface VinculosResponse { vinculos: Vinculo[] }
 
-export type VinculosStatus = 'sem-escritorio' | 'carregando' | 'erro' | 'pronto';
+export type VinculosStatus = 'no-office' | 'loading' | 'error' | 'ready';
 
 export interface VinculosEscritorio {
   status: VinculosStatus;
   error: unknown;
-  /** Vínculo do usuário neste Escritório. Só responde com `status` "pronto". */
-  vinculoDe: (userId: string) => Vinculo | undefined;
+  /** Vínculo do usuário neste Escritório. Só responde com `status` "ready". */
+  vinculoOf: (userId: string) => Vinculo | undefined;
   /** Depois de criar um Vínculo na API: a linha muda na hora e os Vínculos são recarregados. */
-  onCriado: (vinculo: Vinculo) => void;
+  onCreated: (vinculo: Vinculo) => void;
   /** Depois de remover um Vínculo na API: idem. */
-  onRemovido: (vinculo: Vinculo) => void;
+  onRemoved: (vinculo: Vinculo) => void;
 }
 
 const queryKey = (escritorioId: string | null) => ['vinculos-escritorio', escritorioId];
@@ -40,27 +40,27 @@ export const useVinculosEscritorio = (escritorioId: string | null): VinculosEscr
   const qc = useQueryClient();
   const { user } = useAuth();
   const { refresh: refreshOffices } = useCurrentOffice();
-  const atualizar = (vinculo: Vinculo, change: (atuais: Vinculo[]) => Vinculo[]) => {
+  const applyChange = (vinculo: Vinculo, change: (current: Vinculo[]) => Vinculo[]) => {
     const key = queryKey(vinculo.escritorio_id);
-    qc.setQueryData<Vinculo[]>(key, (atuais) => atuais && change(atuais));
+    qc.setQueryData<Vinculo[]>(key, (current) => current && change(current));
     void qc.invalidateQueries({ queryKey: key });
     // O Vínculo do próprio admin também decide o seletor e o cartão da sidebar.
     if (vinculo.user_id === user?.user_id) void refreshOffices();
   };
-  const onCriado = (vinculo: Vinculo) => atualizar(vinculo, (atuais) => [...atuais, vinculo]);
-  const onRemovido = (vinculo: Vinculo) =>
-    atualizar(vinculo, (atuais) => atuais.filter((v) => v.vinculo_id !== vinculo.vinculo_id));
+  const onCreated = (vinculo: Vinculo) => applyChange(vinculo, (current) => [...current, vinculo]);
+  const onRemoved = (vinculo: Vinculo) =>
+    applyChange(vinculo, (current) => current.filter((v) => v.vinculo_id !== vinculo.vinculo_id));
 
-  let status: VinculosStatus = 'pronto';
-  if (escritorioId === null) status = 'sem-escritorio';
-  else if (query.isError) status = 'erro'; // também quando só a recarga falhou: os dados antigos podem estar errados
-  else if (query.isPending) status = 'carregando';
+  let status: VinculosStatus = 'ready';
+  if (escritorioId === null) status = 'no-office';
+  else if (query.isError) status = 'error'; // também quando só a recarga falhou: os dados antigos podem estar errados
+  else if (query.isPending) status = 'loading';
 
-  const porUsuario = useMemo(
-    () => new Map((status === 'pronto' ? query.data ?? [] : []).map((v) => [v.user_id, v])),
+  const byUser = useMemo(
+    () => new Map((status === 'ready' ? query.data ?? [] : []).map((v) => [v.user_id, v])),
     [status, query.data],
   );
-  const vinculoDe = useCallback((userId: string) => porUsuario.get(userId), [porUsuario]);
+  const vinculoOf = useCallback((userId: string) => byUser.get(userId), [byUser]);
 
-  return { status, error: query.error, vinculoDe, onCriado, onRemovido };
+  return { status, error: query.error, vinculoOf, onCreated, onRemoved };
 };
