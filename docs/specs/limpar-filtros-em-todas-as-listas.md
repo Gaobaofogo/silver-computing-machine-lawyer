@@ -57,13 +57,14 @@ Pages that get the button: **Clientes, Reclamados, Processos, Escritórios, Audi
 
 **Shared building block**
 
-- Extract the button that `ListToolbar` draws today into a small `ui/` building block (e.g. `ClearFiltersButton`) with a single `onClick` prop. It knows nothing about lists or URLs: label "Limpar filtros", `type="button"`, the same classes Movimentações uses today (theme tokens only, no hex or raw palette classes, per ADR-0011).
+- Extract the button that `ListToolbar` draws today into a small `ui/` building block (e.g. `ClearFiltersButton`) with a single `onClick` prop. It knows nothing about lists or URLs: label "Limpar filtros", `type="button"`, built on the base `Button` (so it keeps the visible focus ring) with a low-emphasis `subtle` variant that matches the look Movimentações had (theme tokens only, per ADR-0011).
+- Button colours come only from its variant: a colour class passed in `className` loses to the variant's in Tailwind's output order. Tones the app needs get their own variant: `subtle` ("Limpar filtros") and `danger` (Excluir/Remover outside a confirmation dialog, which were showing in the default text colour because of this).
 - `ListToolbar` uses that block. Today it repeats the same button in both branches of its "has active filters" check; after the change it draws the chips (when any) and then the button once. What it shows is unchanged.
 - `type="button"` matters: the button sits inside the "Filtros" `<form>` on most pages, and it must never act as that form's submit, so Enter in a text field keeps flushing pending edits (`filterFormProps`) and doesn't clear anything.
 
 **Behaviour (all pages)**
 
-- The click calls the page's `useEntityList().clearFilters({ replace: true })`, exactly as Movimentações does. That already: removes every name in the page's filter list from the URL (fields with no input, such as `processo_id` on Movimentações, included), drops `page`, cancels pending debounced edits, brings `filterInputs` back in step with the URL and replaces the history entry. No change to `useEntityList` is needed.
+- The click calls the page's `useEntityList().clearFilters()`, as Movimentações does. It: removes every name in the page's filter list from the URL (fields with no input, such as `processo_id` on Movimentações, included), drops `page`, cancels pending debounced edits, brings `filterInputs` back in step with the URL and always replaces the history entry. Every caller wanted replace, so `clearFilters` takes no options.
 - URL parameters that aren't in the page's filter list are untouched (`novo=1` on Processos).
 - The button is always visible and enabled, as on Movimentações. It isn't hidden or disabled when no filter is on.
 - Placement: last item of the page's filter row, aligned with the bottom of the fields like the rest of the row. On pages with a "Filtros" form it goes inside that form; on Usuários and Vínculos (no filter form) it sits next to the filter field.
@@ -74,7 +75,7 @@ Pages that get the button: **Clientes, Reclamados, Processos, Escritórios, Audi
 - **Usuários:** add the button next to "Filtrar usuários" (client-mode list, field reads `filters`).
 - **Vínculos:** add the button next to "Filtrar por papel", outside the "Vincular" form so it can't submit or reset it.
 - **Processos:** add the button at the end of the "Filtros" form. Two extra rules apply, because this page keeps its fields in a React Hook Form form and its pickers keep their own typed text:
-  - The form goes back to empty values and the "De/Até" range error is cleared, even when the URL had no filter to remove (e.g. the only thing on screen was an invalid range that never reached the URL). "Gerar PDF" is then disabled only by its usual rules (loading, no rows, download in progress).
+  - The form goes back to empty values and the "De/Até" range error is cleared. The existing URL → form sync does this: an invalid range always keeps its first-entered date in the URL, so clearing always changes the URL. "Gerar PDF" is then disabled only by its usual rules (loading, no rows, download in progress).
   - The Cliente and Reclamado pickers show an empty input afterwards, including text that was typed but never chosen. Today the Combobox only follows an external value change when its text still equals the old label. Pick the simplest way to reset them (e.g. remount the pickers when filters are cleared); the observable rule is what matters.
 - **Movimentações:** unchanged; it picks up the shared block through `ListToolbar`.
 
@@ -94,7 +95,7 @@ Good tests check what the user sees and what goes over the network: field values
 - Vínculos only: values typed in the "Vincular" form survive the click.
 - Pressing Enter in a filter text field doesn't clear the filters (one page is enough, e.g. Clientes).
 
-**Shared block:** covered by the existing `ListToolbar.test.tsx` (button present with and without chips, click calls the handler) and by the Movimentações suite, which must stay green. No separate test for the block, and no new `useEntityList` tests: `clearFilters` with `{ replace: true }` is already covered by `useEntityList.test.tsx`.
+**Shared block:** covered by the existing `ListToolbar.test.tsx` (button present with and without chips, click calls the handler), the Movimentações suite, and one test of its own: clicking it inside a form never submits that form (jsdom submits on a submit-type button click, so this catches a lost `type="button"`). `Button.test.tsx` checks that `danger` and `subtle` carry no competing neutral colour classes. `useEntityList.test.tsx` checks that `clearFilters()` replaces the history entry.
 
 ## Out of Scope
 

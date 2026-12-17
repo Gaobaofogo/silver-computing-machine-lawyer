@@ -23,7 +23,6 @@ const ENDPOINT = '/processos';
 /** Filters kept in the URL; each name is also a `GET /processos` parameter. */
 const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
-const EMPTY_FILTERS = Object.fromEntries(FILTERS.map((name) => [name, ''])) as Filtros;
 
 const REPORT_ENDPOINT = '/reports/processos';
 
@@ -69,13 +68,12 @@ export const ProcessoList: React.FC = () => {
     return () => subscription.unsubscribe();
   }, [form, setFilters]);
 
-  // "Limpar filtros": the form is reset here (with its De > Até error), not only by the
-  // URL effect, since an invalid range never reaches the URL. The pickers keep their own
-  // typed text, so a new key remounts them empty.
+  // "Limpar filtros": the URL → form effect above empties the fields and the De > Até
+  // error (an invalid range always keeps its first date in the URL, so clearing changes
+  // the URL). The pickers keep their own typed text, so a new key remounts them empty.
   const [pickersKey, setPickersKey] = useState(0);
   const clearAllFilters = () => {
     list.clearFilters();
-    form.reset(EMPTY_FILTERS);
     setPickersKey((k) => k + 1);
   };
 
