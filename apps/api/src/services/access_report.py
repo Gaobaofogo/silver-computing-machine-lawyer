@@ -352,6 +352,8 @@ class BaselineFlowable:
         self._ascent = style.fontSize if style is not None else 0
         self.depth = self._height - (style.leading if style is not None else 0)
         self.gap_before = style.leading if getattr(flowable, "continua_tabela", False) else None
+        # Quebra de página manual: o `Flow` não a desenha, fecha a página.
+        self.quebra_pagina = getattr(flowable, "quebra_pagina", False)
 
     def draw(self, first_baseline: float) -> None:
         top = first_baseline - self._ascent
@@ -392,6 +394,7 @@ class FlowParagraph(Protocol):
 
     depth: float  # extensão abaixo da primeira linha base
     gap_before: float | None  # espaço até o bloco anterior; None: o do layout
+    quebra_pagina: bool  # quebra de página manual: `Flow.break_page` em vez de desenhar
 
     def draw(self, first_baseline: float) -> None: ...
 
@@ -418,6 +421,8 @@ class Flow:
         # True enquanto o bloco atual (o último passado a `block`) abriu uma
         # página de continuação; já vale dentro de `draw(y)`.
         self.opened_page = False
+        # Quebra de página manual à espera do próximo bloco (`break_page`).
+        self._break_pending = False
 
     def close_page(self) -> None:
         self._draw_footer(self.p, self.page, self.total)
@@ -430,7 +435,8 @@ class Flow:
         Devolve (e expõe em `opened_page`, já durante `draw`) se o bloco abriu
         uma página de continuação."""
         y = self.y + gap
-        self.opened_page = y + height > self._content_limit_y
+        self.opened_page = self._break_pending or y + height > self._content_limit_y
+        self._break_pending = False
         if self.opened_page:
             self.close_page()
             self.page += 1
@@ -441,6 +447,14 @@ class Flow:
         self.y = y + height
         return self.opened_page
 
+    def break_page(self) -> None:
+        """Quebra de página manual: o próximo bloco abre uma página de continuação.
+
+        A quebra só vale quando chega o próximo bloco: quebras seguidas valem
+        uma só, e uma quebra sem nada depois não deixa página em branco.
+        """
+        self._break_pending = True
+
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
                 empty_depth: float = 0,
@@ -449,7 +463,9 @@ class Flow:
         """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
         (ou o `gap_before` do parágrafo) abaixo do anterior. Uma tabela chega
-        como um parágrafo por linha: a página só quebra entre linhas.
+        como um parágrafo por linha: a página só quebra entre linhas. Uma
+        quebra de página manual (`quebra_pagina`) vira `break_page`; no início
+        do corpo, leva a seção inteira à página seguinte.
 
         `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
         a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
@@ -459,26 +475,40 @@ class Flow:
         `closing_gap` abaixo da última linha base, no mesmo bloco do último
         parágrafo (ou do título), para nunca abrir uma página sozinho.
         """
-        first, *rest = paragraphs or [None]
+        paragraphs = list(paragraphs)
+        # Quebra de página no início do corpo leva a seção inteira, com o
+        # título, à página seguinte.
+        while paragraphs and paragraphs[0].quebra_pagina:
+            paragraphs.pop(0)
+            self.break_page()
+        first = paragraphs.pop(0) if paragraphs else None
 
         def head(y):
             heading(y)
             if first is not None:
                 first.draw(y + body_offset)
 
-        blocks = [(gap, body_offset + first.depth if first is not None else empty_depth, head)]
-        blocks += [(paragraph_gap if paragraph.gap_before is None else paragraph.gap_before,
-                    paragraph.depth, paragraph.draw) for paragraph in rest]
+        # Blocos a desenhar; None marca uma quebra de página manual.
+        blocks: list[tuple[float, float, Callable[[float], object]] | None] = [
+            (gap, body_offset + first.depth if first is not None else empty_depth, head)]
+        blocks += [None if paragraph.quebra_pagina else
+                   (paragraph_gap if paragraph.gap_before is None else paragraph.gap_before,
+                    paragraph.depth, paragraph.draw) for paragraph in paragraphs]
         if draw_closing is not None:
-            last_gap, last_depth, draw_last = blocks[-1]
+            # O fecho vai com o último bloco desenhado, antes de qualquer quebra final.
+            last = max(i for i, block in enumerate(blocks) if block is not None)
+            last_gap, last_depth, draw_last = blocks[last]
 
             def last_with_closing(y):
                 draw_last(y)
                 draw_closing(y + last_depth + closing_gap)
 
-            blocks[-1] = (last_gap, last_depth + closing_gap, last_with_closing)
-        for block_gap, depth, draw in blocks:
-            self.block(block_gap, depth, draw)
+            blocks[last] = (last_gap, last_depth + closing_gap, last_with_closing)
+        for block in blocks:
+            if block is None:
+                self.break_page()
+            else:
+                self.block(*block)
 
 
 @dataclass(frozen=True)

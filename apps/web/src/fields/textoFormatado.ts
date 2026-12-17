@@ -1,4 +1,4 @@
-import { Extension, type Extensions, type JSONContent } from '@tiptap/react';
+import { Extension, Node, type Extensions, type JSONContent } from '@tiptap/react';
 import type { Node as NoDoEditor } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
@@ -135,21 +135,48 @@ const CelulaDaTabela = TableCell.extend({
 
 const LinhaDaTabela = TableRow.extend({ content: 'tableCell+' });
 
-/** Tabela só no topo do documento: nunca dentro de lista (nem de outra tabela). */
-const tabelaForaDoTopo = (doc: NoDoEditor): boolean => {
+/**
+ * Quebra de página manual (nó `pageBreak`, espelho do backend): sem atributos
+ * nem conteúdo. No PDF fecha a página e segue na de continuação; no editor é um
+ * marcador visível "Quebra de página".
+ */
+const QuebraDePagina = Node.create({
+  name: 'pageBreak',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  parseHTML() {
+    return [{ tag: 'div[data-quebra-de-pagina]' }];
+  },
+  renderHTML() {
+    return [
+      'div',
+      {
+        'data-quebra-de-pagina': '',
+        class: 'my-2 select-none border-t border-dashed border-border pt-1 text-center text-xs text-muted',
+      },
+      'Quebra de página',
+    ];
+  },
+});
+
+/** Nós só permitidos no topo do documento: nunca dentro de lista nem de tabela. */
+const NOS_SO_NO_TOPO = new Set(['table', 'pageBreak']);
+
+const noForaDoTopo = (doc: NoDoEditor): boolean => {
   let fora = false;
   doc.descendants((no, _pos, pai) => {
-    if (no.type.name === 'table' && pai !== doc) fora = true;
+    if (NOS_SO_NO_TOPO.has(no.type.name) && pai !== doc) fora = true;
     return !fora;
   });
   return fora;
 };
 
-/** Recusa toda mudança que poria uma tabela fora do topo (inserir numa lista, colar). */
-const TabelaSoNoTopo = Extension.create({
-  name: 'tabelaSoNoTopo',
+/** Recusa toda mudança que poria uma tabela ou quebra de página fora do topo (inserir numa lista, colar). */
+const SoNoTopo = Extension.create({
+  name: 'soNoTopo',
   addProseMirrorPlugins() {
-    return [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !tabelaForaDoTopo(tr.doc) })];
+    return [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !noForaDoTopo(tr.doc) })];
   },
 });
 
@@ -159,8 +186,8 @@ const TabelaSoNoTopo = Extension.create({
  * descarta o resto. Hoje: parágrafos (alinhados; padrão justificado), quebras de
  * linha, listas com marcadores e numeradas (até 3 níveis; Tab/Shift+Tab mudam o
  * nível), as marcas negrito, itálico, sublinhado, tachado e realce (só amarelo,
- * sem cor no JSON), a marca `textStyle` com tamanho e cor (tokens acima) e
- * tabelas simples (acima). Cada nova formatação entra aqui (extensão) e na barra
+ * sem cor no JSON), a marca `textStyle` com tamanho e cor (tokens acima),
+ * tabelas simples e a quebra de página (acima; ambas só no topo). Cada nova formatação entra aqui (extensão) e na barra
  * do campo (`RichTextToolbar.tsx`).
  */
 export const extensoesDoTextoFormatado = (): Extensions => [
@@ -180,5 +207,6 @@ export const extensoesDoTextoFormatado = (): Extensions => [
   Table.configure({ resizable: false, allowTableNodeSelection: false }),
   LinhaDaTabela,
   CelulaDaTabela,
-  TabelaSoNoTopo,
+  QuebraDePagina,
+  SoNoTopo,
 ];

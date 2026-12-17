@@ -118,6 +118,8 @@ const LISTAS: BotaoDaBarra[] = [
 ];
 
 const naTabela = (e: Editor) => e.isActive('table');
+/** Cursor no topo do documento: fora de lista e de tabela (onde cabem tabela e quebra de página). */
+const noTopo = (e: Editor) => !naTabela(e) && !e.isActive('bulletList') && !e.isActive('orderedList');
 const acaoDeTabela = (nome: string, rotulo: string, executar: AcaoDaBarra['executar']): AcaoDaBarra => ({
   nome,
   rotulo,
@@ -133,7 +135,7 @@ const TABELA: AcaoDaBarra[] = [
   {
     nome: 'Inserir tabela',
     rotulo: '⊞',
-    disponivel: (e) => !naTabela(e) && !e.isActive('bulletList') && !e.isActive('orderedList'),
+    disponivel: noTopo,
     executar: (c) => c.insertTable({ rows: 2, cols: 2, withHeaderRow: false }),
   },
   acaoDeTabela('Adicionar linha abaixo', '+≡', (c) => c.addRowAfter()),
@@ -143,12 +145,22 @@ const TABELA: AcaoDaBarra[] = [
   acaoDeTabela('Excluir tabela', '⊠', (c) => c.deleteTable()),
 ];
 
+/** Quebra de página manual: só no topo do documento (fora de lista e de tabela). */
+const QUEBRA: AcaoDaBarra[] = [
+  {
+    nome: 'Quebra de página',
+    rotulo: '⤓',
+    disponivel: noTopo,
+    executar: (c) => c.insertContent({ type: 'pageBreak' }),
+  },
+];
+
 /**
  * Grupos de itens da barra, na ordem em que aparecem (separados visualmente).
- * Novas formatações (quebra de página) entram como novos grupos aqui: botões
+ * Novas formatações entram como novos grupos aqui: botões
  * (`BotaoDaBarra`), seletores (`SeletorDaBarra`) ou ações (`AcaoDaBarra`).
  */
-const GRUPOS: ItemDaBarra[][] = [MARCAS, ALINHAMENTO, TAMANHO_E_COR, LISTAS, TABELA];
+const GRUPOS: ItemDaBarra[][] = [MARCAS, ALINHAMENTO, TAMANHO_E_COR, LISTAS, TABELA, QUEBRA];
 
 /** Barra de formatação do campo de texto formatado; os comandos agem sobre a seleção. */
 export function RichTextToolbar({ editor, label }: { editor: Editor | null; label: string }) {

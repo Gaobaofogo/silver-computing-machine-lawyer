@@ -11,6 +11,7 @@ from reportlab.platypus import Paragraph
 from apps.api.src.services.access_report import select_fonts
 from apps.api.src.services.texto_formatado import (
     Estilo,
+    QuebraDePagina,
     TextoFormatadoInvalido,
     from_plain_text,
     render,
@@ -570,5 +571,44 @@ def test_validate_tabela_sem_texto_e_conteudo_visivel():
     ],
 )
 def test_validate_recusa_tabela_fora_da_allowlist(corpo, mensagem):
+    with pytest.raises(TextoFormatadoInvalido, match=mensagem):
+        validate(corpo)
+
+
+# --- Quebra de página (ticket esd-11) ---------------------------------------
+
+QUEBRA = {"type": "pageBreak"}
+
+
+def test_render_quebra_de_pagina_da_um_bloco_que_fecha_a_pagina_entre_os_paragrafos():
+    corpo = _doc(_paragrafo(_texto("Antes")), QUEBRA, _paragrafo(_texto("Depois")))
+
+    assert validate(corpo) == corpo
+    antes, quebra, depois = render(corpo, _estilo())
+
+    assert antes.getPlainText() == "Antes" and depois.getPlainText() == "Depois"
+    assert isinstance(quebra, QuebraDePagina)
+
+
+def test_validate_quebra_de_pagina_sozinha_e_conteudo_visivel():
+    assert validate(_doc(QUEBRA)) == _doc(QUEBRA)
+
+
+@pytest.mark.parametrize(
+    ("corpo", "mensagem"),
+    [
+        (_doc(_paragrafo(_texto("x"), QUEBRA)), "nó 'pageBreak' não permitido em 'paragraph'"),
+        (_doc(_marcadores(_item(_paragrafo(_texto("x")), QUEBRA))),
+         "nó 'pageBreak' não permitido em 'listItem'"),
+        (_doc(_tabela(_linha(_celula(QUEBRA)))), "nó 'pageBreak' não permitido em 'tableCell'"),
+        (_doc({"type": "pageBreak", "attrs": {"tipo": "secao"}}),
+         "atributo 'tipo' inválido em 'pageBreak'"),
+        (_doc({"type": "pageBreak", "content": [_paragrafo(_texto("x"))]}),
+         "nó 'pageBreak' não pode ter conteúdo"),
+        (_doc({"type": "pageBreak", "marks": [{"type": "bold"}]}),
+         "marcas não permitidas em 'pageBreak'"),
+    ],
+)
+def test_validate_recusa_quebra_de_pagina_fora_da_allowlist(corpo, mensagem):
     with pytest.raises(TextoFormatadoInvalido, match=mensagem):
         validate(corpo)
