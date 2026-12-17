@@ -163,3 +163,21 @@ def test_secao_com_marcas_inline_emite_e_o_texto_sai_no_pdf(ids, documento):
     linhas = _linhas(documento, *ids)
 
     assert "Parte em negrito e realce." in linhas
+
+
+@pytest.mark.parametrize("documento", ["declaracao-hipossuficiencia", "procuracao", "contrato"])
+def test_secao_alinhada_com_tamanho_e_cor_emite_e_o_texto_sai_no_pdf(ids, documento):
+    corpo = {"type": "doc", "content": [
+        {"type": "paragraph", "attrs": {"textAlign": "center"}, "content": [
+            {"type": "text", "text": "Aviso", "marks": [
+                {"type": "textStyle", "attrs": {"fontSize": "titulo", "color": "#8b0000"}}]}]},
+        {"type": "paragraph", "attrs": {"textAlign": "right"}, "content": [
+            {"type": "text", "text": "Nota pequena.", "marks": [
+                {"type": "textStyle", "attrs": {"fontSize": "pequeno", "color": "#006400"}}]}]},
+    ]}
+    _salva(ESCRITORIO_A, documento, [{"titulo": "Avisos", "corpo": corpo}])
+
+    linhas = _linhas(documento, *ids)
+
+    assert "Aviso" in linhas
+    assert "Nota pequena." in linhas

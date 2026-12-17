@@ -44,6 +44,15 @@ _ATTRS: dict[str, dict[str, frozenset]] = {
 # "normal" (ou sem tamanho) é o tamanho do corpo do layout (`Estilo.font_size`).
 # O editor espelha estes tokens (`apps/web/src/fields/textoFormatado.ts`).
 TAMANHOS: dict[str, float | None] = {"pequeno": 8, "normal": None, "grande": 12, "titulo": 14}
+# Paleta de cores do texto (atributo `color` da marca `textStyle`), em hex minúsculo.
+# Sem cor é a cor "Padrão": a do corpo do layout (`Estilo.color`). O editor espelha
+# estes valores (`apps/web/src/fields/textoFormatado.ts`).
+CORES: dict[str, str] = {
+    "preto": "#000000",
+    "vermelho-escuro": "#8b0000",
+    "azul-escuro": "#00008b",
+    "verde-escuro": "#006400",
+}
 # Allowlist: marca → atributo → valores permitidos (marca sem atributos: {}).
 # O realce é só amarelo: o editor emite a marca sem cor; a cor explícita só pode ser o amarelo.
 REALCE_AMARELO = "#ffff00"
@@ -53,7 +62,7 @@ _MARKS: dict[str, dict[str, frozenset]] = {
     "underline": {},
     "strike": {},
     "highlight": {"color": frozenset({None, REALCE_AMARELO})},
-    "textStyle": {"fontSize": frozenset({None, *TAMANHOS}), "color": frozenset({None})},
+    "textStyle": {"fontSize": frozenset({None, *TAMANHOS}), "color": frozenset({None, *CORES.values()})},
 }
 
 
@@ -64,7 +73,9 @@ def _invalid(motivo: str) -> TextoFormatadoInvalido:
 def _check_attrs(node: dict, type_: str, allowlist: dict[str, dict[str, frozenset]] = _ATTRS) -> None:
     allowed = allowlist.get(type_, {})
     for name, value in (node.get("attrs") or {}).items():
-        if name not in allowed or value not in allowed[name]:
+        # Valores não hasheáveis (lista, objeto) nunca estão na allowlist.
+        if name not in allowed or not isinstance(value, (str, int, float, type(None))) \
+                or value not in allowed[name]:
             raise _invalid(f"atributo {name!r} inválido em {type_!r}: {value!r}")
 
 
@@ -163,10 +174,9 @@ def _tamanho(mark: dict) -> float | None:
 
 
 def _text_style_tags(mark: dict) -> tuple[str, str]:
-    tamanho = _tamanho(mark)
-    if tamanho is None:
-        return "", ""
-    return f'<font size="{tamanho}">', "</font>"
+    tamanho, cor = _tamanho(mark), (mark.get("attrs") or {}).get("color")
+    atributos = (f' size="{tamanho}"' if tamanho is not None else "") + (f' color="{cor}"' if cor else "")
+    return (f"<font{atributos}>", "</font>") if atributos else ("", "")
 
 
 def _mark_tags(mark: dict) -> tuple[str, str]:

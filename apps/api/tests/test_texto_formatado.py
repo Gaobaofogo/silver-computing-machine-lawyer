@@ -299,3 +299,33 @@ def test_render_paragrafo_com_texto_maior_cresce_a_entrelinha_na_proporcao_do_la
 def test_validate_recusa_tamanho_livre(tamanho):
     with pytest.raises(TextoFormatadoInvalido, match="atributo 'fontSize' inválido em 'textStyle'"):
         validate(_doc(_paragrafo(_marcado("x", _estilo_do_texto(fontSize=tamanho)))))
+
+
+@pytest.mark.parametrize("hex_, cor", [
+    ("#000000", HexColor("#000000")),
+    ("#8b0000", HexColor("#8B0000")),
+    ("#00008b", HexColor("#00008B")),
+    ("#006400", HexColor("#006400")),
+    (None, CINZA_DO_CORPO),
+])
+def test_render_pinta_cada_cor_da_paleta_e_sem_cor_usa_a_do_estilo(hex_, cor):
+    corpo = _doc(_paragrafo(_texto("corpo "), _marcado("colorido", _estilo_do_texto(fontSize=None, color=hex_))))
+
+    assert validate(corpo) == corpo
+    (paragrafo,) = render(corpo, _estilo())
+    assert _fragmento_com(paragrafo, "colorido").textColor == cor
+    assert _fragmento_com(paragrafo, "corpo").textColor == CINZA_DO_CORPO
+
+
+def test_render_combina_tamanho_e_cor_na_mesma_marca():
+    corpo = _doc(_paragrafo(_marcado("aviso", _estilo_do_texto(fontSize="grande", color="#8b0000"))))
+
+    (paragrafo,) = render(corpo, _estilo())
+
+    assert (paragrafo.frags[0].fontSize, paragrafo.frags[0].textColor) == (12, HexColor("#8B0000"))
+
+
+@pytest.mark.parametrize("cor", ["#ff0000", "#8B0000", "red", "rgb(139, 0, 0)", "#404040", ["#000000"], {"r": 0}])
+def test_validate_recusa_cor_livre(cor):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'color' inválido em 'textStyle'"):
+        validate(_doc(_paragrafo(_marcado("x", _estilo_do_texto(color=cor)))))

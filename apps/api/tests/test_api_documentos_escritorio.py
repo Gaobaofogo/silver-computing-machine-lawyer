@@ -179,6 +179,17 @@ def test_texto_formatado_invalido_e_422(campo):
     assert "texto formatado inválido" in _detalhe(resp)
 
 
+@pytest.mark.parametrize("cor", ["#ff0000", "blue"])
+def test_cor_fora_da_paleta_e_422(cor):
+    corpo = {"type": "doc", "content": [{"type": "paragraph", "content": [
+        {"type": "text", "text": "Foro", "marks": [{"type": "textStyle", "attrs": {"color": cor}}]}]}]}
+
+    resp = client.put(_url("procuracao"), json={"secoes": [{"titulo": "Foro", "corpo": corpo}]})
+
+    assert resp.status_code == 422
+    assert "atributo 'color' inválido em 'textStyle'" in _detalhe(resp)
+
+
 def test_422_nao_altera_o_que_estava_salvo():
     client.put(_url("procuracao"), json={"secoes": [{"titulo": "Outorgado", "corpo": None}]})
 
