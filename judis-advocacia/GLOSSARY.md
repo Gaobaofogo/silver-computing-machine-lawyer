@@ -598,7 +598,7 @@ Entidades subordinadas: `MovimentoProcessual`, `Cpf`, `Cnpj`, `Observacao`, `Num
 
 - **Escritório “Escritório Principal”** — será criado automaticamente no primeiro `create-admin` e associado a todos os registros existentes na migration (Q19).
 - **Como o backend sabe o "escritório ativo"?** — pelo parâmetro de query `escritorio_id`, conferido com os Vínculos do usuário a cada requisição; sem o parâmetro, vale o Vínculo mais antigo (emenda de 2026-12-17 ao ADR-0008).
-- **`logs_acesso` ganha `escritorioId`?** — Sim; nulo apenas em operações globais de admin (criar escritório, gerenciar usuários) (Q17).
+- **`logs_acesso` ganha `escritorioId`?** — Sim; guarda o Escritório ativo da requisição. Nulo em operações globais de admin (criar escritório, gerenciar usuários) (Q17), em requisições de quem não tem Vínculo e nas recusadas pelo `escritorio_id` (o id recusado não é registrado; ADR-0008, emenda de 2026-12-17).
 - **Admin vê quais escritórios?** — Apenas os que criou (Q18-a); não vê escritórios de outros admins.
 - **RBAC por escritório** — será implementado via middleware FastAPI com `require_vinculo(escritorio_id, role)` (Q16-a).
 - **Como o admin-advogado se autovincula?** — via endpoint `/vinculos` com OAB preenchida; sem OAB, criação falha.
