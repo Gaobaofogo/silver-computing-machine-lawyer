@@ -8,6 +8,8 @@ import { Field, SelectField, TextareaField, masks, minLength, type SelectOption 
 import { useToast } from '../../ui/Toast';
 import { EscritorioLogoNaCriacao, EscritorioLogoNaEdicao } from './EscritorioLogo';
 import { enviarLogoDoEscritorio, useEscritorioAlterado } from './escritorioAlterado';
+import { DocumentosDoEscritorio, useDescartarDocumentos } from './DocumentosDoEscritorio';
+import { Button } from '../../ui';
 
 /** Os nove textos do Escritório que os relatórios imprimem. */
 const TEXTOS = [
@@ -117,6 +119,13 @@ export const AdminEscritorioForm: React.FC = () => {
   const [carregando, setCarregando] = useState(false);
   // Logo escolhido na criação: só é enviado depois que o POST cria o Escritório.
   const [logoEscolhido, setLogoEscolhido] = useState<File | null>(null);
+  // Alterações não salvas na aba aberta dos Documentos do Escritório.
+  const [documentosAlterados, setDocumentosAlterados] = useState(false);
+  const descartarDocumentos = useDescartarDocumentos(documentosAlterados);
+  /** Sai para a lista, perguntando antes se há alterações nos documentos. */
+  const voltarParaALista = async () => {
+    if (await descartarDocumentos()) navigate('/admin/escritorios');
+  };
 
   const responsavelAtual = existing?.escritorio?.responsavel_id;
   const responsaveis = useMemo<SelectOption[]>(() => {
@@ -163,7 +172,7 @@ export const AdminEscritorioForm: React.FC = () => {
     }
     await escritorioAlterado(id!);
     toast.success('Escritório atualizado.');
-    navigate('/admin/escritorios');
+    await voltarParaALista();
   };
 
   /** Cria o Escritório e, se houver logo escolhido, envia-o ao id criado (sem desfazer o cadastro se o logo falhar). */
@@ -212,6 +221,7 @@ export const AdminEscritorioForm: React.FC = () => {
   };
 
   return (
+    <div className="space-y-8">
     <FormProvider {...form}>
       <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <Field
@@ -271,10 +281,17 @@ export const AdminEscritorioForm: React.FC = () => {
           </fieldset>
         ))}
 
-        <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
-          {carregando ? 'Salvando...' : 'Salvar'}
-        </button>
+        <div className="flex gap-2">
+          <button type="submit" disabled={carregando} className="bg-primary text-on-primary px-4 py-2 rounded">
+            {carregando ? 'Salvando...' : 'Salvar'}
+          </button>
+          <Button type="button" variant="ghost" onClick={voltarParaALista}>
+            Cancelar
+          </Button>
+        </div>
       </form>
     </FormProvider>
+    <DocumentosDoEscritorio escritorioId={id} onAlteradosChange={setDocumentosAlterados} />
+    </div>
   );
 };

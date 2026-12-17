@@ -89,7 +89,7 @@ describe('AdminEscritorioForm — máscaras e integração', () => {
 
     renderForm();
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: 'INVALIDCNPJ' } });
-    fireEvent.submit(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.submit(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
     expect(await screen.findByText('CNPJ: campo obrigatório.')).toBeInTheDocument();
     expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
@@ -200,7 +200,7 @@ describe('AdminEscritorioForm — edição', () => {
     await screen.findByDisplayValue('Silva & Associados Ltda');
     fireEvent.change(screen.getByRole('textbox', { name: 'Foro' }), { target: { value: 'Comarca de Mossoró.\nDuas vias.' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Atividade' }), { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     await screen.findByRole('heading', { name: 'Lista de Escritórios' });
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
@@ -228,7 +228,7 @@ describe('AdminEscritorioForm — edição', () => {
     renderEdit();
 
     await screen.findByDisplayValue('Silva & Associados Ltda');
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
     expect(within(notifications()).getByText('Escritório atualizado.')).toBeInTheDocument();
@@ -250,7 +250,7 @@ describe('AdminEscritorioForm — edição', () => {
     renderEdit();
 
     await screen.findByDisplayValue('Silva & Associados Ltda');
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await within(notifications()).findByText('conflito')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Lista de Escritórios' })).not.toBeInTheDocument();
@@ -271,7 +271,7 @@ describe('AdminEscritorioForm — edição', () => {
     renderEdit(client);
 
     await screen.findByDisplayValue('Silva & Associados Ltda');
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
     const chaves = invalidar.mock.calls.map(([filtro]) => filtro?.queryKey);
@@ -289,7 +289,7 @@ describe('AdminEscritorioForm — edição', () => {
 
     await screen.findByDisplayValue('Silva & Associados Ltda');
     vi.spyOn(client, 'invalidateQueries').mockRejectedValue(new Error('falha ao recarregar'));
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
     expect(within(notifications()).getByText('Escritório atualizado.')).toBeInTheDocument();
@@ -351,7 +351,7 @@ describe('AdminEscritorioForm — criação', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Responsável' }), {
       target: { value: ESCRITORIO.responsavel_id },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
     expect(within(notifications()).getByText('Escritório cadastrado.')).toBeInTheDocument();
@@ -383,7 +383,7 @@ describe('AdminEscritorioForm — criação', () => {
     renderCreate();
 
     preencherObrigatorios();
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByText('Responsável: campo obrigatório.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
@@ -394,7 +394,7 @@ describe('AdminEscritorioForm — criação', () => {
     renderCreate();
 
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: '11222333000100' } });
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByText('CNPJ inválido.')).toBeInTheDocument();
   });
@@ -609,7 +609,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
     await preencherTudo();
     const file = png();
     await escolherArquivo(file);
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
     expect(within(notifications()).getByText('Escritório cadastrado.')).toBeInTheDocument();
@@ -628,7 +628,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
     renderCreate();
 
     await preencherTudo();
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
     expect(escritas(fetchMock).map(([url, init]) => `${init?.method} ${url}`)).toEqual(['POST /escritorios']);
@@ -641,7 +641,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
 
     preencherObrigatorios();
     await escolherArquivo(png());
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByText('Responsável: campo obrigatório.')).toBeInTheDocument();
     expect(escritas(fetchMock)).toEqual([]);
@@ -654,13 +654,13 @@ describe('AdminEscritorioForm — logo na criação', () => {
 
     await preencherTudo();
     await escolherArquivo(png());
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await within(notifications()).findByText('conflito')).toBeInTheDocument();
     expect(escritas(fetchMock).map(([url, init]) => `${init?.method} ${url}`)).toEqual(['POST /escritorios']);
     expect(screen.getByRole('img', { name: 'Logo do Escritório' })).toHaveAttribute('src', 'blob:preview-1');
     expect(screen.getByLabelText(/Razão Social/i)).toHaveValue('Silva & Associados Ltda');
-    expect(screen.getByRole('button', { name: /Salvar/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ })).toBeEnabled();
   });
 
   it('falha no envio do logo mantém o Escritório, avisa com a mensagem da API e leva à edição dele', async () => {
@@ -670,7 +670,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
 
     await preencherTudo();
     await escolherArquivo(png());
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Edição do Escritório' })).toBeInTheDocument();
     const aviso = within(notifications()).getByText(/logo excede 2 MB/);
@@ -692,7 +692,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
 
     await preencherTudo();
     await escolherArquivo(png());
-    const salvar = screen.getByRole('button', { name: /Salvar/i });
+    const salvar = screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ });
     fireEvent.click(salvar);
 
     await waitFor(() => expect(liberarLogo).toBeDefined());
@@ -714,7 +714,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
 
     await preencherTudo();
     await escolherArquivo(png());
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     await waitFor(() => expect(liberarPost).toBeDefined());
     expect(screen.getByLabelText('Enviar logo')).toBeDisabled();
@@ -730,7 +730,7 @@ describe('AdminEscritorioForm — logo na criação', () => {
 
     await preencherTudo();
     vi.spyOn(client, 'invalidateQueries').mockRejectedValue(new Error('falha ao recarregar'));
-    fireEvent.click(screen.getByRole('button', { name: /Salvar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     expect(await screen.findByRole('heading', { name: 'Lista de Escritórios' })).toBeInTheDocument();
     expect(within(notifications()).getByText('Escritório cadastrado.')).toBeInTheDocument();
