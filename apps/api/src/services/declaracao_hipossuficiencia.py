@@ -16,8 +16,6 @@ from collections.abc import Sequence
 from datetime import datetime
 from functools import partial
 
-from reportlab.lib.utils import simpleSplit
-
 from apps.api.src.services.access_report import (
     CARLITO_FONT_DIR,
     CENTER_X,
@@ -36,6 +34,7 @@ from apps.api.src.services.access_report import (
     draw_author_block,
     draw_footer,
     draw_letterhead,
+    body_paragraphs,
     draw_secoes,
     draw_spaced_title,
     render_pdf,
@@ -127,18 +126,10 @@ def _author_block(p: Page, d: DadosDeclarante) -> float:
     return draw_author_block(p, _FIELD_STYLE, list(zip(_LABEL_ROWS_Y, rows)))
 
 
-class _DeclarationParagraph:
-    """Parágrafo da declaração (texto simples quebrado na largura do corpo)."""
-
-    def __init__(self, p: Page, text: str):
-        self._p = p
-        self._text = text
-        lines = simpleSplit(text, p.regular, _DECLARATION_SIZE, _DECLARATION_WIDTH)
-        self.depth = max(len(lines) - 1, 0) * _DECLARATION_LEADING
-
-    def draw(self, first_baseline: float) -> None:
-        self._p.paragraph(_LEFT_COL, first_baseline, _DECLARATION_WIDTH, self._text,
-                          self._p.regular, _DECLARATION_SIZE, _DECLARATION_LEADING)
+def _body(p: Page, corpo: dict | None):
+    """Texto formatado do Escritório → blocos do corpo, no estilo da Declaração."""
+    return body_paragraphs(p, corpo, x=_LEFT_COL, width=_DECLARATION_WIDTH,
+                           size=_DECLARATION_SIZE, leading=_DECLARATION_LEADING)
 
 
 def _draw(p: Page, timbre, declarante, secoes, generated_at, total) -> int:
@@ -154,7 +145,7 @@ def _draw(p: Page, timbre, declarante, secoes, generated_at, total) -> int:
     # Régua 2 + Seções do Escritório: a régua vai no bloco da 1ª Seção e nunca
     # fica sozinha no fim de uma página. Sem Seções: a régua e o espaço do
     # corpo ficam, sem parágrafo.
-    draw_secoes(flow, secoes, _SECOES, lambda t: _DeclarationParagraph(p, t),
+    draw_secoes(flow, secoes, _SECOES, partial(_body, p),
                 gap=_AUTHOR_TO_RULE,
                 lead=lambda y: p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH),
                 lead_depth=_RULE_TO_DECLARATION)

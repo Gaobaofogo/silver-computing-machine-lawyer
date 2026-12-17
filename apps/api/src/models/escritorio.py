@@ -92,6 +92,16 @@ class DocumentoEscritorio(str, Enum):
     PROCURACAO = "procuracao"
     CONTRATO = "contrato"
 
+    @property
+    def slug(self) -> str:
+        """Nome do documento no caminho da API (`declaracao-hipossuficiencia`, ...)."""
+        return self.value.replace("_", "-")
+
+    @classmethod
+    def from_slug(cls, slug: str) -> "DocumentoEscritorio | None":
+        """Documento pelo nome do caminho da API; None se desconhecido."""
+        return next((d for d in cls if d.slug == slug), None)
+
 
 class SecaoDocumento(SQLModel, table=True):
     """Seção de um Documento do Escritório (ADR-0014; glossário §6.1).

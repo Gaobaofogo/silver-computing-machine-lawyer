@@ -15,6 +15,7 @@ from sqlmodel import Session
 from apps.api.src.auth.dependencies import current_user
 from apps.api.src.infra import database
 from apps.api.src.main import app
+from apps.api.tests._secoes import semear_secoes
 from apps.api.src.models.cliente import Cliente
 from apps.api.src.models.escritorio import Escritorio
 
@@ -43,7 +44,6 @@ def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone,
                      declaracao_hipossuficiencia=DECLARACAO):
     with Session(database.engine) as s:
         s.add(Escritorio(
-            declaracao_hipossuficiencia=declaracao_hipossuficiencia,
             escritorio_id=UUID(escritorio_id),
             razao_social=f"{nome_fantasia} Ltda",
             nome_fantasia=nome_fantasia,
@@ -54,6 +54,7 @@ def _seed_escritorio(escritorio_id, nome_fantasia, endereco, telefone,
             responsavel_id=UUID("00000000-0000-0000-0000-000000000001"),
         ))
         s.commit()
+    semear_secoes(escritorio_id, declaracao_hipossuficiencia=declaracao_hipossuficiencia)
 
 
 def _login_como(escritorio_id):

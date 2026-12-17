@@ -21,6 +21,7 @@ from sqlmodel import Session
 from apps.api.src.auth.dependencies import current_user
 from apps.api.src.infra import database
 from apps.api.src.main import app
+from apps.api.tests._secoes import semear_secoes
 from apps.api.src.models.auth import Role, User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.processo import Processo
@@ -394,13 +395,19 @@ TEXTOS_DO_CONTRATO = {
 }
 
 
+_textos_semeados: dict[str, dict] = {}
+
+
+@pytest.fixture(autouse=True)
+def _esquece_textos_semeados():
+    _textos_semeados.clear()
+
+
 def _define_textos(escritorio_id, **textos):
-    with Session(database.engine) as s:
-        e = s.get(Escritorio, UUID(escritorio_id))
-        for campo, texto in textos.items():
-            setattr(e, campo, texto)
-        s.add(e)
-        s.commit()
+    """Muda só os textos dados (os demais ficam) e semeia as Seções do Escritório com eles."""
+    atuais = _textos_semeados.setdefault(escritorio_id, {})
+    atuais.update(textos)
+    semear_secoes(escritorio_id, **atuais)
 
 
 @pytest.fixture

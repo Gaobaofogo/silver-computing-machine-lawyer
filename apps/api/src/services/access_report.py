@@ -18,10 +18,8 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from reportlab.lib.colors import Color, HexColor, black
-from reportlab.lib.enums import TA_JUSTIFY
 from reportlab.lib.fonts import tt2ps
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfbase.pdfmetrics import (
     getRegisteredFontNames,
@@ -32,13 +30,15 @@ from reportlab.pdfbase.pdfmetrics import (
 )
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Paragraph
+from reportlab.platypus import Flowable
+
+from apps.api.src.services import texto_formatado
 
 from apps.api.src.infra.database import SensitiveDataError, decrypt_sensitive
 from apps.api.src.domain.partes import reclamado_display_name
 from apps.api.src.models.auth import User
 from apps.api.src.models.cliente import Cliente
-from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.escritorio import Escritorio, SecaoDocumento
 from apps.api.src.models.processo import Processo
 from apps.api.src.models.reclamado import Reclamado
 from apps.api.src.services.report import ensure_fonts
@@ -99,11 +99,11 @@ class DadosObjetoContrato:
 class Secao:
     """Seção de um Documento do Escritório: título opcional + corpo.
 
-    O corpo é uma lista de parágrafos em texto simples (o escape fica a cargo
-    de quem desenha). O título é impresso em maiúsculas, numerado pela posição.
+    O corpo é texto formatado (ADR-0014), desenhado no estilo de cada layout.
+    O título é impresso em maiúsculas, numerado pela posição.
     """
     titulo: str | None = None
-    corpo: Sequence[str] = ()
+    corpo: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -330,30 +330,38 @@ def draw_cliente_block(p: Page, style: FieldStyle, label_rows_y: Sequence[float]
     return draw_author_block(p, style, list(zip(label_rows_y, rows)))
 
 
-class BaselineParagraph:
-    """Parágrafo do ReportLab posicionado pela primeira linha base.
+class BaselineFlowable:
+    """Flowable do ReportLab (um bloco de topo do texto formatado) posicionado
+    pela primeira linha base, como o `Flow` espera.
 
-    `depth` é a extensão abaixo da primeira linha base; `lines`, o número de
-    linhas.
+    `depth` é a extensão abaixo da primeira linha base. Num `Paragraph`, a 1ª
+    linha base fica `fontSize` abaixo do topo e a última, `leading` acima do fundo.
     """
 
-    def __init__(self, p: Page, markup: str, *, x: float, width: float, size: float,
-                 leading: float, alignment=TA_JUSTIFY):
-        style = ParagraphStyle(
-            "body", fontName=p.regular, fontSize=size, leading=leading,
-            alignment=alignment, textColor=black,
-        )
+    def __init__(self, p: Page, flowable: Flowable, *, x: float, width: float):
         self._p = p
         self._x = x
-        self._size = size
-        self._para = Paragraph(markup, style)
-        _, self._height = self._para.wrap(width, PAGE_H)
-        self.lines = max(len(self._para.blPara.lines), 1)
-        self.depth = self._height - leading
+        self._flowable = flowable
+        _, self._height = flowable.wrap(width, PAGE_H)
+        style = getattr(flowable, "style", None)
+        self._ascent = style.fontSize if style is not None else 0
+        self.depth = self._height - (style.leading if style is not None else 0)
 
     def draw(self, first_baseline: float) -> None:
-        top = first_baseline - self._size  # o Paragraph põe a 1ª linha base fontSize abaixo do topo
-        self._para.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
+        top = first_baseline - self._ascent
+        self._flowable.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
+
+
+def body_paragraphs(p: Page, corpo: dict | None, *, x: float, width: float, size: float,
+                    leading: float, color: Color = black) -> list["BaselineFlowable"]:
+    """Corpo em texto formatado → blocos que o `Flow` posiciona, no estilo do layout.
+
+    `size` é o tamanho "Normal" do documento; `color`, a cor padrão do corpo.
+    """
+    estilo = texto_formatado.Estilo(font_name=p.regular, font_size=size, leading=leading,
+                                    color=color, width=width)
+    return [BaselineFlowable(p, f, x=x, width=width)
+            for f in texto_formatado.render(corpo, estilo)]
 
 
 def fit_text(text: str, font: str, size: float, width: float) -> str:
@@ -373,18 +381,8 @@ def draw_footer(p: Page, page: int, total: int, *, rule_y: float, number_y: floa
            p.regular, FOOTER_SIZE, VALUE_GREY, "right")
 
 
-def text_paragraphs(texto: str | None) -> list[str]:
-    """Texto do Escritório → parágrafos: uma linha por parágrafo, sem as linhas em branco.
-
-    Nulo ou só espaços → nenhum parágrafo. O escape fica a cargo de quem desenha.
-    """
-    if not texto:
-        return []
-    return [linha.strip() for linha in texto.splitlines() if linha.strip()]
-
-
 class FlowParagraph(Protocol):
-    """Parágrafo que o `Flow` sabe posicionar (ex.: `BaselineParagraph`)."""
+    """Parágrafo que o `Flow` sabe posicionar (ex.: `BaselineFlowable`)."""
 
     depth: float  # extensão abaixo da primeira linha base
 
@@ -496,14 +494,14 @@ def secao_heading(titulo: str, number: int | None) -> str:
 
 
 def draw_secoes(flow: Flow, secoes: Sequence[Secao], style: SecaoStyle,
-                paragraph: Callable[[str], FlowParagraph], *, gap: float,
+                body: Callable[[dict | None], Sequence[FlowParagraph]], *, gap: float,
                 lead: Callable[[float], object] | None = None, lead_depth: float = 0) -> None:
     """Desenha as Seções em sequência no `flow`, a primeira `gap` abaixo do conteúdo anterior.
 
     Título "N - TÍTULO" no estilo do layout, numerado pela posição entre as
     Seções com título; Seção sem título imprime só o corpo; Seção sem corpo,
     só o título. Cada Seção é uma `Flow.section` (o título nunca fica sozinho
-    no fim da página). `paragraph(texto)` monta um parágrafo do corpo.
+    no fim da página). `body(corpo)` desenha o corpo em blocos no estilo do layout.
 
     `lead(y)`, se dado, desenha o que abre a lista (ex.: uma régua) no mesmo
     bloco da 1ª Seção, que começa `lead_depth` abaixo dele; sem Seções, o
@@ -513,7 +511,7 @@ def draw_secoes(flow: Flow, secoes: Sequence[Secao], style: SecaoStyle,
     pending_lead = lead
     for secao in secoes:
         titulo = (secao.titulo or "").strip()
-        paragraphs = [paragraph(t) for t in secao.corpo]
+        paragraphs = list(body(secao.corpo))
         if not titulo and not paragraphs:
             continue
         heading_text = None
@@ -621,38 +619,14 @@ def build_advogado_emissor(user: User) -> DadosAdvogadoEmissor:
     )
 
 
-DocumentoEscritorio = Literal["declaracao-hipossuficiencia", "procuracao", "contrato"]
-
-# Hoje as Seções saem das colunas de texto do Escritório (coluna → título).
-_SECOES_POR_DOCUMENTO: dict[str, tuple[tuple[str | None, str], ...]] = {
-    "declaracao-hipossuficiencia": ((None, "declaracao_hipossuficiencia"),),
-    "procuracao": (("Outorgado", "outorgado"),),
-    "contrato": (
-        ("Atividade", "atividade"),
-        ("Das despesas", "das_despesas"),
-        ("Atos processuais", "atos_processuais"),
-        ("Honorários", "honorarios"),
-        ("Duração e rescisão", "duracao_e_rescisao"),
-        ("Foro", "foro"),
-    ),
-}
+def build_secoes(secoes: Sequence[SecaoDocumento]) -> list[Secao]:
+    """Seções do Escritório (já na ordem) → DTOs que o documento imprime."""
+    return [Secao(secao.titulo, secao.corpo) for secao in secoes]
 
 
-def build_secoes(escritorio: Escritorio, documento: DocumentoEscritorio) -> list[Secao]:
-    """Escritório → Seções que o documento imprime, na ordem.
-
-    Seção sem título e sem corpo é omitida (a Declaração sem texto sai sem corpo).
-    """
-    secoes = [
-        Secao(titulo, text_paragraphs(getattr(escritorio, campo)))
-        for titulo, campo in _SECOES_POR_DOCUMENTO[documento]
-    ]
-    return [secao for secao in secoes if secao.titulo or secao.corpo]
-
-
-def build_contratado(escritorio: Escritorio) -> list[str]:
-    """Escritório → parágrafos do CONTRATADO do Contrato."""
-    return text_paragraphs(escritorio.contratado)
+def build_contratado(escritorio: Escritorio) -> dict | None:
+    """Escritório → corpo do CONTRATADO do Contrato, em texto formatado."""
+    return escritorio.contratado_corpo
 
 
 def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObjetoContrato:
