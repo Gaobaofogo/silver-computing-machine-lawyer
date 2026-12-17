@@ -1,0 +1,123 @@
+"""Texto formatado: o corpo das Seções e o CONTRATADO (ADR-0014; glossário §6.1).
+
+Documento TipTap/ProseMirror em JSON. Este módulo é o dono do formato de ponta
+a ponta:
+
+- `validate(corpo)` confere o documento contra a allowlist e o normaliza
+  (sem conteúdo visível → None); fora da allowlist → `TextoFormatadoInvalido`
+  com mensagem em português.
+- `render(corpo, estilo)` → flowables do ReportLab, um por bloco de topo, para
+  o `Flow` de cada layout poder levá-los a páginas de continuação.
+- `from_plain_text(texto)` → um parágrafo justificado por linha não vazia.
+
+Spec: `docs/specs/escritorio-secoes-dos-documentos.md`.
+"""
+
+
+class TextoFormatadoInvalido(ValueError):
+    """Corpo fora da allowlist do texto formatado; a mensagem (em português) nomeia o problema."""
+
+
+# Allowlist: nó → nós filhos permitidos (None: nó folha).
+_CHILDREN: dict[str, frozenset[str] | None] = {
+    "doc": frozenset({"paragraph"}),
+    "paragraph": frozenset({"text", "hardBreak"}),
+    "text": None,
+    "hardBreak": None,
+}
+# Allowlist: nó → atributo → valores permitidos.
+_ATTRS: dict[str, dict[str, frozenset]] = {
+    "paragraph": {"textAlign": frozenset({None, "justify"})},
+}
+_MARKS: frozenset[str] = frozenset()
+
+
+def _invalid(motivo: str) -> TextoFormatadoInvalido:
+    return TextoFormatadoInvalido(f"texto formatado inválido: {motivo}")
+
+
+def _check_attrs(node: dict, type_: str) -> None:
+    allowed = _ATTRS.get(type_, {})
+    for name, value in (node.get("attrs") or {}).items():
+        if name not in allowed or value not in allowed[name]:
+            raise _invalid(f"atributo {name!r} inválido em {type_!r}: {value!r}")
+
+
+def _check_marks(node: dict) -> None:
+    for mark in node.get("marks") or []:
+        type_ = mark.get("type") if isinstance(mark, dict) else mark
+        if type_ not in _MARKS:
+            raise _invalid(f"marca {type_!r} não permitida")
+
+
+def _check_node(node, parent: str) -> None:
+    type_ = node.get("type") if isinstance(node, dict) else None
+    if type_ not in _CHILDREN:
+        raise _invalid(f"nó {type_!r} não permitido")
+    if type_ not in (_CHILDREN[parent] or ()):
+        raise _invalid(f"nó {type_!r} não permitido em {parent!r}")
+    _check_attrs(node, type_)
+    if type_ == "text":
+        if not isinstance(node.get("text"), str) or not node["text"]:
+            raise _invalid("texto vazio")
+        _check_marks(node)
+    elif node.get("marks"):
+        raise _invalid(f"marcas não permitidas em {type_!r}")
+    children = _content(node, type_)
+    if children and _CHILDREN[type_] is None:
+        raise _invalid(f"nó {type_!r} não pode ter conteúdo")
+    for child in children:
+        _check_node(child, type_)
+
+
+def _content(node: dict, type_: str) -> list:
+    children = node.get("content")
+    if children is None:
+        return []
+    if not isinstance(children, list):
+        raise _invalid(f"conteúdo de {type_!r} deve ser uma lista")
+    return children
+
+
+# Nós que contam como conteúdo visível mesmo sem texto (tabela, quebra de página)
+# entram aqui nas próximas fatias da allowlist.
+_VISIBLE_NODES: frozenset[str] = frozenset()
+
+
+def _has_visible_content(node: dict) -> bool:
+    type_ = node["type"]
+    if type_ == "text":
+        return bool(node["text"].strip())
+    return type_ in _VISIBLE_NODES or any(
+        _has_visible_content(child) for child in node.get("content") or [])
+
+
+def validate(corpo: dict | None) -> dict | None:
+    """Confere `corpo` contra a allowlist; devolve-o normalizado (sem conteúdo visível → None)."""
+    if corpo is None:
+        return None
+    if not isinstance(corpo, dict) or corpo.get("type") != "doc":
+        raise _invalid("o corpo deve ser um documento ('doc')")
+    _check_attrs(corpo, "doc")
+    for child in _content(corpo, "doc"):
+        _check_node(child, "doc")
+    return corpo if _has_visible_content(corpo) else None
+
+
+def _text(texto: str) -> dict:
+    return {"type": "text", "text": texto}
+
+
+def _paragraph(*content: dict) -> dict:
+    return {"type": "paragraph", "content": list(content)}
+
+
+def from_plain_text(texto: str | None) -> dict | None:
+    """Texto simples → corpo: uma linha aparada por parágrafo, sem as linhas em branco.
+
+    Mesma regra de `access_report.text_paragraphs`. Nulo ou só espaços → None.
+    """
+    linhas = [linha.strip() for linha in (texto or "").splitlines() if linha.strip()]
+    if not linhas:
+        return None
+    return {"type": "doc", "content": [_paragraph(_text(linha)) for linha in linhas]}
