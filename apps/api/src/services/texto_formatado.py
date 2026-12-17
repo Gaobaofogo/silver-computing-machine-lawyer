@@ -7,8 +7,9 @@ a ponta:
   (sem conteúdo visível → None); fora da allowlist → `TextoFormatadoInvalido`
   com mensagem em português.
 - `render(corpo, estilo)` → flowables do ReportLab, um por parágrafo (os itens
-  de lista também) e um por linha de tabela, para o `Flow` de cada layout poder
-  levá-los a páginas de continuação, inclusive no meio de uma lista ou tabela.
+  de lista também), um por linha de tabela e um por quebra de página, para o
+  `Flow` de cada layout poder levá-los a páginas de continuação, inclusive no
+  meio de uma lista ou tabela.
 - `from_plain_text(texto)` → um parágrafo justificado por linha não vazia.
 
 Spec: `docs/specs/escritorio-secoes-dos-documentos.md`.
@@ -34,8 +35,9 @@ MAX_NIVEIS_DE_LISTA = 3
 # Allowlist: nó → nós filhos permitidos (None: nó folha).
 # Tabelas: só no topo do documento (nunca em lista nem em outra tabela);
 # células só com parágrafos e sem mesclagem (colspan = rowspan = 1).
+# Quebra de página: só no topo do documento, sem atributos nem conteúdo.
 _CHILDREN: dict[str, frozenset[str] | None] = {
-    "doc": frozenset({"paragraph", *_LISTS, "table"}),
+    "doc": frozenset({"paragraph", *_LISTS, "table", "pageBreak"}),
     "paragraph": frozenset({"text", "hardBreak"}),
     "bulletList": frozenset({"listItem"}),
     "orderedList": frozenset({"listItem"}),
@@ -45,6 +47,7 @@ _CHILDREN: dict[str, frozenset[str] | None] = {
     "tableCell": frozenset({"paragraph"}),
     "text": None,
     "hardBreak": None,
+    "pageBreak": None,
 }
 # Alinhamento do parágrafo → alinhamento do ReportLab; sem alinhamento: justificado.
 _ALINHAMENTOS: dict[str | None, int] = {
@@ -175,9 +178,8 @@ def _content(node: dict, type_: str) -> list:
     return children
 
 
-# Nós que contam como conteúdo visível mesmo sem texto (a quebra de página entra
-# aqui na próxima fatia da allowlist).
-_VISIBLE_NODES: frozenset[str] = frozenset({"table"})
+# Nós que contam como conteúdo visível mesmo sem texto.
+_VISIBLE_NODES: frozenset[str] = frozenset({"table", "pageBreak"})
 
 
 def _has_visible_content(node: dict) -> bool:
@@ -341,6 +343,22 @@ class LinhaDaTabela(Flowable):
         self._table.drawOn(self.canv, 0, 0)
 
 
+class QuebraDePagina(Flowable):
+    """Quebra de página manual: não desenha nada; o `Flow` do layout fecha a
+    página atual (rodapé e número) e segue o documento numa página de continuação.
+
+    `quebra_pagina` é a marca que o `Flow` reconhece.
+    """
+
+    quebra_pagina = True
+
+    def wrap(self, availWidth, availHeight):
+        return 0, 0
+
+    def draw(self):
+        pass
+
+
 def _table_flowables(tabela: dict, estilo: Estilo) -> list[Flowable]:
     return [
         LinhaDaTabela([[_paragraph_flowable(p, estilo) for p in celula["content"]]
@@ -364,6 +382,8 @@ def render(corpo: dict | None, estilo: Estilo) -> list[Flowable]:
             flowables += _list_flowables(node, estilo, level=1)
         elif node["type"] == "table":
             flowables += _table_flowables(node, estilo)
+        elif node["type"] == "pageBreak":
+            flowables.append(QuebraDePagina())
         else:
             flowables.append(_paragraph_flowable(node, estilo))
     return flowables
