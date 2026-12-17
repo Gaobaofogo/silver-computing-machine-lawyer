@@ -579,3 +579,52 @@ def test_lista_longa_continua_na_segunda_pagina_com_todos_os_itens_numerados_e_r
     assert {f"{i}." for i in range(1, 61)} <= numeros
     (x_paragrafo,) = {x for _, _, x, t in trechos if t == "Declaro ainda que:"}
     assert all(x > x_paragrafo for _, x in itens.values())
+
+
+# --- Ticket esd-10: tabelas no texto formatado ------------------------------
+
+def _tabela_longa(n):
+    def celula(texto):
+        return {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": None},
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": texto}]}]}
+
+    return {"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "Tabela de bens:"}]},
+        {"type": "table", "content": [
+            {"type": "tableRow", "content": [celula(f"Bem numero {i}"), celula(f"Valor {i}")]}
+            for i in range(1, n + 1)
+        ]},
+        {"type": "paragraph", "content": [{"type": "text", "text": "Fim da tabela."}]},
+    ]}
+
+
+def test_tabela_longa_continua_na_segunda_pagina_com_todas_as_linhas_inteiras_e_coladas(client):
+    with Session(database.engine) as s:
+        escritorio = s.get(Escritorio, UUID(ESCRITORIO_A))
+        database.update_secoes_documento(
+            s, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA, [(None, _tabela_longa(45))])
+    cid = _criar_cliente(client, _cliente_referencia())
+
+    r = client.get(f"/reports/hipossufencia/{cid}")
+
+    assert r.status_code == 200, r.text
+    assert len(PdfReader(io.BytesIO(r.content)).pages) >= 2
+    trechos = _trechos(r.content)
+    bens = {t: (n, y, x) for n, y, x, t in trechos if t.startswith("Bem numero")}
+    valores = {t: (n, y, x) for n, y, x, t in trechos if t.startswith("Valor ")}
+    assert sorted(bens) == sorted(f"Bem numero {i}" for i in range(1, 46))
+    assert sorted(valores) == sorted(f"Valor {i}" for i in range(1, 46))
+    assert bens["Bem numero 1"][0] == 1
+    assert bens["Bem numero 45"][0] >= 2
+    for i in range(1, 46):
+        (pagina, y, x_bem), (pagina_valor, y_valor, x_valor) = bens[f"Bem numero {i}"], valores[f"Valor {i}"]
+        # Linha inteira numa só página, acima do rodapé, células lado a lado.
+        assert pagina == pagina_valor and y == pytest.approx(y_valor)
+        assert y < 790
+        assert x_valor > x_bem
+    # Linhas coladas: na mesma página, uma linha de texto (12) + respiro de cima e de baixo (3 + 3).
+    for i in range(1, 45):
+        (pagina, y, _), (proxima_pagina, proximo_y, _) = bens[f"Bem numero {i}"], bens[f"Bem numero {i + 1}"]
+        if pagina == proxima_pagina:
+            assert proximo_y - y == pytest.approx(18, abs=0.1)
+    assert _y_de(trechos, "Fim da tabela.") > 0
