@@ -1,9 +1,12 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { controlClass } from '../../fields';
+import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
+import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
+import { NovoReclamadoModal } from './NovoReclamadoModal';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -38,6 +41,9 @@ const documento = (r: ReclamadoListItem) => (r.tipo === 'pj' ? r.cnpj : r.cpf) ?
 export const ReclamadoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/reclamados', filters: FILTERS, selectRows: selectReclamados });
+  const { user } = useAuth();
+  const podeCadastrar = user?.role === 'admin' || user?.role === 'advogado';
+  const [novoAberto, setNovoAberto] = useNovoParam();
 
   // Reclamado cujo relatório está sendo gerado agora; um por vez.
   const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
@@ -104,6 +110,12 @@ export const ReclamadoList: React.FC = () => {
         <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
+      {podeCadastrar && (
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Reclamado</Button>
+        </div>
+      )}
+
       {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}
 
       <DataTable
@@ -117,6 +129,10 @@ export const ReclamadoList: React.FC = () => {
         emptyState={<EmptyState title="Nenhum reclamado encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
+
+      {podeCadastrar && novoAberto && (
+        <NovoReclamadoModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />
+      )}
     </section>
   );
 };

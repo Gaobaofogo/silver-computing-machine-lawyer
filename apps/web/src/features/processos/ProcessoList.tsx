@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Field, SelectField } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
+import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
 import { formatBRL, formatDate } from '../../lib/format';
@@ -78,15 +79,7 @@ export const ProcessoList: React.FC = () => {
   };
 
   // The "Novo Processo" modal lives in the URL (?novo=1) so /processos/novo keeps working.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const isCreateOpen = searchParams.get('novo') === '1';
-  const setCreateOpen = (open: boolean) =>
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (open) next.set('novo', '1');
-      else next.delete('novo');
-      return next;
-    }, { replace: true });
+  const [isCreateOpen, setCreateOpen] = useNovoParam();
 
   const handleCreated = () => {
     setCreateOpen(false);
