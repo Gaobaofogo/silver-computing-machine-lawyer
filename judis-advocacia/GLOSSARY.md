@@ -253,15 +253,19 @@ classDiagram
 - **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação.
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9).
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
-- **Procuração por Cliente** é o documento (PDF) em que o **CadastroCliente** é o **outorgante** e o **outorgado** é qualificado pelo texto `outorgado` do **Escritório**, impresso como está em "2 - OUTORGADO" (vazio quando o Escritório não o preenche). O corpo após "2 - OUTORGADO" é só esse texto: não há parágrafo de acordo nem poderes fixos, e os poderes concedidos são escritos pelo Escritório no próprio `outorgado`. A emissão continua ligada ao **advogado vinculado** que a emite: só um usuário com vínculo `advogado` e **Oab** cadastrada pode emiti-la; `assistente` não emite, e o admin só emite após auto-vincular-se como advogado.
-- **Contrato por Cliente** é o contrato de honorários (PDF) de **um Processo**, emitido por um **advogado vinculado**. O texto do **Contratado** e os corpos das cláusulas 3 a 8 vêm dos textos do **Escritório** (`contratado`, `atividade`, `dasDespesas`, `atosProcessuais`, `honorarios`, `duracaoERescisao`, `foro`); campo vazio imprime só o título da seção. O corpo de "CONTRATADO" é só o texto `contratado`: não há parágrafo de acordo fixo, e o Escritório que quiser uma frase de acordo a escreve no próprio `contratado`. A emissão e a assinatura continuam do advogado emissor (nome e **Oab** na legenda). Mesmas regras de emissão da Procuração: só vínculo `advogado` com **Oab** cadastrada.
+- **Seção** é um par título + corpo em texto formatado, escrito pelo **Escritório**, que um **Documento do Escritório** imprime depois dos seus blocos fixos. Cada Escritório tem **uma lista ordenada de Seções por Documento**. O título é opcional: com título, a Seção sai como "N - TÍTULO" (maiúsculas, numeração automática pela posição, continuando a numeração fixa do Documento); sem título, sai só o corpo e não consome número. Corpo vazio imprime só o título; Seção sem título e sem corpo não existe. _Evitar_: cláusula, bloco de texto, texto do Escritório.
+- **Texto formatado** é o conteúdo de um corpo de Seção (e do **Contratado**): parágrafos com alinhamento, negrito, itálico, sublinhado, tachado, realce, tamanhos e cores de um conjunto fixo, listas, tabelas simples e quebra de página. Não tem campos variáveis: sai impresso como escrito.
+- **Documento do Escritório** é um dos três relatórios cujo conteúdo livre vem das Seções do Escritório: **Declaração de Hipossuficiência**, **Procuração por Cliente** e **Contrato por Cliente**.
+- **Declaração de Hipossuficiência** é o documento (PDF) em que o **CadastroCliente** declara não poder arcar com as custas; depois da ficha do Cliente vêm as Seções do Escritório, sem numeração.
+- **Procuração por Cliente** é o documento (PDF) em que o **CadastroCliente** é o **outorgante** ("1 - OUTORGANTE", fixo) e o **outorgado** e os poderes são escritos pelo **Escritório** nas suas Seções, numeradas a partir de 2 (a primeira costuma ser "OUTORGADO"). Não há parágrafo de acordo nem poderes fixos. A emissão continua ligada ao **advogado vinculado** que a emite: só um usuário com vínculo `advogado` e **Oab** cadastrada pode emiti-la; `assistente` não emite, e o admin só emite após auto-vincular-se como advogado.
+- **Contrato por Cliente** é o contrato de honorários (PDF) de **um Processo**, emitido por um **advogado vinculado**. Os blocos fixos são "1 - DAS PARTES" (Contratante e **Contratado**) e "2 - O OBJETO DO CONTRATO" (dados do Processo); depois vêm as Seções do Escritório, numeradas a partir de 3. O corpo de "CONTRATADO" é o texto formatado `contratado` do Escritório, não uma Seção: não há parágrafo de acordo fixo, e o Escritório que quiser uma frase de acordo a escreve no próprio `contratado`. A emissão e a assinatura continuam do advogado emissor (nome e **Oab** na legenda). Mesmas regras de emissão da Procuração: só vínculo `advogado` com **Oab** cadastrada.
 - **Contratante** é o **CadastroCliente** do Processo no Contrato por Cliente.
 - **Processos por Reclamado** é o relatório (PDF) que lista todos os **Processos** do Escritório contra **um Reclamado**, cada um com seu **CadastroCliente** (autor) e CPF. Qualquer **Vínculo** (`advogado` ou `assistente`) pode emiti-lo; para `assistente` o valor da causa sai em branco.
 - **Processos por Cliente** é o relatório **Processos por Reclamado** (PDF, título "Processo por Cliente") restrito aos **Processos** de **um Reclamado** cujo autor é **um CadastroCliente**. Qualquer **Vínculo** pode emiti-lo; para `assistente` o valor da causa sai em branco.
 
 #### 6.1.1 Descrição dos atributos — `Escritorio`
 
-Os **textos do Escritório** são texto livre, sem limite de tamanho e sem cifra (texto padrão do escritório não é dado pessoal — ADR-0009). Saem impressos como escritos; cada quebra de linha vira um parágrafo; texto vazio (ou só espaços) é `null` e imprime o título da seção sem corpo. Escritórios novos começam com todos os textos `null`; os que já existiam receberam na migração os textos que os relatórios imprimiam fixos (spec `escritorio-logo-e-textos-de-relatorio`).
+As **Seções** e o `contratado` são **texto formatado** sem cifra (texto padrão do escritório não é dado pessoal — ADR-0009), editados só pelo admin no formulário do Escritório, uma aba por **Documento do Escritório**. Escritórios novos começam sem Seções e com `contratado` vazio; os que já existiam tiveram os antigos textos livres (`declaracaoHipossuficiencia`, `outorgado`, `atividade`, `dasDespesas`, `atosProcessuais`, `honorarios`, `duracaoERescisao`, `foro`) convertidos em Seções com os títulos que os relatórios imprimiam.
 
 | Atributo | Tipo | Mult. | Range | Descrição / onde é usado |
 |---|---|---|---|---|
@@ -274,15 +278,8 @@ Os **textos do Escritório** são texto livre, sem limite de tamanho e sem cifra
 | `email` | String | 0..1 | 5..120 | E-mail. Timbre dos relatórios. |
 | `responsavelId` | UUID | 1 | — | Admin criador/responsável pelo Escritório. |
 | `logo` | Imagem | 0..1 | PNG ou JPEG, ≤ 2 MB | **Logo** do Escritório: timbre de todos os relatórios. Guardado no armazenamento de objetos (ADR-0013) sob a chave `escritorios/<escritorioId>/logo` (o banco guarda só a chave); a API o serve só a membros do Escritório e ao admin. Enviado, substituído e removido pelo admin no formulário do Escritório. |
-| `declaracaoHipossuficiencia` | Texto | 0..1 | — | **Declaração de Hipossuficiência**: corpo da declaração. |
-| `outorgado` | Texto | 0..1 | — | **Procuração por Cliente**: corpo de "2 - OUTORGADO" (texto de qualificação do outorgado). |
-| `contratado` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "CONTRATADO" (texto de qualificação do Contratado). |
-| `atividade` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "3 - ATIVIDADE". |
-| `dasDespesas` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "4 - DAS DESPESAS". |
-| `atosProcessuais` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "5 - ATOS PROCESSUAIS". |
-| `honorarios` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "6 - HONORÁRIOS" (substitui a frase de abertura e a tabela). |
-| `duracaoERescisao` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "7 - DURAÇÃO E RESCISÃO". |
-| `foro` | Texto | 0..1 | — | **Contrato por Cliente**: corpo de "8 - FORO". |
+| `contratado` | Texto formatado | 0..1 | — | **Contrato por Cliente**: corpo de "CONTRATADO" (qualificação do Contratado). |
+| `secoes` | Seção | 0..50 por Documento | título ≤ 200 | Lista ordenada de **Seções** de cada **Documento do Escritório** (Declaração de Hipossuficiência, Procuração por Cliente, Contrato por Cliente). |
 | `createdAt`, `updatedAt` | DateTime | 1 | — | Auditoria de criação/alteração. |
 
 ### 6.2 Modelo detalhado — namespace `Processos`
