@@ -54,6 +54,10 @@ interface OfficeContextValue {
    * descartados, ou o endereço foi recusado e vai ser trocado: nenhuma tela pode estar montada (ver `ActiveOfficeScreen`).
    */
   switching: boolean;
+  /**
+   * Falha (menos 401) ao carregar os Vínculos. Sem `currentVinculo`, não se sabe se o
+   * usuário tem algum: é diferente de não ter. `refresh` tenta de novo.
+   */
   error: string | null;
   /** Troca de Escritório: mesmo caminho (ou a lista, num detalhe), só com o novo `escritorio_id`. */
   setCurrentOffice: (id: string) => void;
@@ -194,6 +198,7 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (e instanceof ApiError && e.status === 401) {
         setLoaded(null);
         setLoadedOffices([]);
+        setError(null);
         return;
       }
       setError(e instanceof Error ? e.message : 'Erro ao carregar escritórios');
