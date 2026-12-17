@@ -464,3 +464,111 @@ def test_validate_recusa_lista_mal_formada(corpo, mensagem):
 
 def test_validate_lista_sem_texto_visivel_e_nula():
     assert validate(_doc(_marcadores(_item(_paragrafo())))) is None
+
+
+# --- Ticket esd-10: tabelas simples -----------------------------------------
+
+def _celula(*paragrafos, **attrs):
+    celula = {"type": "tableCell", "content": list(paragrafos) or [_paragrafo()]}
+    if attrs:
+        celula["attrs"] = {"colspan": 1, "rowspan": 1, "colwidth": None, **attrs}
+    return celula
+
+
+def _celula_de_texto(texto, **attrs):
+    return _celula(_paragrafo(_texto(texto)), **attrs)
+
+
+def _linha(*celulas):
+    return {"type": "tableRow", "content": list(celulas)}
+
+
+def _tabela(*linhas):
+    return {"type": "table", "content": list(linhas)}
+
+
+def _textos_das_celulas(linha):
+    """Textos de cada célula de uma linha renderizada, parágrafos unidos por " | "."""
+    return [" | ".join(p.getPlainText() for p in celula) for celula in linha.celulas]
+
+
+def test_render_tabela_da_um_bloco_por_linha_com_os_textos_das_celulas():
+    corpo = _doc(
+        _paragrafo(_texto("Honorários:")),
+        _tabela(
+            _linha(_celula_de_texto("Fase", colspan=1, rowspan=1), _celula_de_texto("Valor")),
+            _linha(_celula_de_texto("Conhecimento"),
+                   _celula(_paragrafo(_texto("R$ 1.000,00")), _paragrafo(_texto("à vista")))),
+        ),
+        _paragrafo(_texto("Depois")),
+    )
+
+    assert validate(corpo) == corpo
+    antes, cabecalho, linha, depois = render(corpo, _estilo())
+
+    assert antes.getPlainText() == "Honorários:" and depois.getPlainText() == "Depois"
+    assert _textos_das_celulas(cabecalho) == ["Fase", "Valor"]
+    assert _textos_das_celulas(linha) == ["Conhecimento", "R$ 1.000,00 | à vista"]
+    assert not cabecalho.continua_tabela and linha.continua_tabela
+
+
+def test_render_tabela_ocupa_a_largura_do_corpo_em_colunas_iguais():
+    corpo = _doc(_tabela(_linha(_celula_de_texto("a"), _celula_de_texto("b"), _celula_de_texto("c"))))
+
+    (linha,) = render(validate(corpo), _estilo())
+    largura, altura = linha.wrap(_estilo().width, 1000)
+
+    assert largura == pytest.approx(505)
+    assert altura > 0
+
+
+def test_render_celula_mantem_marcas_alinhamento_tamanho_e_cor():
+    regular, negrito, _ = select_fonts()
+    corpo = _doc(_tabela(_linha(_celula(
+        {"type": "paragraph", "attrs": {"textAlign": "right"},
+         "content": [_marcado("forte", {"type": "bold"}),
+                     _marcado(" grande", _estilo_do_texto(fontSize="grande", color="#00008b"))]},
+    ))))
+
+    (linha,) = render(validate(corpo), _estilo())
+    ((paragrafo,),) = linha.celulas
+
+    assert paragrafo.style.alignment == TA_RIGHT
+    assert _fragmento_com(paragrafo, "forte").fontName == negrito
+    grande = _fragmento_com(paragrafo, "grande")
+    assert (grande.fontSize, grande.textColor) == (12, HexColor("#00008B"))
+
+
+def test_validate_tabela_sem_texto_e_conteudo_visivel():
+    corpo = _doc(_tabela(_linha(_celula(), _celula())))
+
+    assert validate(corpo) == corpo
+
+
+@pytest.mark.parametrize(
+    ("corpo", "mensagem"),
+    [
+        (_doc(_tabela(_linha(_celula_de_texto("x", colspan=2)))),
+         "atributo 'colspan' inválido em 'tableCell'"),
+        (_doc(_tabela(_linha(_celula_de_texto("x", rowspan=2)))),
+         "atributo 'rowspan' inválido em 'tableCell'"),
+        (_doc(_tabela(_linha(_celula_de_texto("x", colwidth=[120])))),
+         "atributo 'colwidth' inválido em 'tableCell'"),
+        (_doc(_marcadores(_item(_tabela(_linha(_celula_de_texto("x")))))),
+         "nó 'table' não permitido em 'listItem'"),
+        (_doc(_tabela(_linha(_celula(_tabela(_linha(_celula_de_texto("x"))))))),
+         "nó 'table' não permitido em 'tableCell'"),
+        (_doc(_tabela(_linha(_celula(_marcadores(_item_de_texto("x")))))),
+         "nó 'bulletList' não permitido em 'tableCell'"),
+        (_doc(_tabela(_linha({"type": "tableHeader", "content": [_paragrafo(_texto("x"))]}))),
+         "nó 'tableHeader' não permitido"),
+        (_doc(_tabela()), "tabela sem linhas"),
+        (_doc(_tabela(_linha())), "linha da tabela sem células"),
+        (_doc(_tabela(_linha(_celula_de_texto("a"), _celula_de_texto("b")), _linha(_celula_de_texto("c")))),
+         "linhas da tabela com números de células diferentes"),
+        (_doc(_tabela(_linha({"type": "tableCell", "content": []}))), "célula da tabela vazia"),
+    ],
+)
+def test_validate_recusa_tabela_fora_da_allowlist(corpo, mensagem):
+    with pytest.raises(TextoFormatadoInvalido, match=mensagem):
+        validate(corpo)
