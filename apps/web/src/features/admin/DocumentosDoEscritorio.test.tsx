@@ -181,6 +181,50 @@ describe('Documentos do Escritório — abas', () => {
     expect(await screen.findByText('Documento salvo.')).toBeInTheDocument();
   });
 
+  it('arrastar pela alça com o teclado reordena as Seções e Salvar envia a nova ordem', async () => {
+    // O jsdom não faz layout: empilha cada item da lista em 100px para o sensor de teclado.
+    const rectOriginal = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.tagName !== 'LI') return rectOriginal.call(this);
+      const top = Array.from(this.parentElement!.children).indexOf(this) * 100;
+      return { x: 0, y: top, top, left: 0, width: 500, height: 80, right: 500, bottom: top + 80, toJSON: () => ({}) };
+    });
+    try {
+      const fetchMock = await abrirEdicao();
+      fireEvent.click(aba('Contrato por Cliente'));
+      await waitFor(() => expect(titulos()).toEqual(['ATIVIDADE', 'HONORÁRIOS', 'FORO']));
+
+      // ATIVIDADE desce duas posições: pega com Espaço, ↓ ↓, solta com Espaço.
+      const alca = within(secao(1)).getByRole('button', { name: 'Arrastar para reordenar' });
+      // O sensor de teclado só escuta as teclas seguintes depois de um tick.
+      const tecla = async (code: string) => {
+        fireEvent.keyDown(alca, { code });
+        await act(() => new Promise((r) => setTimeout(r, 0)));
+      };
+      act(() => alca.focus());
+      await tecla('Space');
+      await tecla('ArrowDown');
+      await tecla('ArrowDown');
+      await tecla('Space');
+
+      await waitFor(() => expect(titulos()).toEqual(['HONORÁRIOS', 'FORO', 'ATIVIDADE']));
+      // A guarda de alterações não salvas enxerga o arraste.
+      const sair = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(sair);
+      expect(sair.defaultPrevented).toBe(true);
+
+      salvar();
+      await waitFor(() => expect(putsDe(fetchMock, 'contrato')).toHaveLength(1));
+      expect(putsDe(fetchMock, 'contrato')[0].secoes.map((s: { titulo: string }) => s.titulo)).toEqual([
+        'HONORÁRIOS',
+        'FORO',
+        'ATIVIDADE',
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('título em branco vai como null e só o Contrato envia contratado', async () => {
     const fetchMock = await abrirEdicao();
     fireEvent.change(within(secao(1)).getByRole('textbox', { name: 'Título' }), { target: { value: '   ' } });
