@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './features/auth/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './layout/RequireRole';
@@ -21,6 +21,7 @@ import { AdminVinculos } from './features/admin/AdminVinculos';
 import { ClienteList } from './features/clientes/ClienteList';
 import { ReclamadoList } from './features/reclamados/ReclamadoList';
 import { WelcomePage } from './layout/WelcomePage';
+import { TabbedPage } from './layout/TabbedPage';
 import { ActiveOfficeScreen } from './layout/ActiveOfficeScreen';
 import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
 import { RouteErrorBoundary } from './layout/RouteErrorBoundary';
@@ -60,6 +61,15 @@ const ProcessoDetalhePage: React.FC = () => {
   return <ProcessoDetalhe key={id} id={id} />;
 };
 
+const PROCESSOS_TABS = [
+  { label: 'Processos', path: '/processos' },
+  { label: 'Movimentações', path: '/movimentacoes' },
+];
+const PARTES_TABS = [
+  { label: 'Clientes', path: '/clientes' },
+  { label: 'Reclamados', path: '/reclamados' },
+];
+
 function AppLayout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (!user) return <>{children}</>;
@@ -78,18 +88,23 @@ function App() {
           <AppLayout>
             <ActiveOfficeScreen>
             <NoVinculoRedirect>
-              <RouteErrorBoundary>
               <Routes>
+                <Route element={<TabbedPage title="Processos" tabs={PROCESSOS_TABS} />}>
+                  <Route path="/processos" element={<ProcessoList />} />
+                  <Route path="/movimentacoes" element={<MovimentacaoList />} />
+                </Route>
+                <Route element={<TabbedPage title="Partes" tabs={PARTES_TABS} />}>
+                  <Route path="/clientes" element={<ClienteList />} />
+                  <Route path="/reclamados" element={<ReclamadoList />} />
+                </Route>
+                {/* As demais telas, cada uma montada de novo a cada caminho. */}
+                <Route element={<RouteErrorBoundary><Outlet /></RouteErrorBoundary>}>
                 <Route path="/login" element={<LoginForm />} />
                 <Route path="/welcome" element={<WelcomePage />} />
-                <Route path="/processos" element={<ProcessoList />} />
                 <Route path="/processos/novo" element={<NovoRedirect to="/processos" />} />
                 <Route path="/processos/:id" element={<ProcessoDetalhePage />} />
-                <Route path="/movimentacoes" element={<MovimentacaoList />} />
-                <Route path="/clientes" element={<ClienteList />} />
                 <Route path="/clientes/novo" element={<NovoRedirect to="/clientes" />} />
                 <Route path="/clientes/:id" element={<ClienteDetalhePage />} />
-                <Route path="/reclamados" element={<ReclamadoList />} />
                 <Route path="/reclamados/novo" element={<NovoRedirect to="/reclamados" />} />
                 <Route path="/reclamados/:id" element={<ReclamadoDetalhePage />} />
                 <Route path="/admin/auditoria" element={<RequireRole roles={['admin']}><AdminAuditoria /></RequireRole>} />
@@ -102,8 +117,8 @@ function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Route>
               </Routes>
-              </RouteErrorBoundary>
             </NoVinculoRedirect>
             </ActiveOfficeScreen>
           </AppLayout>

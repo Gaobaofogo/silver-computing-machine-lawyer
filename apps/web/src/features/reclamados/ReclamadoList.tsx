@@ -89,11 +89,6 @@ export const ReclamadoList: React.FC = () => {
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-primary">Reclamados</h1>
-        <p className="text-sm text-muted">Pessoas físicas e jurídicas reclamadas nos processos do escritório.</p>
-      </div>
-
       {/* Tipo aplica na hora; os campos de texto, após a pausa de digitação. */}
       <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <label className="text-sm font-medium text-secondary flex flex-col">Tipo

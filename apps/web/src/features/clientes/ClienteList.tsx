@@ -151,11 +151,6 @@ export const ClienteList: React.FC = () => {
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-primary">Clientes</h1>
-        <p className="text-sm text-muted">Gestão de clientes do escritório.</p>
-      </div>
-
       <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="nome-completo" label="Nome Completo" placeholder="Buscar por nome..." value={form.nome_completo}
                onChange={(e) => list.editFilters({ nome_completo: e.target.value }, { debounce: true })} />

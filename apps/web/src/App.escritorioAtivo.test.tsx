@@ -321,7 +321,7 @@ describe('navegar dentro do Escritório', () => {
     fireEvent.click(await screen.findByRole('cell', { name: 'Processo Beta' }));
     await waitFor(() => expect(endereco).toBe('/processos/p-Beta?escritorio_id=esc-b'));
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Clientes' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Partes' }));
     expect(await screen.findByRole('cell', { name: 'Cliente Beta' })).toBeInTheDocument();
     expect(endereco).toBe('/clientes?escritorio_id=esc-b');
     expect(escritoriosPedidos()).toEqual(['esc-b']);

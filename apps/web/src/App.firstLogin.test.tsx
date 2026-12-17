@@ -45,6 +45,6 @@ test('primeiro login sem refresh: mostra Processos e a navegação funciona', as
   expect(await screen.findByRole('heading', { name: 'Processos' })).toBeInTheDocument();
   // A lista de fato carregou (não só o cabeçalho antes do fetch resolver).
   await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).startsWith('/processos'))).toBe(true));
-  fireEvent.click(screen.getByRole('link', { name: /Clientes/ }));
-  expect(await screen.findByRole('heading', { name: 'Clientes' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: 'Partes' }));
+  expect(await screen.findByRole('heading', { name: 'Partes' })).toBeInTheDocument();
 });
