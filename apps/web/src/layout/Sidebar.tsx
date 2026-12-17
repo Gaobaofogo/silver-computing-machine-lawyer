@@ -4,9 +4,10 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
-import { useCurrentOffice, type Office, type Vinculo } from '../contexts/OfficeContext';
+import { useCurrentOffice, type Office } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
 import { escritorioLogoSrc } from '../lib/escritorioLogo';
+import { VINCULO_PAPEL_LABEL } from '../lib/format';
 import { Badge } from '../ui/Badge';
 import {
   ActivityIcon,
@@ -53,11 +54,6 @@ const NAV_LINK_BASE =
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   `${NAV_LINK_BASE} ${HIGHLIGHT.hover} ${isActive ? HIGHLIGHT.active : 'text-text'}`;
-
-const PAPEL_LABEL: Record<Vinculo['role'], string> = {
-  advogado: 'Advogado',
-  assistente: 'Assistente',
-};
 
 /** Nome do Escritório na sidebar (cartão e seletor): nome fantasia → razão social → id. */
 const officeDisplayName = (office: Office): string =>
@@ -135,7 +131,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             ))}
           </select>
           <div className="flex flex-wrap gap-2">
-            <Badge tone="info">{currentVinculo ? PAPEL_LABEL[currentVinculo.role] : 'Sem vínculo'}</Badge>
+            <Badge tone="info">{currentVinculo ? VINCULO_PAPEL_LABEL[currentVinculo.role] : 'Sem vínculo'}</Badge>
             {isAdmin && <Badge tone="neutral">Admin</Badge>}
           </div>
         </div>
