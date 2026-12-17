@@ -19,11 +19,13 @@ const VINCULO_B = { vinculo_id: 'v-b', user_id: 'ana', escritorio_id: 'esc-b', r
 const NOMES: Record<string, string> = { 'esc-a': 'Alfa', 'esc-b': 'Beta', 'esc-c': 'Gama' };
 /** Rotas pedidas antes de o Escritório ser conhecido: as únicas sem o parâmetro. */
 const SEM_ESCRITORIO = ['/auth/login', '/me', '/vinculos/me'];
+const SEM_VINCULO = 'Você não tem vínculo com o escritório deste link.';
 
 type Pedido = { method: string; path: string; params: URLSearchParams; escritorio: string | null };
 
 /** Quem está logado; `null` é sem sessão. */
 let usuario: string | null;
+let papel: 'admin' | 'advogado';
 let vinculos: Record<string, Array<Record<string, string>>>;
 let pedidos: Pedido[];
 /** Resposta de uma rota no lugar da padrão (ex.: demorada). */
@@ -35,8 +37,11 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
     return json(200, { status: 'ok' });
   }
   if (!usuario) return json(401, { detail: 'nao autenticado' });
-  if (path === '/me') return json(200, { sub: usuario, nome: usuario, role: 'advogado' });
+  if (path === '/me') return json(200, { sub: usuario, nome: usuario, role: papel });
   if (path === '/vinculos/me') return json(200, { status: 'listado', vinculos: vinculos[usuario] });
+  if (path === '/escritorios') {
+    return json(200, { status: 'ok', escritorios: [{ escritorio_id: 'esc-z', razao_social: 'Zeta Ltda', nome_fantasia: 'Zeta', cnpj: '' }] });
+  }
   const porId = /^\/escritorios\/([^/]+)$/.exec(path);
   if (porId) {
     return json(200, { status: 'ok', escritorio: { escritorio_id: porId[1], nome_fantasia: `Escritório ${NOMES[porId[1]]}`, razao_social: 'X', cnpj: '' } });
@@ -55,12 +60,17 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
   if (path === '/processos') {
     return json(200, { status: 'ok', total, processos: [{ processo_id: `p-${nome}`, numero_processo: `Processo ${nome}`, nome_cliente: `Cliente ${nome}`, nome_reclamado: `Reclamado ${nome}`, status: 'Ativo' }] });
   }
+  // Um registro só existe no Escritório dele, como na API.
+  if (path === `/processos/p-${nome}`) return json(200, { status: 'ok', processo: { processo_id: `p-${nome}`, numero_processo: `Processo ${nome}`, status: 'Ativo' } });
+  if (path === `/clientes/c-${nome}`) return json(200, { status: 'ok', cliente: { cliente_id: `c-${nome}`, nome_completo: `Cliente ${nome}` } });
+  if (path === `/reclamados/r-${nome}`) return json(200, { status: 'ok', reclamado: { reclamado_id: `r-${nome}`, tipo: 'pf', nome: `Reclamado ${nome}` } });
   if (path === '/movimentos') return json(200, { status: 'ok', total, movimentos: [] });
   return json(404, { detail: 'não encontrado' });
 };
 
 beforeEach(() => {
   usuario = 'ana';
+  papel = 'advogado';
   vinculos = { ana: [VINCULO_A, VINCULO_B] };
   pedidos = [];
   responder = (_pedido, padrao) => padrao();
@@ -150,13 +160,51 @@ describe('abrir um endereço com o segundo Escritório', () => {
     expect(Object.fromEntries(pdf.params)).toEqual({ area: 'Civel', escritorio_id: 'esc-b' });
   });
 
-  test.each(['esc-c', 'nao-e-um-id', ''])('um Escritório sem Vínculo (%j) conta como parâmetro ausente', async (id) => {
-    abrir(`/clientes?nome_completo=Ana&escritorio_id=${id}`);
+  test('o parâmetro vazio conta como ausente', async () => {
+    abrir('/clientes?nome_completo=Ana&escritorio_id=');
 
     expect(await screen.findByRole('cell', { name: 'Cliente Alfa' })).toBeInTheDocument();
     expect(endereco).toBe('/clientes?nome_completo=Ana&escritorio_id=esc-a');
     expect(pedidos.filter((p) => p.path === '/clientes').map((p) => p.escritorio)).toEqual(['esc-a']);
     expect(pedidos.some((p) => p.escritorio === '')).toBe(false);
+    expect(screen.queryByText(SEM_VINCULO)).not.toBeInTheDocument();
+  });
+});
+
+describe('abrir um endereço com um Escritório em que o usuário não tem Vínculo', () => {
+  test.each(['esc-c', 'nao-e-um-id'])('%s: avisa uma vez e abre o Dashboard do Vínculo mais antigo', async (id) => {
+    vinculos.ana = [VINCULO_B, VINCULO_A];
+    abrir('/processos?escritorio_id=esc-b', `/clientes?nome_completo=Ana&escritorio_id=${id}`);
+
+    expect(await screen.findByText('Processo Alfa')).toBeInTheDocument();
+    expect(endereco).toBe('/dashboard?escritorio_id=esc-a');
+    expect(await seletor()).toHaveValue('esc-a');
+    expect(screen.getAllByText(SEM_VINCULO)).toHaveLength(1);
+    // Nem a tela recusada nem o Escritório dela chegam a ser pedidos.
+    expect(pedidos.filter((p) => p.params.has('nome_completo'))).toEqual([]);
+    expect(escritoriosPedidos()).toEqual(['esc-a']);
+
+    voltar();
+    expect(await screen.findByRole('cell', { name: 'Processo Beta' })).toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=esc-b');
+    expect(screen.getAllByText(SEM_VINCULO)).toHaveLength(1);
+  });
+
+  test.each(['esc-a', 'esc-b'])('com %s já ativo nesta aba, também vai para o mais antigo', async (ativo) => {
+    abrir(`/processos?escritorio_id=${ativo}`);
+    await screen.findByRole('cell', { name: `Processo ${NOMES[ativo]}` });
+    pedidos = [];
+    act(() => navegar('/clientes?escritorio_id=esc-c'));
+
+    expect(await screen.findByText('Processo Alfa')).toBeInTheDocument();
+    expect(endereco).toBe('/dashboard?escritorio_id=esc-a');
+    expect(screen.getAllByText(SEM_VINCULO)).toHaveLength(1);
+    expect(escritoriosPedidos()).toEqual(['esc-a']);
+    expect(pedidos.filter((p) => p.path === '/clientes' && p.params.get('limit') !== '0')).toEqual([]);
+
+    voltar();
+    expect(await screen.findByRole('cell', { name: `Processo ${NOMES[ativo]}` })).toBeInTheDocument();
+    expect(endereco).toBe(`/processos?escritorio_id=${ativo}`);
   });
 });
 
@@ -220,6 +268,28 @@ describe('trocar de Escritório no seletor', () => {
     expect(escritoriosPedidos()).toEqual(['esc-a']);
   });
 
+  test.each([
+    ['/processos/p-Alfa', 'Processo Alfa', '/processos', 'Processo Beta'],
+    ['/clientes/c-Alfa', 'Cliente Alfa', '/clientes', 'Cliente Beta'],
+    ['/reclamados/r-Alfa', 'Reclamado (PF)', '/reclamados', 'Reclamado Beta'],
+  ])('no detalhe %s, abre a lista do novo Escritório; Voltar retorna ao registro', async (detalhe, titulo, lista, linha) => {
+    abrir(detalhe);
+    expect(await screen.findByRole('heading', { name: titulo })).toBeInTheDocument();
+    pedidos = [];
+    await trocarPara('esc-b');
+
+    expect(await screen.findByRole('cell', { name: linha })).toBeInTheDocument();
+    expect(endereco).toBe(`${lista}?escritorio_id=esc-b`);
+    expect(escritoriosPedidos()).toEqual(['esc-b']);
+    expect(pedidos.filter((p) => p.path === detalhe)).toEqual([]);
+
+    voltar();
+    expect(await screen.findByRole('heading', { name: titulo })).toBeInTheDocument();
+    expect(endereco).toBe(`${detalhe}?escritorio_id=esc-a`);
+    expect(await seletor()).toHaveValue('esc-a');
+    expect(pedidos.filter((p) => p.path === detalhe).map((p) => p.escritorio)).toEqual(['esc-a']);
+  });
+
   test('Voltar enquanto um Processo é salvo não traz de volta o Escritório em que ele foi salvo', async () => {
     abrir('/clientes?escritorio_id=esc-b', '/processos?novo=1&escritorio_id=esc-a');
     const dialog = await screen.findByRole('dialog', { name: 'Novo Processo' });
@@ -274,6 +344,50 @@ describe('navegar dentro do Escritório', () => {
   });
 });
 
+describe('links levam o Escritório ativo, para abrir em outra aba do navegador', () => {
+  const destinos = () => screen.getAllByRole('link', { hidden: true }).map((a) => a.getAttribute('href') ?? '');
+  const sem = (id: string) => destinos().filter((h) => new URL(h, 'http://x').searchParams.get('escritorio_id') !== id);
+
+  test.each([
+    ['/dashboard', 'Ver detalhes', '/processos/p-Beta?escritorio_id=esc-b'],
+    ['/processos?novo=1', 'Cadastrar novo cliente', '/clientes?novo=1&escritorio_id=esc-b'],
+    ['/processos?novo=1', 'Cadastrar novo reclamado', '/reclamados?novo=1&escritorio_id=esc-b'],
+    ['/processos/p-Beta', 'Gerenciar usuários', '/admin/usuarios?escritorio_id=esc-b'],
+    ['/admin/escritorios', 'Editar', '/admin/escritorios/esc-z/edit?escritorio_id=esc-b'],
+    ['/admin/escritorios', 'Novo escritório', '/admin/escritorios/new?escritorio_id=esc-b'],
+    ['/welcome', 'Gerenciar usuários', '/admin/usuarios?escritorio_id=esc-b'],
+    ['/welcome', 'Gerenciar escritórios', '/admin/escritorios?escritorio_id=esc-b'],
+  ])('em %s, o link "%s" e todos os outros, sidebar inclusive', async (pagina, nome, href) => {
+    papel = 'admin';
+    if (pagina === '/welcome') vinculos.ana = [VINCULO_B];
+    const [caminho, query = ''] = pagina.split('?');
+    abrir(pagina === '/welcome' ? pagina : `${caminho}?${query ? `${query}&` : ''}escritorio_id=esc-b`);
+
+    expect(await screen.findByRole('link', { name: nome })).toHaveAttribute('href', href);
+    expect(destinos()).toContain('/processos?escritorio_id=esc-b');
+    expect(sem('esc-b')).toEqual([]);
+  });
+
+  test('os endereços dos links acompanham a troca', async () => {
+    abrir('/dashboard');
+    expect(await screen.findByRole('link', { name: 'Ver detalhes' })).toHaveAttribute('href', '/processos/p-Alfa?escritorio_id=esc-a');
+    expect(sem('esc-a')).toEqual([]);
+    await trocarPara('esc-b');
+
+    expect(await screen.findByRole('link', { name: 'Ver detalhes' })).toHaveAttribute('href', '/processos/p-Beta?escritorio_id=esc-b');
+    expect(sem('esc-b')).toEqual([]);
+  });
+
+  test('sem nenhum Vínculo, os links de /welcome ficam sem o parâmetro', async () => {
+    papel = 'admin';
+    vinculos.ana = [];
+    abrir('/welcome');
+    expect(await screen.findByRole('link', { name: 'Gerenciar usuários' })).toHaveAttribute('href', '/admin/usuarios');
+    await seletor();
+    expect(destinos().filter((h) => h.includes('escritorio_id'))).toEqual([]);
+  });
+});
+
 describe('/login e /welcome', () => {
   const entrar = async (login: string) => {
     fireEvent.change(await screen.findByLabelText(/Identificador/), { target: { value: login } });
@@ -299,6 +413,7 @@ describe('/login e /welcome', () => {
     expect(await screen.findByText('Sem vínculo')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Bem-vindo ao Judis' })).toBeInTheDocument();
     expect(endereco).toBe('/welcome');
+    expect(screen.queryByText(SEM_VINCULO)).not.toBeInTheDocument();
   });
 
   test('em /welcome, o seletor leva ao Dashboard do Escritório escolhido', async () => {

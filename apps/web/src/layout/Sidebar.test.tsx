@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { useAuth } from '../features/auth/useAuth';
 import { OfficeProvider } from '../contexts/OfficeContext';
+import { ToastProvider } from '../ui/Toast';
 import { apiFetch } from '../lib/api';
 
 vi.mock('../features/auth/useAuth');
@@ -37,11 +38,11 @@ const authWith = (user: { user_id: string; nome: string; role: string } | null) 
 
 const tree = (url = '/') => (
   <MemoryRouter initialEntries={[url]}>
-    <OfficeProvider>
+    <ToastProvider><OfficeProvider>
       <Sidebar>
         <p>conteúdo</p>
       </Sidebar>
-    </OfficeProvider>
+    </OfficeProvider></ToastProvider>
   </MemoryRouter>
 );
 
@@ -79,7 +80,7 @@ describe('Sidebar', () => {
   test('link Escritórios aparece só para admin', async () => {
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
     const { unmount } = render(tree());
-    expect(await screen.findByRole('link', { name: 'Escritórios' })).toHaveAttribute('href', '/admin/escritorios');
+    expect(await screen.findByRole('link', { name: 'Escritórios' })).toHaveAttribute('href', '/admin/escritorios?escritorio_id=esc-1');
     unmount();
 
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u2', nome: 'Bia', role: 'advogado' }));
@@ -91,7 +92,7 @@ describe('Sidebar', () => {
   test('não tem link "Relatórios": Processos gera os relatórios', async () => {
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
     render(tree());
-    expect(await screen.findByRole('link', { name: 'Processos' })).toHaveAttribute('href', '/processos');
+    expect(await screen.findByRole('link', { name: 'Processos' })).toHaveAttribute('href', '/processos?escritorio_id=esc-1');
     expect(screen.queryByRole('link', { name: 'Relatórios' })).not.toBeInTheDocument();
   });
 

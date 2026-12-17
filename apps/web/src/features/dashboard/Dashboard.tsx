@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { Card, Skeleton, EmptyState } from '../../ui';
-import { useCurrentOffice } from '../../contexts/OfficeContext';
+import { useCurrentOffice, useOfficeLink } from '../../contexts/OfficeContext';
 
 /** Cards de resumo: cada um lê só o `total` da listagem (limit=0). */
 const SUMMARY_CARDS = [
@@ -26,6 +26,7 @@ const fetchTotal = async (endpoint: string): Promise<number> =>
 
 export const Dashboard: React.FC = () => {
   const { currentOffice } = useCurrentOffice();
+  const officeLink = useOfficeLink();
 
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard', currentOffice?.escritorio_id],
@@ -81,7 +82,7 @@ export const Dashboard: React.FC = () => {
                     <p className="text-sm text-muted">{p.numero_processo}</p>
                     <p className="text-sm text-muted">{p.data_autua || '—'}</p>
                   </div>
-                  <Link to={`/processos/${p.processo_id}`} className="text-primary hover:underline">
+                  <Link to={officeLink(`/processos/${p.processo_id}`)} className="text-primary hover:underline">
                     Ver detalhes
                   </Link>
                 </div>

@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useOfficeLink } from '../../contexts/OfficeContext';
 import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
 import { clienteLabel, reclamadoLabel } from '../../lib/format';
@@ -69,6 +70,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
   const canValorCausa = user?.role === 'advogado' || user?.role === 'admin';
   const qc = useQueryClient();
   const toast = useToast();
+  const officeLink = useOfficeLink();
   const [apiError, setApiError] = useState<string | null>(null);
 
   const clientes = useQuery({
@@ -153,7 +155,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome do cliente" />
             )}
           />
-          <Link to="/clientes?novo=1" className="text-xs underline">Cadastrar novo cliente</Link>
+          <Link to={officeLink('/clientes?novo=1')} className="text-xs underline">Cadastrar novo cliente</Link>
         </div>
         <div>
           <Controller
@@ -168,7 +170,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome ou a razão social" />
             )}
           />
-          <Link to="/reclamados?novo=1" className="text-xs underline">Cadastrar novo reclamado</Link>
+          <Link to={officeLink('/reclamados?novo=1')} className="text-xs underline">Cadastrar novo reclamado</Link>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

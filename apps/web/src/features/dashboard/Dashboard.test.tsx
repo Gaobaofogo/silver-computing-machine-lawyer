@@ -8,6 +8,7 @@ import { useCurrentOffice } from '../../contexts/OfficeContext';
 
 vi.mock('../../contexts/OfficeContext', () => ({
   useCurrentOffice: vi.fn(),
+  useOfficeLink: () => (to: string) => to,
   OfficeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
