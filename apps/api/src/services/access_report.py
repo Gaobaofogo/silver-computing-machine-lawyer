@@ -30,7 +30,6 @@ from reportlab.pdfbase.pdfmetrics import (
 )
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Flowable
 
 from apps.api.src.services import texto_formatado
 
@@ -331,33 +330,50 @@ def draw_cliente_block(p: Page, style: FieldStyle, label_rows_y: Sequence[float]
 
 
 class BaselineFlowable:
-    """Flowable do ReportLab (um bloco de topo do texto formatado) posicionado
+    """Bloco de `texto_formatado.render` (`RenderedBlock`) posicionado
     pela primeira linha base, como o `Flow` espera.
 
     `depth` é a extensão abaixo da primeira linha base. Num `Paragraph`, a 1ª
     linha base fica `fontSize` abaixo do topo e a última, `leading` acima do fundo;
-    uma linha de tabela (`LinhaDaTabela`) tem o mesmo `style` e se mede igual.
+    uma linha de tabela (`TableRow`) tem o mesmo `style` e se mede igual.
 
     `gap_before` substitui o espaço entre parágrafos do layout (None: o do
     layout). As linhas de uma tabela depois da 1ª o fixam em `leading`, para
     que cada uma comece exatamente no fundo da anterior.
     """
 
-    def __init__(self, p: Page, flowable: Flowable, *, x: float, width: float):
+    def __init__(self, p: Page, block: texto_formatado.RenderedBlock, *, x: float, width: float):
         self._p = p
         self._x = x
-        self._flowable = flowable
-        _, self._height = flowable.wrap(width, PAGE_H)
-        style = getattr(flowable, "style", None)
-        self._ascent = style.fontSize if style is not None else 0
-        self.depth = self._height - (style.leading if style is not None else 0)
-        self.gap_before = style.leading if getattr(flowable, "continua_tabela", False) else None
+        self._width = width
+        self._block = block
+        _, self._height = block.wrap(width, PAGE_H)
+        self.gap_before: float | None = None
         # Quebra de página manual: o `Flow` não a desenha, fecha a página.
-        self.quebra_pagina = getattr(flowable, "quebra_pagina", False)
+        self.page_break = isinstance(block, texto_formatado.PageBreak)
+        if self.page_break:
+            self._ascent = self.depth = 0
+            return
+        self._ascent = block.style.fontSize
+        self.depth = self._height - block.style.leading
+        if isinstance(block, texto_formatado.TableRow) and block.continues_table:
+            self.gap_before = block.style.leading
+
+    def split(self, max_depth: float) -> list["BaselineFlowable"]:
+        """Pedaços de no máximo `max_depth` (o 1º) colados uns nos outros; [] se não divide."""
+        leading = self._height - self.depth
+        pieces = self._block.split(self._width, max_depth + leading)
+        if len(pieces) < 2:
+            return []
+        out = [BaselineFlowable(self._p, piece, x=self._x, width=self._width) for piece in pieces]
+        out[0].gap_before = self.gap_before
+        for piece in out[1:]:
+            piece.gap_before = leading
+        return out
 
     def draw(self, first_baseline: float) -> None:
         top = first_baseline - self._ascent
-        self._flowable.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
+        self._block.drawOn(self._p.c, self._x, PAGE_H - top - self._height)
 
 
 def body_paragraphs(p: Page, corpo: dict | None, *, x: float, width: float, size: float,
@@ -366,10 +382,10 @@ def body_paragraphs(p: Page, corpo: dict | None, *, x: float, width: float, size
 
     `size` é o tamanho "Normal" do documento; `color`, a cor padrão do corpo.
     """
-    estilo = texto_formatado.Estilo(font_name=p.regular, font_size=size, leading=leading,
-                                    color=color, width=width)
+    body_style = texto_formatado.BodyStyle(font_name=p.regular, font_size=size, leading=leading,
+                                           color=color, width=width)
     return [BaselineFlowable(p, f, x=x, width=width)
-            for f in texto_formatado.render(corpo, estilo)]
+            for f in texto_formatado.render(corpo, body_style)]
 
 
 def fit_text(text: str, font: str, size: float, width: float) -> str:
@@ -394,7 +410,11 @@ class FlowParagraph(Protocol):
 
     depth: float  # extensão abaixo da primeira linha base
     gap_before: float | None  # espaço até o bloco anterior; None: o do layout
-    quebra_pagina: bool  # quebra de página manual: `Flow.break_page` em vez de desenhar
+    page_break: bool  # quebra de página manual: `Flow.break_page` em vez de desenhar
+
+    def split(self, max_depth: float) -> Sequence["FlowParagraph"]:
+        """Pedaços colados, o 1º de extensão até `max_depth`; vazio se não divide."""
+        ...
 
     def draw(self, first_baseline: float) -> None: ...
 
@@ -455,6 +475,17 @@ class Flow:
         """
         self._break_pending = True
 
+    def _fit_to_page(self, paragraphs: list[FlowParagraph], reserved: float) -> list[FlowParagraph]:
+        """Divide cada parágrafo de extensão maior que a página (menos `reserved`)."""
+        max_depth = self._content_limit_y - self._continuation_top_y - reserved
+        fitted: list[FlowParagraph] = []
+        for paragraph in paragraphs:
+            while paragraph.depth > max_depth and (pieces := paragraph.split(max_depth)):
+                *done, paragraph = pieces
+                fitted += done
+            fitted.append(paragraph)
+        return fitted
+
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
                 empty_depth: float = 0,
@@ -464,7 +495,7 @@ class Flow:
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
         (ou o `gap_before` do parágrafo) abaixo do anterior. Uma tabela chega
         como um parágrafo por linha: a página só quebra entre linhas. Uma
-        quebra de página manual (`quebra_pagina`) vira `break_page`; no início
+        quebra de página manual (`page_break`) vira `break_page`; no início
         do corpo, leva a seção inteira à página seguinte.
 
         `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
@@ -478,9 +509,12 @@ class Flow:
         paragraphs = list(paragraphs)
         # Quebra de página no início do corpo leva a seção inteira, com o
         # título, à página seguinte.
-        while paragraphs and paragraphs[0].quebra_pagina:
+        while paragraphs and paragraphs[0].page_break:
             paragraphs.pop(0)
             self.break_page()
+        # Parágrafo (ou linha de tabela) mais alto que uma página inteira se
+        # divide em pedaços que cabem nela, para nunca passar do rodapé.
+        paragraphs = self._fit_to_page(paragraphs, body_offset + closing_gap)
         first = paragraphs.pop(0) if paragraphs else None
 
         def head(y):
@@ -491,7 +525,7 @@ class Flow:
         # Blocos a desenhar; None marca uma quebra de página manual.
         blocks: list[tuple[float, float, Callable[[float], object]] | None] = [
             (gap, body_offset + first.depth if first is not None else empty_depth, head)]
-        blocks += [None if paragraph.quebra_pagina else
+        blocks += [None if paragraph.page_break else
                    (paragraph_gap if paragraph.gap_before is None else paragraph.gap_before,
                     paragraph.depth, paragraph.draw) for paragraph in paragraphs]
         if draw_closing is not None:

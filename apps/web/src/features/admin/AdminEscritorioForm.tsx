@@ -8,7 +8,7 @@ import { Field, SelectField, masks, minLength, type SelectOption } from '../../f
 import { useToast } from '../../ui/Toast';
 import { EscritorioLogoNaCriacao, EscritorioLogoNaEdicao } from './EscritorioLogo';
 import { enviarLogoDoEscritorio, useEscritorioAlterado } from './escritorioAlterado';
-import { DocumentosDoEscritorio, useDescartarDocumentos } from './DocumentosDoEscritorio';
+import { DocumentosDoEscritorio, useConfirmDiscardDocumentos } from './DocumentosDoEscritorio';
 import { Button } from '../../ui';
 
 interface FormData {
@@ -77,11 +77,11 @@ export const AdminEscritorioForm: React.FC = () => {
   // Logo escolhido na criação: só é enviado depois que o POST cria o Escritório.
   const [logoEscolhido, setLogoEscolhido] = useState<File | null>(null);
   // Alterações não salvas na aba aberta dos Documentos do Escritório.
-  const [documentosAlterados, setDocumentosAlterados] = useState(false);
-  const descartarDocumentos = useDescartarDocumentos(documentosAlterados);
+  const [documentosDirty, setDocumentosDirty] = useState(false);
+  const confirmDiscardDocumentos = useConfirmDiscardDocumentos(documentosDirty);
   /** Sai para a lista, perguntando antes se há alterações nos documentos. */
   const voltarParaALista = async () => {
-    if (await descartarDocumentos()) navigate('/admin/escritorios');
+    if (await confirmDiscardDocumentos()) navigate('/admin/escritorios');
   };
 
   const responsavelAtual = existing?.escritorio?.responsavel_id;
@@ -232,7 +232,7 @@ export const AdminEscritorioForm: React.FC = () => {
         </div>
       </form>
     </FormProvider>
-    <DocumentosDoEscritorio escritorioId={id} onAlteradosChange={setDocumentosAlterados} />
+    <DocumentosDoEscritorio escritorioId={id} onDirtyChange={setDocumentosDirty} />
     </div>
   );
 };

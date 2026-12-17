@@ -16,7 +16,8 @@ já criou `contratado` em JSON (modelo novo) antes de a 0006 acrescentar
 Downgrade(): renomeia `contratado` → `contratado_corpo`, recria as nove colunas
 TEXT e escreve nelas o texto simples das Seções correspondentes — Declaração: a
 primeira Seção sem título; OUTORGADO: a primeira Seção "OUTORGADO" da
-Procuração; cláusulas: a primeira Seção do Contrato com o título da cláusula;
+Procuração; cláusulas: a primeira Seção do Contrato com o título da cláusula
+(títulos comparados aparados e em maiúsculas, como o PDF os imprime);
 `contratado`: o CONTRATADO. Uma linha por parágrafo; formatação e Seções extras
 se perdem. A conversão está congelada aqui (`_to_plain_text`): a migração não
 importa código da aplicação.
@@ -92,6 +93,11 @@ def _to_plain_text(corpo: Optional[dict]) -> Optional[str]:
     return texto or None
 
 
+def _normalized(titulo: Optional[str]) -> Optional[str]:
+    """Título comparável: aparado e em maiúsculas ("Honorários" ↔ "HONORÁRIOS"); vazio → None."""
+    return (titulo or "").strip().upper() or None
+
+
 def downgrade() -> None:
     colunas = _colunas()
     if "contratado" in colunas and "contratado_corpo" not in colunas:
@@ -118,7 +124,7 @@ def downgrade() -> None:
             .where(secoes.c.escritorio_id == escritorio_id)
             .order_by(secoes.c.documento, secoes.c.posicao)
         ).all():
-            primeira.setdefault((documento, titulo), corpo)
+            primeira.setdefault((documento, _normalized(titulo)), corpo)
         textos = {
             "declaracao_hipossuficiencia": primeira.get(("declaracao_hipossuficiencia", None)),
             "outorgado": primeira.get(("procuracao", "OUTORGADO")),

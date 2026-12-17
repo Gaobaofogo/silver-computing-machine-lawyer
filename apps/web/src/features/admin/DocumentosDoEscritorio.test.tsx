@@ -293,15 +293,33 @@ describe('Documentos do Escritório — abas', () => {
 
   it('erro da API aparece na aba e as edições ficam', async () => {
     await abrirEdicao(
-      backend({ status: 422, detail: [{ msg: 'Value error, a Seção 1 não tem título nem corpo', loc: ['body'] }] }),
+      backend({ status: 422, detail: [{ msg: 'no máximo 50 Seções por documento', loc: ['body', 'secoes'] }] }),
     );
     fireEvent.change(within(secao(1)).getByRole('textbox', { name: 'Título' }), { target: { value: 'NOVO' } });
 
     salvar();
 
-    expect(await within(painel()).findByRole('alert')).toHaveTextContent('a Seção 1 não tem título nem corpo');
-    expect(within(painel()).getByRole('alert')).not.toHaveTextContent('Value error');
+    expect(await within(painel()).findByRole('alert')).toHaveTextContent('no máximo 50 Seções por documento');
     expect(titulos()).toEqual(['NOVO']);
+  });
+
+  it('erro de validação de uma Seção diz qual Seção falhou', async () => {
+    await abrirEdicao(
+      backend({
+        status: 422,
+        detail: [
+          { msg: 'Seção sem título ou corpo', loc: ['body', 'secoes', 2] },
+          { msg: 'texto formatado inválido: nó None não permitido', loc: ['body', 'secoes', 0, 'corpo'] },
+        ],
+      }),
+    );
+    fireEvent.change(within(secao(1)).getByRole('textbox', { name: 'Título' }), { target: { value: 'NOVO' } });
+
+    salvar();
+
+    expect(await within(painel()).findByRole('alert')).toHaveTextContent(
+      'Seção 3: Seção sem título ou corpo; Seção 1: texto formatado inválido: nó None não permitido',
+    );
   });
 
   it('Cancelar da página pede confirmação quando há alterações nos documentos', async () => {

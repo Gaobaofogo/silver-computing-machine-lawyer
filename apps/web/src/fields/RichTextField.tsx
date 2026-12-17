@@ -3,7 +3,7 @@ import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { useController, useFormContext } from 'react-hook-form';
 import { controlClass, FieldShell, type BaseFieldProps } from './FieldShell';
 import { RichTextToolbar } from './RichTextToolbar';
-import { extensoesDoTextoFormatado, type TextoFormatado } from './textoFormatado';
+import { textoFormatadoExtensions, type TextoFormatado } from './textoFormatado';
 
 export type { TextoFormatado } from './textoFormatado';
 
@@ -12,23 +12,23 @@ export type RichTextFieldProps = Omit<BaseFieldProps, 'required' | 'rules'> & {
 };
 
 /** Nós que são conteúdo mesmo sem texto (espelho de `_VISIBLE_NODES` no backend). */
-const NOS_VISIVEIS = new Set(['table', 'pageBreak']);
+const VISIBLE_NODES = new Set(['table', 'pageBreak']);
 
-const semConteudo = (editor: Editor) => {
+const isEmptyContent = (editor: Editor) => {
   if (!editor.isEmpty) return false;
-  let visivel = false;
-  editor.state.doc.descendants((no) => {
-    if (NOS_VISIVEIS.has(no.type.name)) visivel = true;
-    return !visivel;
+  let visible = false;
+  editor.state.doc.descendants((node) => {
+    if (VISIBLE_NODES.has(node.type.name)) visible = true;
+    return !visible;
   });
-  return !visivel;
+  return !visible;
 };
 
 /** Valor do campo: o documento do editor, ou null quando não há conteúdo (texto, tabela, quebra de página). */
-const valorDo = (editor: Editor): TextoFormatado | null => (semConteudo(editor) ? null : editor.getJSON());
+const fieldValue = (editor: Editor): TextoFormatado | null => (isEmptyContent(editor) ? null : editor.getJSON());
 
-const mesmoConteudo = (editor: Editor, valor: TextoFormatado | null | undefined) =>
-  JSON.stringify(valorDo(editor)) === JSON.stringify(valor ?? null);
+const sameContent = (editor: Editor, value: TextoFormatado | null | undefined) =>
+  JSON.stringify(fieldValue(editor)) === JSON.stringify(value ?? null);
 
 /**
  * Editor TipTap do elemento do campo (o `contenteditable` com o nome do campo).
@@ -51,15 +51,15 @@ export function RichTextField({ name, label, id, hint }: RichTextFieldProps) {
   const { value, onChange, onBlur } = field;
 
   const editor = useEditor({
-    extensions: extensoesDoTextoFormatado(),
+    extensions: textoFormatadoExtensions(),
     content: (value as TextoFormatado | null) ?? '',
-    onUpdate: ({ editor: e }) => onChange(valorDo(e)),
+    onUpdate: ({ editor: e }) => onChange(fieldValue(e)),
     onBlur: () => onBlur(),
   });
 
   // Valor trocado de fora (reset do formulário): leva-o ao editor sem emitir update.
   useEffect(() => {
-    if (!editor || editor.isDestroyed || mesmoConteudo(editor, value)) return;
+    if (!editor || editor.isDestroyed || sameContent(editor, value)) return;
     editor.commands.setContent((value as TextoFormatado | null) ?? '', { emitUpdate: false });
   }, [editor, value]);
 

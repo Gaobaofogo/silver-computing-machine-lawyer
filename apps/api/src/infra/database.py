@@ -806,7 +806,7 @@ def update_secoes_documento(session, escritorio, documento, secoes, contratado=N
     `contratado` substitui também o CONTRATADO. Devolve as Seções salvas.
     """
     from sqlmodel import delete
-    from apps.api.src.models.escritorio import DocumentoEscritorio, SecaoDocumento
+    from apps.api.src.models.escritorio import SecaoDocumento
     session.exec(
         delete(SecaoDocumento)
         .where(SecaoDocumento.escritorio_id == escritorio.escritorio_id)
@@ -817,7 +817,7 @@ def update_secoes_documento(session, escritorio, documento, secoes, contratado=N
                        posicao=posicao, titulo=titulo, corpo=corpo)
         for posicao, (titulo, corpo) in enumerate(secoes)
     ])
-    if documento == DocumentoEscritorio.CONTRATO:
+    if documento.tem_contratado:
         escritorio.contratado = contratado
         session.add(escritorio)
     session.commit()
@@ -827,12 +827,11 @@ def update_secoes_documento(session, escritorio, documento, secoes, contratado=N
 
 def documento_escritorio_to_dict(escritorio, documento, secoes) -> dict:
     """Seções (e, no Contrato, o CONTRATADO) no formato da API."""
-    from apps.api.src.models.escritorio import DocumentoEscritorio
     out = {
         "documento": documento.slug,
         "secoes": [{"titulo": s.titulo, "corpo": s.corpo} for s in secoes],
     }
-    if documento == DocumentoEscritorio.CONTRATO:
+    if documento.tem_contratado:
         out["contratado"] = escritorio.contratado
     return out
 

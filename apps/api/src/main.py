@@ -25,7 +25,7 @@ app.add_middleware(
 
 from apps.api.src.schemas.cliente import ClienteSchema
 from apps.api.src.schemas.escritorio import EscritorioSchema
-from apps.api.src.schemas.documento_escritorio import DocumentoEscritorioSchema
+from apps.api.src.schemas.documento_escritorio import ContratadoForaDoContrato, DocumentoEscritorioSchema
 from apps.api.src.models.escritorio import DocumentoEscritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
@@ -621,8 +621,10 @@ def atualizar_documento_escritorio(
 ):
     """Troca a lista inteira de Seções (e o CONTRATADO, no Contrato); devolve o estado salvo."""
     escritorio, doc = _documento_do_escritorio(db, id, documento)
-    if doc != DocumentoEscritorio.CONTRATO and "contratado" in payload.model_fields_set:
-        raise HTTPException(status_code=422, detail="contratado só é aceito no documento contrato")
+    try:
+        payload.check_documento(doc)
+    except ContratadoForaDoContrato as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     secoes = update_secoes_documento(
         db, escritorio, doc, [(s.titulo, s.corpo) for s in payload.secoes], payload.contratado,
     )

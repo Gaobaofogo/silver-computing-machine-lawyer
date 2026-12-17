@@ -78,3 +78,7 @@ def test_documentos_do_escritorio_sao_os_tres():
     assert [d.value for d in DocumentoEscritorio] == [
         "declaracao_hipossuficiencia", "procuracao", "contrato",
     ]
+
+
+def test_so_o_contrato_tem_contratado():
+    assert [d for d in DocumentoEscritorio if d.tem_contratado] == [DocumentoEscritorio.CONTRATO]
