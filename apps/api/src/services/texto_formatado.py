@@ -12,6 +12,13 @@ a ponta:
 
 Spec: `docs/specs/escritorio-secoes-dos-documentos.md`.
 """
+from dataclasses import dataclass
+from xml.sax.saxutils import escape
+
+from reportlab.lib.colors import Color
+from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import Flowable, Paragraph
 
 
 class TextoFormatadoInvalido(ValueError):
@@ -102,6 +109,43 @@ def validate(corpo: dict | None) -> dict | None:
     for child in _content(corpo, "doc"):
         _check_node(child, "doc")
     return corpo if _has_visible_content(corpo) else None
+
+
+@dataclass(frozen=True)
+class Estilo:
+    """Estilo do corpo de um layout: o tamanho "Normal", a entrelinha, a cor padrão e a largura.
+
+    `font_name` é a face regular da família registrada (Carlito ou o fallback de
+    `ensure_fonts`); negrito e itálico saem da mesma família.
+    """
+
+    font_name: str
+    font_size: float
+    leading: float
+    color: Color
+    width: float
+
+
+def _inline_markup(node: dict) -> str:
+    if node["type"] == "hardBreak":
+        return "<br/>"
+    return escape(node["text"])
+
+
+def _paragraph_flowable(node: dict, style: ParagraphStyle) -> Paragraph:
+    markup = "".join(_inline_markup(child) for child in node.get("content") or [])
+    return Paragraph(markup, style)
+
+
+def render(corpo: dict | None, estilo: Estilo) -> list[Flowable]:
+    """Corpo (já validado) → flowables do ReportLab, um por bloco de topo."""
+    if corpo is None:
+        return []
+    style = ParagraphStyle(
+        "texto_formatado", fontName=estilo.font_name, fontSize=estilo.font_size,
+        leading=estilo.leading, textColor=estilo.color, alignment=TA_JUSTIFY,
+    )
+    return [_paragraph_flowable(node, style) for node in corpo.get("content") or []]
 
 
 def _text(texto: str) -> dict:

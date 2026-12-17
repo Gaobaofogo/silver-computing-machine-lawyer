@@ -4,12 +4,25 @@ Módulo puro: `validate`, `render(corpo, estilo)` e `from_plain_text`. Primeira
 fatia da allowlist: `doc`, `paragraph` (justificado), `text`, `hardBreak`.
 """
 import pytest
+from reportlab.lib.colors import HexColor
+from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.platypus import Paragraph
 
+from apps.api.src.services.access_report import select_fonts
 from apps.api.src.services.texto_formatado import (
+    Estilo,
     TextoFormatadoInvalido,
     from_plain_text,
+    render,
     validate,
 )
+
+CINZA_DO_CORPO = HexColor("#404040")
+
+
+def _estilo():
+    regular, _, _ = select_fonts()
+    return Estilo(font_name=regular, font_size=9.7, leading=12, color=CINZA_DO_CORPO, width=505)
 
 
 def _paragrafo(*conteudo):
@@ -106,3 +119,32 @@ def test_validate_normaliza_corpo_sem_conteudo_visivel_para_nulo(corpo):
 def test_validate_recusa_conteudo_que_nao_e_lista():
     with pytest.raises(TextoFormatadoInvalido, match="conteúdo de 'doc' deve ser uma lista"):
         validate({"type": "doc", "content": "abc"})
+
+
+def test_render_da_um_paragrafo_justificado_por_paragrafo_no_tamanho_e_cor_do_estilo():
+    estilo = _estilo()
+    corpo = _doc(_paragrafo(_texto("Primeiro & <único>")), _paragrafo(_texto("Segundo")))
+
+    flowables = render(corpo, estilo)
+
+    assert [type(f) for f in flowables] == [Paragraph, Paragraph]
+    assert [f.getPlainText() for f in flowables] == ["Primeiro & <único>", "Segundo"]
+    for paragrafo in flowables:
+        assert paragrafo.style.alignment == TA_JUSTIFY
+        assert paragrafo.style.fontName == estilo.font_name
+        assert paragrafo.style.fontSize == 9.7
+        assert paragrafo.style.leading == 12
+        assert paragrafo.style.textColor == CINZA_DO_CORPO
+
+
+def test_render_quebra_a_linha_no_hard_break():
+    corpo = _doc(_paragrafo(_texto("Linha um"), {"type": "hardBreak"}, _texto("Linha dois")))
+
+    (paragrafo,) = render(corpo, _estilo())
+    paragrafo.wrap(_estilo().width, 1000)
+
+    assert len(paragrafo.blPara.lines) == 2
+
+
+def test_render_de_corpo_nulo_nao_da_nada():
+    assert render(None, _estilo()) == []
