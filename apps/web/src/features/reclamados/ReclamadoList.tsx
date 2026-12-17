@@ -7,6 +7,7 @@ import { useReportDownload } from '../../hooks/useReportDownload';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
+import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
@@ -100,6 +101,7 @@ export const ReclamadoList: React.FC = () => {
         <Input id="razao" label="Razão Social" placeholder="Buscar por razão social..." value={list.filterInputs.razao} onChange={(e) => list.editFilters({ razao: e.target.value }, { debounce: true })} />
         <Input id="cpf" label="CPF" placeholder="Buscar por CPF..." value={list.filterInputs.cpf} onChange={(e) => list.editFilters({ cpf: e.target.value }, { debounce: true })} />
         <Input id="cnpj" label="CNPJ" placeholder="Buscar por CNPJ..." value={list.filterInputs.cnpj} onChange={(e) => list.editFilters({ cnpj: e.target.value }, { debounce: true })} />
+        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
       </form>
 
       {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}
