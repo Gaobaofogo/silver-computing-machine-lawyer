@@ -3,8 +3,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 import re
 
-from apps.api.src.models.escritorio import TEXTOS_ESCRITORIO
-
 CNPJ_REGEX = r"^\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}$"
 
 
@@ -18,23 +16,6 @@ class EscritorioSchema(BaseModel):
     telefone: str | None = Field(default=None, min_length=8, max_length=20)
     email: str | None = Field(default=None, min_length=5, max_length=120)
     responsavel_id: UUID
-    # Textos dos relatórios: sem limite de tamanho; vazio/só espaços → null.
-    declaracao_hipossuficiencia: str | None = None
-    outorgado: str | None = None
-    contratado: str | None = None
-    atividade: str | None = None
-    das_despesas: str | None = None
-    atos_processuais: str | None = None
-    honorarios: str | None = None
-    duracao_e_rescisao: str | None = None
-    foro: str | None = None
-
-    @field_validator(*TEXTOS_ESCRITORIO)
-    @classmethod
-    def texto_vazio_vira_null(cls, v: str | None) -> str | None:
-        if v is None or not v.strip():
-            return None
-        return v
 
     @field_validator("cnpj")
     @classmethod

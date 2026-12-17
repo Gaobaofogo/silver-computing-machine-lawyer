@@ -47,26 +47,18 @@ describe('AdminEscritorioForm — máscaras e integração', () => {
     expect(screen.getByRole('textbox', { name: 'E-mail' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Responsável' })).toBeInTheDocument();
     expect(screen.queryByLabelText(/CEP/i)).not.toBeInTheDocument();
-    // 6 campos de cadastro + 9 textos dos relatórios
-    expect(screen.getAllByRole('textbox')).toHaveLength(15);
+    // Só os 6 campos de cadastro: os textos dos documentos ficam nas abas, nas Seções.
+    expect(screen.getAllByRole('textbox')).toHaveLength(6);
   });
 
-  it('agrupa os textos dos relatórios por documento, cada um com dica de onde imprime', () => {
+  it('não tem mais as áreas de texto dos relatórios nem o seu agrupamento', () => {
     renderForm();
-    const grupos: [string, string[]][] = [
-      ['Declaração de Hipossuficiência', ['Declaração de Hipossuficiência']],
-      ['Procuração', ['Outorgado']],
-      ['Contrato', ['Contratado', 'Atividade', 'Das Despesas', 'Atos Processuais', 'Honorários', 'Duração e Rescisão', 'Foro']],
-    ];
-    for (const [grupo, campos] of grupos) {
-      const fieldset = screen.getByRole('group', { name: grupo });
-      for (const campo of campos) {
-        const textarea = within(fieldset).getByRole('textbox', { name: campo });
-        expect(textarea.tagName).toBe('TEXTAREA');
-        expect(textarea).not.toHaveAttribute('maxlength');
-        expect(textarea).toHaveAccessibleDescription(/vazio.*seção vazia/i);
-      }
+    for (const campo of ['Declaração de Hipossuficiência', 'Outorgado', 'Contratado', 'Atividade',
+      'Das Despesas', 'Atos Processuais', 'Honorários', 'Duração e Rescisão', 'Foro']) {
+      expect(screen.queryByRole('textbox', { name: campo })).not.toBeInTheDocument();
     }
+    expect(screen.queryByRole('group', { name: 'Contrato' })).not.toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeNull();
   });
 
   it('renderiza input CNPJ com máscara', () => {
@@ -104,15 +96,6 @@ const ESCRITORIO = {
   telefone: '11987654321',
   email: 'contato@silva.adv.br',
   responsavel_id: '6f1c2a9e-1b2c-4d5e-8f90-123456789abc',
-  declaracao_hipossuficiencia: 'Declaro que não posso pagar.',
-  outorgado: 'Dr. Fulano, OAB/RN 123.',
-  contratado: 'Silva Advocacia, CNPJ 11.222.333/0001-81.',
-  atividade: 'O advogado atuará.',
-  das_despesas: 'O cliente paga as despesas.',
-  atos_processuais: 'O advogado gere o processo.',
-  honorarios: 'Intro:\nValor: R$',
-  duracao_e_rescisao: 'Vale até o fim.',
-  foro: 'Comarca de Natal.',
   created_at: null,
   updated_at: null,
 };
@@ -175,45 +158,31 @@ describe('AdminEscritorioForm — edição', () => {
       expect(screen.getByRole('combobox', { name: 'Responsável' })).toHaveValue(ESCRITORIO.responsavel_id));
   });
 
-  it('carrega os textos dos relatórios nas áreas de texto', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
-      url === '/users' ? okJson(USERS, 200) : okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200)));
-    renderEdit();
-
-    await screen.findByDisplayValue('Silva & Associados Ltda');
-    expect(screen.getByRole('textbox', { name: 'Declaração de Hipossuficiência' })).toHaveValue('Declaro que não posso pagar.');
-    expect(screen.getByRole('textbox', { name: 'Outorgado' })).toHaveValue('Dr. Fulano, OAB/RN 123.');
-    expect(screen.getByRole('textbox', { name: 'Honorários' })).toHaveValue('Intro:\nValor: R$');
-    expect(screen.getByRole('textbox', { name: 'Foro' })).toHaveValue('Comarca de Natal.');
-  });
-
-  it('envia os nove textos no PUT, com texto em branco como null', async () => {
+  it('o PUT do cadastro leva só os campos do Escritório, sem os textos dos relatórios', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
       url === '/users'
         ? okJson(USERS, 200)
         : init?.method === 'PUT'
         ? okJson({ status: 'atualizado', escritorio: ESCRITORIO }, 200)
-        : okJson({ status: 'consultado', escritorio: { ...ESCRITORIO, contratado: null } }, 200));
+        : okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200));
     vi.stubGlobal('fetch', fetchMock);
     renderEdit();
 
     await screen.findByDisplayValue('Silva & Associados Ltda');
-    fireEvent.change(screen.getByRole('textbox', { name: 'Foro' }), { target: { value: 'Comarca de Mossoró.\nDuas vias.' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Atividade' }), { target: { value: '   ' } });
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Responsável' })).toHaveValue(ESCRITORIO.responsavel_id));
     fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
 
     await screen.findByRole('heading', { name: 'Lista de Escritórios' });
-    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
-    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
-      declaracao_hipossuficiencia: 'Declaro que não posso pagar.',
-      outorgado: 'Dr. Fulano, OAB/RN 123.',
-      contratado: null,
-      atividade: null,
-      das_despesas: 'O cliente paga as despesas.',
-      atos_processuais: 'O advogado gere o processo.',
-      honorarios: 'Intro:\nValor: R$',
-      duracao_e_rescisao: 'Vale até o fim.',
-      foro: 'Comarca de Mossoró.\nDuas vias.',
+    const put = fetchMock.mock.calls.find(([url, init]) => url === '/escritorios/esc-1' && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+      razao_social: 'Silva & Associados Ltda',
+      nome_fantasia: 'Silva Advocacia',
+      cnpj: '11.222.333/0001-81',
+      endereco: 'Rua das Flores, 100',
+      telefone: '(11) 98765-4321',
+      email: 'contato@silva.adv.br',
+      responsavel_id: ESCRITORIO.responsavel_id,
     });
   });
 
@@ -341,7 +310,7 @@ describe('AdminEscritorioForm — criação', () => {
     expect(select).toHaveValue('');
   });
 
-  it('cria o Escritório com responsavel_id e Telefone/E-mail/textos em branco como null', async () => {
+  it('cria o Escritório com responsavel_id e Telefone/E-mail em branco como null', async () => {
     const fetchMock = createFetch();
     vi.stubGlobal('fetch', fetchMock);
     renderCreate();
@@ -365,15 +334,6 @@ describe('AdminEscritorioForm — criação', () => {
       telefone: null,
       email: null,
       responsavel_id: ESCRITORIO.responsavel_id,
-      declaracao_hipossuficiencia: null,
-      outorgado: null,
-      contratado: null,
-      atividade: null,
-      das_despesas: null,
-      atos_processuais: null,
-      honorarios: null,
-      duracao_e_rescisao: null,
-      foro: null,
     });
   });
 
@@ -755,11 +715,11 @@ describe('AdminEscritorioForm — logo não descarta edições', () => {
     renderEdit();
 
     await screen.findByDisplayValue('Silva & Associados Ltda');
-    const foro = screen.getByRole('textbox', { name: 'Foro' });
-    fireEvent.change(foro, { target: { value: 'Comarca de Mossoró, ainda não salvo.' } });
+    const endereco = screen.getByRole('textbox', { name: 'Endereço' });
+    fireEvent.change(endereco, { target: { value: 'Rua Nova, 1, ainda não salvo.' } });
     await escolherArquivo(png());
 
     expect(await screen.findByRole('img', { name: 'Logo do Escritório' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Foro' })).toHaveValue('Comarca de Mossoró, ainda não salvo.');
+    expect(screen.getByRole('textbox', { name: 'Endereço' })).toHaveValue('Rua Nova, 1, ainda não salvo.');
   });
 });

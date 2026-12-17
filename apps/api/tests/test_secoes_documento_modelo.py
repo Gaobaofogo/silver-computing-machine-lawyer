@@ -28,7 +28,7 @@ def _escritorio(session) -> Escritorio:
 def test_secoes_e_contratado_guardam_titulo_e_corpo_em_json(_isolated_db):
     with Session(_isolated_db) as session:
         escritorio = _escritorio(session)
-        escritorio.contratado_corpo = CORPO
+        escritorio.contratado = CORPO
         session.add_all([
             SecaoDocumento(escritorio_id=escritorio.escritorio_id,
                            documento=DocumentoEscritorio.CONTRATO, posicao=1,
@@ -52,7 +52,7 @@ def test_secoes_e_contratado_guardam_titulo_e_corpo_em_json(_isolated_db):
             (DocumentoEscritorio.CONTRATO, "ATIVIDADE", None),
             (DocumentoEscritorio.CONTRATO, "FORO", CORPO),
         ]
-        assert escritorio.contratado_corpo == CORPO
+        assert escritorio.contratado == CORPO
 
 
 def test_posicao_e_unica_por_escritorio_e_documento(_isolated_db):

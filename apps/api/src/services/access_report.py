@@ -626,7 +626,7 @@ def build_secoes(secoes: Sequence[SecaoDocumento]) -> list[Secao]:
 
 def build_contratado(escritorio: Escritorio) -> dict | None:
     """Escritório → corpo do CONTRATADO do Contrato, em texto formatado."""
-    return escritorio.contratado_corpo
+    return escritorio.contratado
 
 
 def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObjetoContrato:
