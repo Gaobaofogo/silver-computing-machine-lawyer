@@ -5,6 +5,8 @@
  *   1. `escritorio_id` do endereço, se o usuário tem Vínculo nele;
  *   2. o que já estava ativo nesta aba do navegador;
  *   3. o do Vínculo mais antigo.
+ * Um endereço aberto com um Escritório em que o usuário não tem Vínculo é recusado:
+ * aviso e, com replace, o Dashboard do Vínculo mais antigo.
  * Nada é guardado no navegador (cookie, localStorage, sessionStorage). Um endereço
  * sem o parâmetro o recebe com replace; `navigate('/processos/123')` continua no
  * mesmo Escritório. Trocar de Escritório é trocar o endereço (`setCurrentOffice`).
@@ -13,10 +15,11 @@
  * `layout/ActiveOfficeScreen` monta a tela da rota de novo a cada troca.
  */
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPath, parsePath, useLocation, useNavigate } from 'react-router-dom';
+import { createPath, matchPath, parsePath, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch, ApiError, setRequestEscritorio } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { useAuth } from '../features/auth/useAuth';
+import { useToast } from '../ui/Toast';
 
 export interface Office {
   escritorio_id: string;
@@ -48,11 +51,11 @@ interface OfficeContextValue {
   loading: boolean;
   /**
    * O Escritório ativo acabou de mudar e os dados do anterior ainda não foram
-   * descartados: nenhuma tela pode estar montada (ver `ActiveOfficeScreen`).
+   * descartados, ou o endereço foi recusado e vai ser trocado: nenhuma tela pode estar montada (ver `ActiveOfficeScreen`).
    */
   switching: boolean;
   error: string | null;
-  /** Troca de Escritório: mesmo endereço, só com o novo `escritorio_id`. */
+  /** Troca de Escritório: mesmo caminho (ou a lista, num detalhe), só com o novo `escritorio_id`. */
   setCurrentOffice: (id: string) => void;
   refresh: () => Promise<void>;
 }
@@ -75,14 +78,22 @@ const NO_OFFICES: Office[] = [];
 const OFFICELESS_PATHS = ['/login', '/welcome'];
 export const isOfficelessPath = (pathname: string): boolean => OFFICELESS_PATHS.includes(pathname);
 
-/** A regra do topo do arquivo. `addressId` sem Vínculo conta como ausente. */
+/** Detalhe de um registro → a lista dele. O registro não existe em outro Escritório. */
+const DETAIL_TO_LIST = { '/processos/:id': '/processos', '/clientes/:id': '/clientes', '/reclamados/:id': '/reclamados' };
+/** Onde uma troca de Escritório feita em `pathname` abre. */
+const pathAfterSwitch = (pathname: string): string => {
+  if (isOfficelessPath(pathname)) return '/dashboard';
+  return Object.entries(DETAIL_TO_LIST).find(([detail]) => matchPath(detail, pathname))?.[1] ?? pathname;
+};
+
+/** A regra do topo do arquivo. `addressId` sem Vínculo leva ao mais antigo, não ao que estava ativo. */
 const resolveActive = (vinculos: Vinculo[], addressId: string | null, activeId: string | null): Vinculo | null => {
   const byId = (id: string | null) => vinculos.find((v) => v.escritorio_id === id);
   // Mesma ordem da API (`resolve_escritorio_ativo`).
   const oldest = () => [...vinculos].sort((a, b) =>
     (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.vinculo_id.localeCompare(b.vinculo_id)
   )[0];
-  return byId(addressId) ?? byId(activeId) ?? oldest() ?? null;
+  return byId(addressId ?? activeId) ?? oldest() ?? null;
 };
 
 export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -113,7 +124,11 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [vinculos, addressId, activeId],
   );
   const nextId = currentVinculo?.escritorio_id ?? null;
-  const switching = nextId !== activeId;
+  const changing = nextId !== activeId;
+  // Se o Escritório do endereço é o que já estava ativo, o link não foi recusado: foi o
+  // Vínculo que deixou de existir com a tela aberta.
+  const refused = addressId !== null && nextId !== null && addressId !== nextId && addressId !== activeId;
+  const switching = changing || refused;
 
   // Layout effects rodam antes dos effects das telas, que é onde elas buscam dados:
   // a primeira requisição depois de uma troca já leva o novo Escritório. Enquanto os
@@ -124,19 +139,25 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => setRequestEscritorio(null);
   }, [requestId]);
   useLayoutEffect(() => {
-    if (!switching) return;
+    if (!changing) return;
     // Neste commit as telas já foram desmontadas; as próximas começam sem dados do anterior.
     if (activeId) queryClient.clear();
     setActiveId(nextId);
-  }, [switching, activeId, nextId]);
+  }, [changing, activeId, nextId]);
 
+  const toast = useToast();
   const needsParam = nextId !== null && !officeless && (addressIds.length !== 1 || addressIds[0] !== nextId);
   useLayoutEffect(() => {
     if (!needsParam || !nextId) return;
+    if (refused) {
+      toast.error('Você não tem vínculo com o escritório deste link.');
+      navigate({ pathname: '/dashboard', search: new URLSearchParams({ [PARAM]: nextId }).toString() }, { replace: true });
+      return;
+    }
     const params = new URLSearchParams(location.search);
     params.set(PARAM, nextId);
     navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true, state: location.state });
-  }, [needsParam, nextId, location, navigate]);
+  }, [needsParam, refused, nextId, location, navigate, toast]);
 
   const latest = useRef({ userKey, addressId, activeId });
   useLayoutEffect(() => { latest.current = { userKey, addressId, activeId }; });
@@ -188,10 +209,10 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setCurrentOffice = useCallback((id: string) => {
     if (!id || id === nextId) return;
     navigate({
-      pathname: officeless ? '/dashboard' : location.pathname,
+      pathname: pathAfterSwitch(location.pathname),
       search: new URLSearchParams({ [PARAM]: id }).toString(),
     });
-  }, [nextId, officeless, location.pathname, navigate]);
+  }, [nextId, location.pathname, navigate]);
 
   const currentOffice = useMemo(
     () => (nextId ? offices.find((o) => o.escritorio_id === nextId) ?? null : null),

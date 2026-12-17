@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { useAuth } from '../features/auth/useAuth';
 import { OfficeProvider } from '../contexts/OfficeContext';
+import { ToastProvider } from '../ui/Toast';
 import { apiFetch } from '../lib/api';
 
 vi.mock('../features/auth/useAuth');
@@ -37,11 +38,11 @@ const authWith = (user: { user_id: string; nome: string; role: string } | null) 
 
 const tree = (url = '/') => (
   <MemoryRouter initialEntries={[url]}>
-    <OfficeProvider>
+    <ToastProvider><OfficeProvider>
       <Sidebar>
         <p>conteúdo</p>
       </Sidebar>
-    </OfficeProvider>
+    </OfficeProvider></ToastProvider>
   </MemoryRouter>
 );
 
