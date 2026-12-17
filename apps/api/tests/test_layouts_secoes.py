@@ -65,3 +65,16 @@ def test_procuracao_numera_as_secoes_pela_posicao_a_partir_de_2():
     linhas = _linhas(pdf)
     assert linhas.index("2 - PODERES") < linhas.index("Poderes da cláusula ad judicia.") \
         < linhas.index("3 - OUTORGADO") < linhas.index("Dra. Ana Souza, OAB/RN 1.851.")
+
+
+def test_declaracao_nao_numera_e_secao_sem_titulo_imprime_so_o_corpo():
+    pdf = generate_declaracao_hipossuficiencia(TIMBRE, CLIENTE, [
+        Secao(None, ["Declaro que não posso pagar as custas."]),
+        Secao("Ressalva", ["Sob as penas da lei."]),
+    ], AGORA)
+
+    linhas = _linhas(pdf)
+    corpo = linhas.index("Declaro que não posso pagar as custas.")
+    assert linhas[corpo - 1] == "(84) 99999-0000"  # último valor da ficha: nenhum título antes
+    assert linhas.index("RESSALVA") == corpo + 1
+    assert linhas.index("Sob as penas da lei.") == corpo + 2
