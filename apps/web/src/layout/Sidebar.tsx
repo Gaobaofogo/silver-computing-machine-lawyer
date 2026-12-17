@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
-import { useCurrentOffice, type Office, type Vinculo } from '../contexts/OfficeContext';
+import { useCurrentOffice, useOfficeLink, type Office, type Vinculo } from '../contexts/OfficeContext';
 import { controlClass } from '../fields';
 import { escritorioLogoSrc } from '../lib/escritorioLogo';
 import { Badge } from '../ui/Badge';
@@ -95,6 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
   const { user } = useAuth();
   const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } =
     useCurrentOffice();
+  const officeLink = useOfficeLink();
   if (!user) return <>{children}</>;
 
   const isAdmin = user.role === 'admin';
@@ -142,7 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
 
         <nav className="space-y-2">
           {NAV_LINKS.filter((l) => !l.admin || isAdmin).map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={path} className={navLinkClass}>
+            <NavLink key={path} to={officeLink(path)} className={navLinkClass}>
               <Icon className="h-5 w-5 shrink-0" />
               <span>{label}</span>
             </NavLink>

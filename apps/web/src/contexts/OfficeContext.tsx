@@ -13,7 +13,7 @@
  * `layout/ActiveOfficeScreen` monta a tela da rota de novo a cada troca.
  */
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { createPath, parsePath, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch, ApiError, setRequestEscritorio } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { useAuth } from '../features/auth/useAuth';
@@ -210,3 +210,19 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 };
 
 export const useCurrentOffice = (): OfficeContextValue => useContext(OfficeContext);
+
+/**
+ * Endereço para `<Link to>`, com o Escritório ativo. Uma aba nova do navegador começa
+ * sem memória do Escritório: todo link para uma tela do app passa por aqui.
+ * `navigate()` não precisa, porque o provider completa o endereço.
+ */
+export const useOfficeLink = (): ((to: string) => string) => {
+  const id = useCurrentOffice().currentVinculo?.escritorio_id;
+  return useCallback((to) => {
+    const path = parsePath(to);
+    if (!id || isOfficelessPath(path.pathname ?? '')) return to;
+    const params = new URLSearchParams(path.search);
+    params.set(PARAM, id);
+    return createPath({ ...path, search: params.toString() });
+  }, [id]);
+};
