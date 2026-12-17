@@ -1,4 +1,6 @@
-import type { Extensions, JSONContent } from '@tiptap/react';
+import { Extension, type Extensions, type JSONContent } from '@tiptap/react';
+import type { Node as NoDoEditor } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
@@ -82,29 +84,57 @@ const EstiloDoTexto = TextStyle.extend({
   },
 });
 
+/** Listas aninham no máximo 3 níveis (espelho de `MAX_NIVEIS_DE_LISTA` no backend). */
+export const MAX_NIVEIS_DE_LISTA = 3;
+const TIPOS_DE_LISTA = new Set(['bulletList', 'orderedList']);
+
+/** Maior nível de lista dentro de `no` (0: nenhuma lista). */
+const niveisDeLista = (no: NoDoEditor, nivel = 0): number => {
+  const aqui = TIPOS_DE_LISTA.has(no.type.name) ? nivel + 1 : nivel;
+  let maior = aqui;
+  no.forEach((filho) => {
+    maior = Math.max(maior, niveisDeLista(filho, aqui));
+  });
+  return maior;
+};
+
+/**
+ * Recusa toda mudança que deixaria uma lista com mais de `MAX_NIVEIS_DE_LISTA`
+ * níveis (Tab num item do 3º nível, colar listas mais fundas): o documento fica
+ * como estava.
+ */
+const LimiteDeNiveisDeLista = Extension.create({
+  name: 'limiteDeNiveisDeLista',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        filterTransaction: (tr) => !tr.docChanged || niveisDeLista(tr.doc) <= MAX_NIVEIS_DE_LISTA,
+      }),
+    ];
+  },
+});
+
 /**
  * Allowlist do texto formatado no editor (espelho de `services/texto_formatado.py`).
  * O schema do editor só tem o que está aqui, então colar de Word/Google Docs
  * descarta o resto. Hoje: parágrafos (alinhados; padrão justificado), quebras de
- * linha, as marcas negrito, itálico, sublinhado, tachado e realce (só amarelo,
+ * linha, listas com marcadores e numeradas (até 3 níveis; Tab/Shift+Tab mudam o
+ * nível), as marcas negrito, itálico, sublinhado, tachado e realce (só amarelo,
  * sem cor no JSON) e a marca `textStyle` com tamanho e cor (tokens acima). Cada nova formatação entra aqui (extensão) e na barra do campo
  * (`RichTextToolbar.tsx`).
  */
 export const extensoesDoTextoFormatado = (): Extensions => [
   StarterKit.configure({
     blockquote: false,
-    bulletList: false,
     code: false,
     codeBlock: false,
     heading: false,
     horizontalRule: false,
     link: false,
-    listItem: false,
-    listKeymap: false,
-    orderedList: false,
     trailingNode: false,
   }),
   Highlight.configure({ multicolor: false }),
   TextAlign.configure({ types: ['paragraph'], alignments: [...ALINHAMENTOS], defaultAlignment: 'justify' }),
   EstiloDoTexto,
+  LimiteDeNiveisDeLista,
 ];

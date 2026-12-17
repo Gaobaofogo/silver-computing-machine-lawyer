@@ -148,7 +148,7 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
       no.content?.forEach(visita);
     };
     visita(corpo as never);
-    expect([...tipos].sort()).toEqual(['doc', 'hardBreak', 'paragraph', 'text']);
+    expect([...tipos].sort()).toEqual(['bulletList', 'doc', 'hardBreak', 'listItem', 'paragraph', 'text']);
     expect([...marcas].sort()).toEqual(['bold', 'highlight', 'italic', 'strike', 'underline']);
     expect(editor.getText()).toContain('negrito');
     expect(editor.getText()).toContain('centro');
@@ -300,6 +300,72 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
       expect(span).toHaveClass('text-doc-titulo', 'text-doc-vermelho-escuro');
       expect(span).toHaveAttribute('data-cor', '#8b0000');
       expect(span).not.toHaveAttribute('style');
+    });
+
+    const itemDeLista = () => ({ type: 'listItem', content: [paragrafo(texto())] });
+
+    it.each([
+      ['Lista com marcadores', { type: 'bulletList', content: [itemDeLista()] }],
+      ['Lista numerada', { type: 'orderedList', attrs: { start: 1, type: null }, content: [itemDeLista()] }],
+    ])('o botão %s põe o parágrafo numa lista e tira de novo', async (nome, lista) => {
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+      const botao = screen.getByRole('button', { name: nome });
+      act(() => {
+        richTextEditorOf(campo()).commands.selectAll();
+      });
+      expect(botao).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(botao);
+
+      expect(await enviar(onSubmit)).toEqual({ type: 'doc', content: [lista] });
+      await waitFor(() => expect(botao).toHaveAttribute('aria-pressed', 'true'));
+
+      act(() => {
+        // Cursor dentro do item, como ao clicar no texto.
+        richTextEditorOf(campo()).commands.setTextSelection(4);
+      });
+      fireEvent.click(botao);
+
+      expect(await enviar(onSubmit)).toEqual(comTexto);
+      await waitFor(() => expect(botao).toHaveAttribute('aria-pressed', 'false'));
+    });
+
+    it('a lista numerada guarda o início vindo do valor', async () => {
+      const valor = {
+        type: 'doc',
+        content: [{ type: 'orderedList', attrs: { start: 3, type: null }, content: [itemDeLista()] }],
+      };
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={valor} onSubmit={onSubmit} />);
+
+      expect(campo().querySelector('ol')).toHaveAttribute('start', '3');
+      expect(await enviar(onSubmit)).toEqual(valor);
+    });
+
+    it('as listas aninham até 3 níveis e não passam disso', async () => {
+      const item = (rotulo: string, ...sub: object[]) => ({
+        type: 'listItem',
+        content: [paragrafo({ type: 'text', text: rotulo }), ...sub],
+      });
+      const lista = (...itens: object[]) => ({ type: 'bulletList', content: itens });
+      const tresNiveis = {
+        type: 'doc',
+        content: [lista(item('um', lista(item('dois', lista(item('três'), item('quatro'))))))],
+      };
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={tresNiveis} onSubmit={onSubmit} />);
+      const editor = richTextEditorOf(campo());
+      let posDoQuatro = 0;
+      editor.state.doc.descendants((no, pos) => {
+        if (no.isText && no.text === 'quatro') posDoQuatro = pos;
+      });
+
+      act(() => {
+        editor.chain().setTextSelection(posDoQuatro).sinkListItem('listItem').run();
+      });
+
+      expect(await enviar(onSubmit)).toEqual(tresNiveis);
     });
 
     it('fica num grupo de ferramentas com o nome do campo', () => {

@@ -329,3 +329,138 @@ def test_render_combina_tamanho_e_cor_na_mesma_marca():
 def test_validate_recusa_cor_livre(cor):
     with pytest.raises(TextoFormatadoInvalido, match="atributo 'color' inválido em 'textStyle'"):
         validate(_doc(_paragrafo(_marcado("x", _estilo_do_texto(color=cor)))))
+
+
+# --- Listas com marcadores e numeradas (até 3 níveis) -----------------------
+
+def _item(*blocos):
+    return {"type": "listItem", "content": list(blocos)}
+
+
+def _marcadores(*itens):
+    return {"type": "bulletList", "content": list(itens)}
+
+
+def _numerada(*itens, start=1):
+    return {"type": "orderedList", "attrs": {"start": start, "type": None}, "content": list(itens)}
+
+
+def _item_de_texto(texto, *sublistas):
+    return _item(_paragrafo(_texto(texto)), *sublistas)
+
+
+def _aninhada(niveis):
+    """Lista com marcadores aninhada `niveis` níveis, um item por nível."""
+    lista = _marcadores(_item_de_texto(f"nível {niveis}"))
+    for nivel in range(niveis - 1, 0, -1):
+        lista = _marcadores(_item_de_texto(f"nível {nivel}", lista))
+    return _doc(lista)
+
+
+def test_render_lista_com_marcadores_da_um_paragrafo_por_item_com_marcador():
+    corpo = _doc(_paragrafo(_texto("Poderes:")), _marcadores(_item_de_texto("receber"), _item_de_texto("dar quitação")))
+
+    assert validate(corpo) == corpo
+    flowables = render(corpo, _estilo())
+
+    assert [f.getPlainText() for f in flowables] == ["Poderes:", "receber", "dar quitação"]
+    assert [f.bulletText for f in flowables[1:]] == ["•", "•"]
+    assert flowables[1].style.leftIndent > flowables[0].style.leftIndent == 0
+
+
+def test_render_lista_numerada_comeca_no_start():
+    corpo = _doc(_numerada(_item_de_texto("terceiro"), _item_de_texto("quarto"), start=3))
+
+    assert validate(corpo) == corpo
+    assert [f.bulletText for f in render(corpo, _estilo())] == ["3.", "4."]
+
+
+def test_render_lista_numerada_sem_start_comeca_em_um():
+    corpo = _doc({"type": "orderedList", "content": [_item_de_texto("a"), _item_de_texto("b")]})
+
+    assert [f.bulletText for f in render(validate(corpo), _estilo())] == ["1.", "2."]
+
+
+def test_render_segundo_paragrafo_do_item_fica_recuado_sem_marcador():
+    corpo = _doc(_numerada(_item(_paragrafo(_texto("caput")), _paragrafo(_texto("continuação")))))
+
+    caput, continuacao = render(validate(corpo), _estilo())
+
+    assert caput.bulletText == "1."
+    assert continuacao.bulletText is None
+    assert continuacao.style.leftIndent == caput.style.leftIndent
+
+
+def test_render_aninha_tres_niveis_cada_um_mais_recuado():
+    flowables = render(validate(_aninhada(3)), _estilo())
+
+    assert [f.getPlainText() for f in flowables] == ["nível 1", "nível 2", "nível 3"]
+    recuos = [f.style.leftIndent for f in flowables]
+    assert recuos == sorted(recuos) and len(set(recuos)) == 3
+    assert all(f.bulletText for f in flowables)
+
+
+def test_render_numeracao_da_sublista_e_propria():
+    corpo = _doc(_numerada(
+        _item_de_texto("um", _numerada(_item_de_texto("um.um"), _item_de_texto("um.dois"))),
+        _item_de_texto("dois"),
+    ))
+
+    assert [f.bulletText for f in render(validate(corpo), _estilo())] == ["1.", "1.", "2.", "2."]
+
+
+def test_render_item_de_lista_mantem_marcas_alinhamento_tamanho_e_cor():
+    regular, negrito, _ = select_fonts()
+    corpo = _doc(_marcadores(_item(
+        {"type": "paragraph", "attrs": {"textAlign": "center"},
+         "content": [_marcado("forte", {"type": "bold"}),
+                     _marcado(" grande", _estilo_do_texto(fontSize="grande", color="#8b0000"))]},
+    )))
+
+    (item,) = render(validate(corpo), _estilo())
+
+    assert item.style.alignment == TA_CENTER
+    assert _fragmento_com(item, "forte").fontName == negrito
+    grande = _fragmento_com(item, "grande")
+    assert (grande.fontSize, grande.textColor) == (12, HexColor("#8B0000"))
+
+
+def test_render_marcador_usa_a_fonte_e_a_cor_do_estilo():
+    (item,) = render(validate(_doc(_marcadores(_item_de_texto("x")))), _estilo())
+
+    assert item.style.bulletFontName == _estilo().font_name
+    assert item.style.bulletFontSize == 9.7
+    assert item.style.bulletColor == CINZA_DO_CORPO
+
+
+def test_validate_recusa_lista_com_quatro_niveis():
+    with pytest.raises(TextoFormatadoInvalido, match="listas aninhadas em mais de 3 níveis"):
+        validate(_aninhada(4))
+
+
+@pytest.mark.parametrize("start", [0, -1, 1.5, "2", True, None])
+def test_validate_recusa_start_que_nao_e_inteiro_positivo(start):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'start' inválido em 'orderedList'"):
+        validate(_doc(_numerada(_item_de_texto("x"), start=start)))
+
+
+@pytest.mark.parametrize(
+    ("corpo", "mensagem"),
+    [
+        (_doc(_marcadores(_paragrafo(_texto("x")))), "nó 'paragraph' não permitido em 'bulletList'"),
+        (_doc(_item_de_texto("solto")), "nó 'listItem' não permitido em 'doc'"),
+        (_doc(_paragrafo(_marcadores(_item_de_texto("x")))), "nó 'bulletList' não permitido em 'paragraph'"),
+        (_doc(_marcadores(_item(_texto("x")))), "nó 'text' não permitido em 'listItem'"),
+        (_doc({"type": "orderedList", "attrs": {"type": "a"}, "content": [_item_de_texto("x")]}),
+         "atributo 'type' inválido em 'orderedList'"),
+        (_doc({"type": "bulletList", "attrs": {"start": 2}, "content": [_item_de_texto("x")]}),
+         "atributo 'start' inválido em 'bulletList'"),
+    ],
+)
+def test_validate_recusa_lista_mal_formada(corpo, mensagem):
+    with pytest.raises(TextoFormatadoInvalido, match=mensagem):
+        validate(corpo)
+
+
+def test_validate_lista_sem_texto_visivel_e_nula():
+    assert validate(_doc(_marcadores(_item(_paragrafo())))) is None
