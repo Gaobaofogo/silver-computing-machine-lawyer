@@ -193,6 +193,29 @@ def test_downgrade_devolve_o_texto_simples_das_secoes_uma_linha_por_paragrafo():
     assert all(vazio[nome] is None for nome in _TEXTOS)
 
 
+def test_downgrade_acha_a_secao_pelo_titulo_normalizado():
+    """O admin pode ter editado o título: "  Honorários " ainda é a cláusula HONORÁRIOS."""
+    engine = sa.create_engine("sqlite://")
+    migracao = _0007()
+    with engine.begin() as conn:
+        _estado_da_0006(conn)
+        _run(conn, migracao.upgrade)
+        secoes = _secoes()
+        conn.execute(
+            secoes.update()
+            .where(secoes.c.escritorio_id == E_CHEIO, secoes.c.titulo == "HONORÁRIOS")
+            .values(titulo="  Honorários ", corpo=_doc("Trinta por cento.")))
+        conn.execute(
+            secoes.update()
+            .where(secoes.c.escritorio_id == E_CHEIO, secoes.c.titulo == "OUTORGADO")
+            .values(titulo="Outorgado"))
+        _run(conn, migracao.downgrade)
+        cheio = _linha(conn, E_CHEIO)
+
+    assert cheio["honorarios"] == "Trinta por cento."
+    assert cheio["outorgado"] == "Dr. Fulano, OAB/RN 123."
+
+
 def test_downgrade_seguido_do_downgrade_da_0006_volta_ao_formato_da_0005():
     engine = sa.create_engine("sqlite://")
     with engine.begin() as conn:
