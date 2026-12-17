@@ -5,7 +5,7 @@ fatia da allowlist: `doc`, `paragraph` (justificado), `text`, `hardBreak`.
 """
 import pytest
 from reportlab.lib.colors import HexColor
-from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.platypus import Paragraph
 
 from apps.api.src.services.access_report import select_fonts
@@ -230,3 +230,102 @@ def test_render_sem_a_carlito_usa_o_negrito_do_fallback(tmp_path):
     (paragrafo,) = render(_doc(_paragrafo(_marcado("forte", {"type": "bold"}))), estilo)
 
     assert paragrafo.frags[0].fontName == negrito
+
+
+# --- Alinhamento do parágrafo, tamanhos e cores do texto ---------------------
+
+def _alinhado(alinhamento, texto="Cláusula"):
+    return {"type": "paragraph", "attrs": {"textAlign": alinhamento}, "content": [_texto(texto)]}
+
+
+@pytest.mark.parametrize("alinhamento, esperado", [
+    ("left", TA_LEFT), ("center", TA_CENTER), ("right", TA_RIGHT), ("justify", TA_JUSTIFY), (None, TA_JUSTIFY),
+])
+def test_render_alinha_cada_paragrafo_pelo_seu_text_align(alinhamento, esperado):
+    corpo = _doc(_alinhado(alinhamento))
+
+    assert validate(corpo) == corpo
+    (paragrafo,) = render(corpo, _estilo())
+    assert paragrafo.style.alignment == esperado
+
+
+@pytest.mark.parametrize("alinhamento", ["middle", "Center", "start", 1])
+def test_validate_recusa_alinhamento_desconhecido(alinhamento):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'textAlign' inválido em 'paragraph'"):
+        validate(_doc(_alinhado(alinhamento)))
+
+
+def _fragmento_com(paragrafo, palavra):
+    (frag,) = [frag for frag in paragrafo.frags if palavra in frag.text]
+    return frag
+
+
+def _estilo_do_texto(**attrs):
+    return {"type": "textStyle", "attrs": attrs}
+
+
+@pytest.mark.parametrize("token, pontos", [
+    ("pequeno", 8), ("normal", 9.7), ("grande", 12), ("titulo", 14), (None, 9.7),
+])
+def test_render_desenha_cada_tamanho_em_pontos_com_normal_no_tamanho_do_estilo(token, pontos):
+    corpo = _doc(_paragrafo(_texto("corpo "), _marcado("tamanho", _estilo_do_texto(fontSize=token, color=None))))
+
+    assert validate(corpo) == corpo
+    (paragrafo,) = render(corpo, _estilo())
+    assert _fragmento_com(paragrafo, "tamanho").fontSize == pontos
+    assert _fragmento_com(paragrafo, "corpo").fontSize == 9.7
+
+
+def test_render_normal_acompanha_o_tamanho_do_corpo_de_cada_layout():
+    regular, _, _ = select_fonts()
+    estilo = Estilo(font_name=regular, font_size=11, leading=13, color=CINZA_DO_CORPO, width=505)
+    corpo = _doc(_paragrafo(_marcado("normal", _estilo_do_texto(fontSize="normal"))))
+
+    (paragrafo,) = render(corpo, estilo)
+
+    assert paragrafo.frags[0].fontSize == 11
+
+
+@pytest.mark.parametrize("token, entrelinha", [(None, 12), ("pequeno", 12), ("titulo", 12 * 14 / 9.7)])
+def test_render_paragrafo_com_texto_maior_cresce_a_entrelinha_na_proporcao_do_layout(token, entrelinha):
+    corpo = _doc(_paragrafo(_texto("Cláusula "), _marcado("primeira", _estilo_do_texto(fontSize=token))))
+
+    (paragrafo,) = render(corpo, _estilo())
+
+    assert paragrafo.style.leading == pytest.approx(entrelinha)
+
+
+@pytest.mark.parametrize("tamanho", [10, "10", "12pt", "enorme", "Grande"])
+def test_validate_recusa_tamanho_livre(tamanho):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'fontSize' inválido em 'textStyle'"):
+        validate(_doc(_paragrafo(_marcado("x", _estilo_do_texto(fontSize=tamanho)))))
+
+
+@pytest.mark.parametrize("hex_, cor", [
+    ("#000000", HexColor("#000000")),
+    ("#8b0000", HexColor("#8B0000")),
+    ("#00008b", HexColor("#00008B")),
+    ("#006400", HexColor("#006400")),
+    (None, CINZA_DO_CORPO),
+])
+def test_render_pinta_cada_cor_da_paleta_e_sem_cor_usa_a_do_estilo(hex_, cor):
+    corpo = _doc(_paragrafo(_texto("corpo "), _marcado("colorido", _estilo_do_texto(fontSize=None, color=hex_))))
+
+    assert validate(corpo) == corpo
+    (paragrafo,) = render(corpo, _estilo())
+    assert _fragmento_com(paragrafo, "colorido").textColor == cor
+    assert _fragmento_com(paragrafo, "corpo").textColor == CINZA_DO_CORPO
+
+
+def test_render_combina_tamanho_e_cor_na_mesma_marca():
+    corpo = _doc(_paragrafo(_marcado("aviso", _estilo_do_texto(fontSize="grande", color="#8b0000"))))
+
+    (paragrafo,) = render(corpo, _estilo())
+
+    assert (paragrafo.frags[0].fontSize, paragrafo.frags[0].textColor) == (12, HexColor("#8B0000"))
+
+
+@pytest.mark.parametrize("cor", ["#ff0000", "#8B0000", "red", "rgb(139, 0, 0)", "#404040", ["#000000"], {"r": 0}])
+def test_validate_recusa_cor_livre(cor):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'color' inválido em 'textStyle'"):
+        validate(_doc(_paragrafo(_marcado("x", _estilo_do_texto(color=cor)))))

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color
-from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Flowable, Paragraph
 
@@ -32,9 +32,26 @@ _CHILDREN: dict[str, frozenset[str] | None] = {
     "text": None,
     "hardBreak": None,
 }
+# Alinhamento do parágrafo → alinhamento do ReportLab; sem alinhamento: justificado.
+_ALINHAMENTOS: dict[str | None, int] = {
+    None: TA_JUSTIFY, "justify": TA_JUSTIFY, "left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT,
+}
 # Allowlist: nó → atributo → valores permitidos.
 _ATTRS: dict[str, dict[str, frozenset]] = {
-    "paragraph": {"textAlign": frozenset({None, "justify"})},
+    "paragraph": {"textAlign": frozenset(_ALINHAMENTOS)},
+}
+# Tamanhos do texto (atributo `fontSize` da marca `textStyle`): token → pontos.
+# "normal" (ou sem tamanho) é o tamanho do corpo do layout (`Estilo.font_size`).
+# O editor espelha estes tokens (`apps/web/src/fields/textoFormatado.ts`).
+TAMANHOS: dict[str, float | None] = {"pequeno": 8, "normal": None, "grande": 12, "titulo": 14}
+# Paleta de cores do texto (atributo `color` da marca `textStyle`), em hex minúsculo.
+# Sem cor é a cor "Padrão": a do corpo do layout (`Estilo.color`). O editor espelha
+# estes valores (`apps/web/src/fields/textoFormatado.ts`).
+CORES: dict[str, str] = {
+    "preto": "#000000",
+    "vermelho-escuro": "#8b0000",
+    "azul-escuro": "#00008b",
+    "verde-escuro": "#006400",
 }
 # Allowlist: marca → atributo → valores permitidos (marca sem atributos: {}).
 # O realce é só amarelo: o editor emite a marca sem cor; a cor explícita só pode ser o amarelo.
@@ -45,6 +62,7 @@ _MARKS: dict[str, dict[str, frozenset]] = {
     "underline": {},
     "strike": {},
     "highlight": {"color": frozenset({None, REALCE_AMARELO})},
+    "textStyle": {"fontSize": frozenset({None, *TAMANHOS}), "color": frozenset({None, *CORES.values()})},
 }
 
 
@@ -55,7 +73,9 @@ def _invalid(motivo: str) -> TextoFormatadoInvalido:
 def _check_attrs(node: dict, type_: str, allowlist: dict[str, dict[str, frozenset]] = _ATTRS) -> None:
     allowed = allowlist.get(type_, {})
     for name, value in (node.get("attrs") or {}).items():
-        if name not in allowed or value not in allowed[name]:
+        # Valores não hasheáveis (lista, objeto) nunca estão na allowlist.
+        if name not in allowed or not isinstance(value, (str, int, float, type(None))) \
+                or value not in allowed[name]:
             raise _invalid(f"atributo {name!r} inválido em {type_!r}: {value!r}")
 
 
@@ -148,18 +168,48 @@ _MARK_TAGS: dict[str, tuple[str, str]] = {
 }
 
 
+def _tamanho(mark: dict) -> float | None:
+    """Pontos do tamanho da marca `textStyle`; None no tamanho do corpo."""
+    return TAMANHOS.get((mark.get("attrs") or {}).get("fontSize"))
+
+
+def _text_style_tags(mark: dict) -> tuple[str, str]:
+    tamanho, cor = _tamanho(mark), (mark.get("attrs") or {}).get("color")
+    atributos = (f' size="{tamanho}"' if tamanho is not None else "") + (f' color="{cor}"' if cor else "")
+    return (f"<font{atributos}>", "</font>") if atributos else ("", "")
+
+
+def _mark_tags(mark: dict) -> tuple[str, str]:
+    if mark["type"] == "textStyle":
+        return _text_style_tags(mark)
+    return _MARK_TAGS[mark["type"]]
+
+
 def _inline_markup(node: dict) -> str:
     if node["type"] == "hardBreak":
         return "<br/>"
     markup = escape(node["text"])
     for mark in node.get("marks") or []:
-        opening, closing = _MARK_TAGS[mark["type"]]
+        opening, closing = _mark_tags(mark)
         markup = f"{opening}{markup}{closing}"
     return markup
 
 
-def _paragraph_flowable(node: dict, style: ParagraphStyle) -> Paragraph:
+def _entrelinha(node: dict, estilo: Estilo) -> float:
+    """Entrelinha do parágrafo: a do layout, crescida na proporção do maior tamanho usado."""
+    tamanhos = [tamanho for child in node.get("content") or [] for mark in child.get("marks") or []
+                if mark.get("type") == "textStyle" and (tamanho := _tamanho(mark)) is not None]
+    maior = max(tamanhos, default=estilo.font_size)
+    return max(estilo.leading, estilo.leading * maior / estilo.font_size)
+
+
+def _paragraph_flowable(node: dict, estilo: Estilo) -> Paragraph:
     markup = "".join(_inline_markup(child) for child in node.get("content") or [])
+    style = ParagraphStyle(
+        "texto_formatado", fontName=estilo.font_name, fontSize=estilo.font_size,
+        leading=_entrelinha(node, estilo), textColor=estilo.color,
+        alignment=_ALINHAMENTOS[(node.get("attrs") or {}).get("textAlign")],
+    )
     return Paragraph(markup, style)
 
 
@@ -167,11 +217,7 @@ def render(corpo: dict | None, estilo: Estilo) -> list[Flowable]:
     """Corpo (já validado) → flowables do ReportLab, um por bloco de topo."""
     if corpo is None:
         return []
-    style = ParagraphStyle(
-        "texto_formatado", fontName=estilo.font_name, fontSize=estilo.font_size,
-        leading=estilo.leading, textColor=estilo.color, alignment=TA_JUSTIFY,
-    )
-    return [_paragraph_flowable(node, style) for node in corpo.get("content") or []]
+    return [_paragraph_flowable(node, estilo) for node in corpo.get("content") or []]
 
 
 def _text(texto: str) -> dict:
