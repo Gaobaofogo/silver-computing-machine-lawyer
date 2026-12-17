@@ -59,7 +59,7 @@ export const AdminUsuarios: React.FC = () => {
     if (!matchesBusca(u, busca)) return false;
     const filtro = filtroVinculoDe(vinculo);
     if (!filtro || vinculosStatus === 'sem-escritorio') return true;
-    return vinculosStatus === 'pronto' && filtro.aceita(vinculoDe(u.user_id));
+    return vinculosStatus === 'pronto' ? filtro.aceita(vinculoDe(u.user_id)) : undefined;
   }, [vinculosStatus, vinculoDe]);
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectUsers, mode: 'client', matches: matchesUser });
   const filtroVinculo = (vinculos.status !== 'sem-escritorio' && filtroVinculoDe(list.filters.vinculo)?.value) || '';

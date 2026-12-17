@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { TYPING_DEBOUNCE_MS } from './useDebounced';
 
@@ -24,8 +24,12 @@ export interface UseEntityListOptions<TRow, TBody, K extends string = string> {
    * `client`: fetches everything once and filters/paginates in memory (small admin lists).
    */
   mode?: 'server' | 'client';
-  /** Client mode: in-memory filter predicate. Without it, nothing is filtered. */
-  matches?: (row: TRow, filters: EntityListFilters<K>) => boolean;
+  /**
+   * Client mode: in-memory filter predicate. Without it, nothing is filtered.
+   * `undefined` means it can't tell yet (it depends on data still missing): the row
+   * is left out and the total counts as unknown.
+   */
+  matches?: (row: TRow, filters: EntityListFilters<K>) => boolean | undefined;
   /** `false` skips fetching (e.g. the endpoint's context is missing). Default `true`. */
   enabled?: boolean;
 }
@@ -34,7 +38,7 @@ export interface EntityList<TRow, K extends string = string> {
   rows: TRow[];
   /** Row count after filtering (all pages). */
   total: number;
-  /** Current page, starting at 1. */
+  /** Current page, starting at 1. Past the last page, the URL is replaced with the last one. */
   page: number;
   pageCount: number;
   isLoading: boolean;
@@ -136,7 +140,10 @@ export function useEntityList<TRow, TBody, K extends string = string>(
       params.set('offset', String((page - 1) * PAGE_SIZE));
       return fetchList<TBody & Envelope>(`${endpoint}${queryString(params)}`);
     },
-    placeholderData: keepPreviousData,
+    // The previous page stays on screen, unless it was past the last one: those rows
+    // are empty only because the page didn't exist.
+    placeholderData: (previous) =>
+      previous && (previous.total ?? 0) > 0 && selectRows(previous).length === 0 ? undefined : previous,
     enabled: enabled && isServer,
   });
   const clientQuery = useQuery({
@@ -145,10 +152,12 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     enabled: enabled && !isServer,
   });
 
-  const clientFiltered = useMemo(() => {
-    if (isServer || !clientQuery.data) return [];
+  const { clientFiltered, clientDecided } = useMemo(() => {
+    if (isServer || !clientQuery.data) return { clientFiltered: [], clientDecided: false };
     const all = selectRows(clientQuery.data);
-    return matches ? all.filter((row) => matches(row, filters)) : all;
+    if (!matches) return { clientFiltered: all, clientDecided: true };
+    const verdicts = all.map((row) => matches(row, filters));
+    return { clientFiltered: all.filter((_, i) => verdicts[i]), clientDecided: !verdicts.includes(undefined) };
   }, [isServer, clientQuery.data, selectRows, matches, filters]);
 
   let rows: TRow[];
@@ -161,6 +170,11 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     total = clientFiltered.length;
   }
   const active = isServer ? serverQuery : clientQuery;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalKnown = isServer
+    ? serverQuery.data?.total !== undefined && !serverQuery.isPlaceholderData
+    : clientDecided;
+  const pastLastPage = totalKnown && page > pageCount;
 
   // Field edits not yet written to the URL (typed text waiting for the pause).
   const [pending, setPending] = useState<Partial<EntityListFilters<K>>>({});
@@ -270,15 +284,22 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   );
 
   const setPage = useCallback(
-    (nextPage: number) =>
+    (nextPage: number, options?: { replace?: boolean }) =>
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         if (nextPage > 1) next.set('page', String(nextPage));
         else next.delete('page');
         return next;
-      }),
+      }, { replace: options?.replace }),
     [setSearchParams],
   );
+
+  // The list can shrink while its last page is open, and a link can name a page that
+  // is gone. A total being refetched may be old, so it waits for the new one.
+  const totalSettled = !active.isFetching && !active.isError;
+  useLayoutEffect(() => {
+    if (pastLastPage && totalSettled) setPage(pageCount, { replace: true });
+  }, [pastLastPage, totalSettled, pageCount, setPage]);
 
   const fetchAll = useCallback(async () => {
     if (!isServer) return clientFiltered;
@@ -289,8 +310,8 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     rows,
     total,
     page,
-    pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-    isLoading: active.isLoading,
+    pageCount,
+    isLoading: active.isLoading || pastLastPage,
     error: active.error,
     filters,
     setFilters,

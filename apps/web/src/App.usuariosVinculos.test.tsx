@@ -24,6 +24,8 @@ let papelGlobal: string;
 let vinculos: VinculoFake[];
 /** GET /escritorios/{id} responde 500. */
 let escritoriosFalham: boolean;
+/** Usuários além de Ana e Bob. */
+let outros: Array<Record<string, unknown>>;
 let criados: Array<Record<string, unknown>>;
 
 beforeEach(() => {
@@ -31,6 +33,7 @@ beforeEach(() => {
   vinculos = [ANA_A, ANA_B, BOB_A];
   escritoriosFalham = false;
   criados = [];
+  outros = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).split('?')[0];
     const method = init?.method ?? 'GET';
@@ -48,6 +51,7 @@ beforeEach(() => {
       return json(200, { users: [
         { user_id: 'ana', login: 'ana', nome: 'Ana Lima', role: 'admin', ativo: true },
         { user_id: 'bob', login: 'bob', nome: 'Bob Reis', role: 'assistente', ativo: true },
+        ...outros,
       ] });
     }
     if (path === '/vinculos' && method === 'POST') {
@@ -230,4 +234,17 @@ describe('com Vínculo, mas sem os dados do Escritório (GET /escritorios/{id} f
     expect(await screen.findByText('Usuário criado e vinculado ao escritório ativo.')).toBeInTheDocument();
     expect(criados).toMatchObject([{ login: 'caio', escritorio_id: 'esc-a' }]);
   });
+});
+
+test('vincular o único usuário da última página de "Sem vínculo" mostra a página anterior', async () => {
+  vinculos = [ANA_A];
+  outros = Array.from({ length: 20 }, (_, i) => ({ user_id: `u${i}`, login: `u${i}`, nome: `Usuário ${i}`, role: 'assistente', ativo: true }));
+  abrir('/admin/escritorios?escritorio_id=esc-a', '/admin/usuarios?vinculo=sem&page=2&escritorio_id=esc-a');
+  fireEvent.click(await within(await linha('Usuário 19')).findByRole('button', { name: 'Vincular' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Vincular usuário' })).getByRole('button', { name: 'Vincular' }));
+
+  expect(await linha('Bob Reis')).toBeInTheDocument();
+  expect(endereco).toBe('/admin/usuarios?vinculo=sem&escritorio_id=esc-a');
+  act(() => navegar(-1));
+  expect(endereco).toBe('/admin/escritorios?escritorio_id=esc-a');
 });

@@ -7,7 +7,7 @@ As listas de domínio (`/clientes`, `/reclamados`, `/processos`, `/movimentos`) 
 - Adicionam `total` (contagem após os filtros) ao envelope já existente, por exemplo `{status, clientes, total}`. É uma mudança aditiva, então os consumidores atuais continuam funcionando, e o Dashboard pode ler totais com `limit=0` em vez de baixar listas inteiras.
 - A ordem é fixa e estável: mais recentes primeiro (criação desc, id como desempate) para Processos, Movimentações e logs; ordem alfabética por nome para Clientes e Reclamados.
 - Não há ordenação por coluna na v1.
-- No frontend: 20 itens por página, `?page=` na URL junto dos filtros, e mudar um filtro volta à página 1.
+- No frontend: 20 itens por página, `?page=` na URL junto dos filtros, e mudar um filtro volta à página 1. Uma `page` além da última mostra a última (troca o endereço com replace).
 - A exportação (PDF/CSV) inclui **todas** as linhas filtradas, não apenas a página visível.
 - As demais listas de admin (Escritórios, Usuários, Vínculos) são pequenas e paginam no cliente.
 
