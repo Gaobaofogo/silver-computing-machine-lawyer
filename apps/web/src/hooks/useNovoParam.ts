@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
+import { NOVO_PARAM } from '../lib/addressParams';
 
 /**
  * Estado do diálogo "Novo …" de uma lista, guardado no endereço (`?novo=1`) para
@@ -10,9 +11,9 @@ export function useNovoParam(): [open: boolean, setOpen: (open: boolean) => void
   const setOpen = (open: boolean) =>
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (open) next.set('novo', '1');
-      else next.delete('novo');
+      if (open) next.set(NOVO_PARAM, '1');
+      else next.delete(NOVO_PARAM);
       return next;
     }, { replace: true });
-  return [searchParams.get('novo') === '1', setOpen];
+  return [searchParams.get(NOVO_PARAM) === '1', setOpen];
 }

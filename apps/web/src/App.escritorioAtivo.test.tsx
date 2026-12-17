@@ -466,3 +466,63 @@ test('nada do Escritório ativo é lido ou guardado no navegador', async () => {
   vi.restoreAllMocks();
   document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 });
+
+describe('quando os Vínculos não carregam', () => {
+  const ERRO = 'Não foi possível carregar seus vínculos.';
+  /** Resposta de /vinculos/me no lugar da padrão; null volta ao normal. */
+  let falha: (() => Response) | null;
+  beforeEach(() => {
+    falha = () => json(500, { detail: 'Internal Server Error' });
+    responder = ({ path }, padrao) => (path === '/vinculos/me' && falha ? falha() : padrao());
+  });
+
+  test('fica no mesmo endereço com um erro, e Tentar novamente abre a tela', async () => {
+    abrir('/clientes?nome_completo=Ana&escritorio_id=esc-b');
+    expect(await screen.findByText(ERRO)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bem-vindo ao Judis' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Sem vínculo')).not.toBeInTheDocument(); // não se sabe
+    expect(pedidosDeNegocio()).toEqual([]);
+
+    // Outra falha: o erro continua e dá para tentar de novo.
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await waitFor(() => expect(pedidos.filter((p) => p.path === '/vinculos/me')).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tentar novamente' })).toBeEnabled());
+    expect(screen.getByText(ERRO)).toBeInTheDocument();
+
+    falha = null;
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByRole('cell', { name: 'Cliente Beta' })).toBeInTheDocument();
+    expect(screen.queryByText(ERRO)).not.toBeInTheDocument();
+    expect(enderecos).toEqual(['/clientes?nome_completo=Ana&escritorio_id=esc-b']);
+  });
+
+  test('falha de rede também', async () => {
+    falha = () => { throw new TypeError('Failed to fetch'); };
+    abrir('/processos');
+    expect(await screen.findByText(ERRO)).toBeInTheDocument();
+    expect(endereco).toBe('/processos');
+  });
+
+  test('se a nova tentativa mostra que não há Vínculo, vai para /welcome', async () => {
+    vinculos.ana = [];
+    abrir('/clientes');
+    await screen.findByText(ERRO);
+    falha = null;
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByRole('heading', { name: 'Bem-vindo ao Judis' })).toBeInTheDocument();
+    expect(endereco).toBe('/welcome');
+  });
+
+  test('o erro de um usuário não vale para o próximo, sem Vínculo', async () => {
+    vinculos.bia = [];
+    abrir('/clientes');
+    await screen.findByText(ERRO);
+    act(() => navegar('/login'));
+    falha = null;
+    fireEvent.change(await screen.findByLabelText(/Identificador/), { target: { value: 'bia' } });
+    fireEvent.change(screen.getByLabelText(/Senha/), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    expect(await screen.findByRole('heading', { name: 'Bem-vindo ao Judis' })).toBeInTheDocument();
+    expect(screen.queryByText(ERRO)).not.toBeInTheDocument();
+  });
+});

@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { controlClass } from '../../fields';
+import { canAddRecord } from '../auth/permissions';
 import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
 import { useNovoParam } from '../../hooks/useNovoParam';
@@ -42,7 +43,7 @@ export const ReclamadoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/reclamados', filters: FILTERS, selectRows: selectReclamados });
   const { user } = useAuth();
-  const podeCadastrar = user?.role === 'admin' || user?.role === 'advogado';
+  const canAdd = canAddRecord(user);
   const [novoAberto, setNovoAberto] = useNovoParam();
 
   // Reclamado cujo relatório está sendo gerado agora; um por vez.
@@ -105,7 +106,7 @@ export const ReclamadoList: React.FC = () => {
         <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
-      {podeCadastrar && (
+      {canAdd && (
         <div className="flex justify-end gap-2">
           <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Reclamado</Button>
         </div>
@@ -125,7 +126,7 @@ export const ReclamadoList: React.FC = () => {
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
 
-      {podeCadastrar && novoAberto && (
+      {canAdd && novoAberto && (
         <NovoReclamadoModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />
       )}
     </section>

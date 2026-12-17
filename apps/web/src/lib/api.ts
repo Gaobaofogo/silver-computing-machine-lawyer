@@ -7,6 +7,8 @@
  * - `escritorio_id`: acrescentado a cada requisição (também em `apiDownload`) com o
  *   Escritório ativo; as telas não lidam com ele (ADR-0008).
  */
+import { ESCRITORIO_PARAM } from './addressParams';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -31,7 +33,7 @@ export const setRequestEscritorio = (escritorioId: string | null): void => {
 const withEscritorio = (path: string): string => {
   // A API recusa um `escritorio_id` vazio: sem Escritório, o parâmetro não vai.
   if (!requestEscritorio || WITHOUT_ESCRITORIO.includes(path.split('?')[0])) return path;
-  return `${path}${path.includes('?') ? '&' : '?'}escritorio_id=${encodeURIComponent(requestEscritorio)}`;
+  return `${path}${path.includes('?') ? '&' : '?'}${ESCRITORIO_PARAM}=${encodeURIComponent(requestEscritorio)}`;
 };
 
 const clearAuthAndRedirect = (): void => {

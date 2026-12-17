@@ -12,6 +12,7 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { matchPath, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ESCRITORIO_PARAM, NOVO_PARAM } from '../lib/addressParams';
 import { Tabs } from '../ui/Tabs';
 import { RouteErrorBoundary } from './RouteErrorBoundary';
 
@@ -21,7 +22,7 @@ interface TabbedPageProps {
 }
 
 /** O que não é filtro da lista: diálogo aberto e Escritório ativo (o contexto o acrescenta). */
-const NOT_REMEMBERED = ['novo', 'escritorio_id'];
+const NOT_REMEMBERED = [NOVO_PARAM, ESCRITORIO_PARAM];
 
 const rememberedSearch = (search: string): string => {
   const params = new URLSearchParams(search);

@@ -424,3 +424,101 @@ describe('useEntityList — filtros instantâneos', () => {
     expect(seen.search).toBe('?nome=Ana');
   });
 });
+
+describe('useEntityList — página além da última', () => {
+  const pessoas = (n: number): Pessoa[] => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, nome: `Pessoa ${i + 1}`, status: 'Ativo' }));
+  /** A API de verdade: só as linhas da página pedida, e o total mesmo além da última. */
+  const servir = (todas: () => Pessoa[], comTotal = true) => {
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const params = new URL(String(input), 'http://x').searchParams;
+      const offset = Number(params.get('offset') ?? 0);
+      const limit = params.has('limit') ? Number(params.get('limit')) : undefined;
+      const linhas = todas().slice(offset, limit && offset + limit);
+      return Promise.resolve(okJson({ status: 'ok', pessoas: linhas, ...(comTotal && { total: todas().length }) }));
+    }) as unknown as typeof fetch;
+  };
+  /** Monta a lista depois de /inicio e guarda o que cada render mostrou. */
+  const montar = (options: UseEntityListOptions<Pessoa, PessoasResponse>, url: string) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const vazias: string[] = [];
+    const hook = renderHook(
+      (props: UseEntityListOptions<Pessoa, PessoasResponse>) => {
+        const list = useEntityList(props);
+        const location = useLocation();
+        if (!list.isLoading && !list.error && list.rows.length === 0) vazias.push(location.search);
+        return { list, location, navigate: useNavigate() };
+      },
+      {
+        initialProps: options,
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={qc}>
+            <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>{children}</MemoryRouter>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    return { ...hook, qc, vazias };
+  };
+  const CLIENT: UseEntityListOptions<Pessoa, PessoasResponse> = { ...SERVER, mode: 'client' };
+
+  test.each([['servidor', SERVER], ['cliente', CLIENT]])(
+    'modo %s: mostra a última página, troca a entrada do histórico e mantém os filtros', async (_modo, options) => {
+      servir(() => pessoas(45));
+      const { result, vazias } = montar(options, '/pessoas?status=Ativo&page=9');
+      await waitFor(() => expect(result.current.list.rows.map((p) => p.id)).toEqual(['p41', 'p42', 'p43', 'p44', 'p45']));
+      expect(result.current.location.search).toBe('?status=Ativo&page=3');
+      expect(result.current.list.page).toBe(3);
+      expect(vazias).toEqual([]); // nem de passagem
+      act(() => result.current.navigate(-1));
+      expect(result.current.location.pathname).toBe('/inicio');
+    });
+
+  test.each([['servidor', SERVER], ['cliente', CLIENT]])('modo %s: sem nenhuma linha, vai para a página 1', async (_modo, options) => {
+    servir(() => []);
+    const { result } = montar(options, '/pessoas?page=2');
+    await waitFor(() => expect(result.current.location.search).toBe(''));
+    await waitFor(() => expect(result.current.list.isLoading).toBe(false));
+    expect(result.current.list.rows).toEqual([]);
+  });
+
+  test('a lista encolhe na última página: mostra a nova última', async () => {
+    let total = 21;
+    servir(() => pessoas(total));
+    const { result, qc } = montar(SERVER, '/pessoas?page=2');
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(1));
+    total = 20;
+    await act(() => qc.invalidateQueries());
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(20));
+    expect(result.current.location.search).toBe('');
+  });
+
+  test('um total velho do cache não troca a página: espera o novo', async () => {
+    let total = 20;
+    servir(() => pessoas(total));
+    const { result, qc } = montar(SERVER, '/pessoas');
+    qc.setQueryData(['entity-list', '/pessoas', { nome: '', status: '' }, 2], { status: 'ok', pessoas: [], total: 20 });
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(20));
+    total = 21;
+    act(() => result.current.list.setPage(2));
+    await waitFor(() => expect(result.current.list.rows.map((p) => p.id)).toEqual(['p21']));
+    expect(result.current.location.search).toBe('?page=2');
+  });
+
+  test('resposta sem total não troca a página', async () => {
+    servir(() => pessoas(25), false);
+    const { result } = montar(SERVER, '/pessoas?page=2');
+    await waitFor(() => expect(result.current.list.rows).toHaveLength(5));
+    expect(result.current.location.search).toBe('?page=2');
+  });
+
+  test('modo cliente: enquanto `matches` não sabe decidir, a página fica', async () => {
+    servir(() => pessoas(45));
+    const { result, rerender } = montar({ ...CLIENT, matches: () => undefined }, '/pessoas?page=2');
+    await waitFor(() => expect(result.current.list.isLoading).toBe(false));
+    expect(result.current.list.rows).toEqual([]);
+    expect(result.current.location.search).toBe('?page=2');
+    rerender({ ...CLIENT, matches: () => true });
+    expect(result.current.list.rows[0].id).toBe('p21');
+    expect(result.current.location.search).toBe('?page=2');
+  });
+});

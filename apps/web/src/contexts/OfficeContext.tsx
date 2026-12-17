@@ -16,6 +16,7 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPath, matchPath, parsePath, useLocation, useNavigate } from 'react-router-dom';
+import { ESCRITORIO_PARAM } from '../lib/addressParams';
 import { apiFetch, ApiError, setRequestEscritorio } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { useAuth } from '../features/auth/useAuth';
@@ -54,6 +55,10 @@ interface OfficeContextValue {
    * descartados, ou o endereço foi recusado e vai ser trocado: nenhuma tela pode estar montada (ver `ActiveOfficeScreen`).
    */
   switching: boolean;
+  /**
+   * Falha (menos 401) ao carregar os Vínculos. Sem `currentVinculo`, não se sabe se o
+   * usuário tem algum: é diferente de não ter. `refresh` tenta de novo.
+   */
   error: string | null;
   /** Troca de Escritório: mesmo caminho (ou a lista, num detalhe), só com o novo `escritorio_id`. */
   setCurrentOffice: (id: string) => void;
@@ -71,7 +76,6 @@ const OfficeContext = createContext<OfficeContextValue>({
   refresh: async () => {},
 });
 
-const PARAM = 'escritorio_id';
 const NO_OFFICES: Office[] = [];
 
 /** Telas fora de um Escritório: nunca recebem o parâmetro, e um que venha nelas é ignorado. */
@@ -114,7 +118,7 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const location = useLocation();
   const navigate = useNavigate();
   const officeless = isOfficelessPath(location.pathname);
-  const addressIds = new URLSearchParams(location.search).getAll(PARAM);
+  const addressIds = new URLSearchParams(location.search).getAll(ESCRITORIO_PARAM);
   const addressId = officeless ? null : addressIds[0] || null;
 
   // Escritório ativo até o último commit; `null` depois do logout ou da troca de usuário.
@@ -151,11 +155,11 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!needsParam || !nextId) return;
     if (refused) {
       toast.error('Você não tem vínculo com o escritório deste link.');
-      navigate({ pathname: '/dashboard', search: new URLSearchParams({ [PARAM]: nextId }).toString() }, { replace: true });
+      navigate({ pathname: '/dashboard', search: new URLSearchParams({ [ESCRITORIO_PARAM]: nextId }).toString() }, { replace: true });
       return;
     }
     const params = new URLSearchParams(location.search);
-    params.set(PARAM, nextId);
+    params.set(ESCRITORIO_PARAM, nextId);
     navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true, state: location.state });
   }, [needsParam, refused, nextId, location, navigate, toast]);
 
@@ -194,6 +198,7 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (e instanceof ApiError && e.status === 401) {
         setLoaded(null);
         setLoadedOffices([]);
+        setError(null);
         return;
       }
       setError(e instanceof Error ? e.message : 'Erro ao carregar escritórios');
@@ -210,7 +215,7 @@ export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!id || id === nextId) return;
     navigate({
       pathname: pathAfterSwitch(location.pathname),
-      search: new URLSearchParams({ [PARAM]: id }).toString(),
+      search: new URLSearchParams({ [ESCRITORIO_PARAM]: id }).toString(),
     });
   }, [nextId, location.pathname, navigate]);
 
@@ -243,7 +248,7 @@ export const useOfficeLink = (): ((to: string) => string) => {
     const path = parsePath(to);
     if (!id || isOfficelessPath(path.pathname ?? '')) return to;
     const params = new URLSearchParams(path.search);
-    params.set(PARAM, id);
+    params.set(ESCRITORIO_PARAM, id);
     return createPath({ ...path, search: params.toString() });
   }, [id]);
 };

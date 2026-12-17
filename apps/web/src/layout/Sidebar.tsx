@@ -88,7 +88,7 @@ const OfficeLogo: React.FC<{ src: string | null; officeName: string }> = ({ src,
 export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
   // Todos os hooks antes de qualquer return condicional (regras de hooks).
   const { user } = useAuth();
-  const { offices, currentOffice, currentVinculo, loading: officeLoading, setCurrentOffice } =
+  const { offices, currentOffice, currentVinculo, loading: officeLoading, error: officeError, setCurrentOffice } =
     useCurrentOffice();
   const officeLink = useOfficeLink();
   const { pathname } = useLocation();
@@ -132,7 +132,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
             ))}
           </select>
           <div className="flex flex-wrap gap-2">
-            <Badge tone="info">{currentVinculo ? VINCULO_PAPEL_LABEL[currentVinculo.role] : 'Sem vínculo'}</Badge>
+            {/* Sem Vínculo e com erro, não se sabe se há um: nenhum papel é mostrado. */}
+            {(currentVinculo || !officeError) && (
+              <Badge tone="info">{currentVinculo ? VINCULO_PAPEL_LABEL[currentVinculo.role] : 'Sem vínculo'}</Badge>
+            )}
             {isAdmin && <Badge tone="neutral">Admin</Badge>}
           </div>
         </div>

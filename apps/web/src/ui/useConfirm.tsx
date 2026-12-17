@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 
 export interface ConfirmOptions {
@@ -18,7 +18,7 @@ const ConfirmContext = createContext<ConfirmFn | null>(null);
 
 /**
  * Pede confirmação ao usuário e resolve true (confirmou) ou false
- * (cancelou, Escape). Exige <ConfirmProvider> acima na árvore.
+ * (cancelou, Escape, o provider saiu da tela). Exige <ConfirmProvider> acima na árvore.
  */
 export const useConfirm = (): ConfirmFn => {
   const confirm = useContext(ConfirmContext);
@@ -28,7 +28,10 @@ export const useConfirm = (): ConfirmFn => {
 
 const buttonBase = 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors';
 
-/** Monta o único AlertDialog de confirmação da aplicação (ADR-0011, emenda). */
+/**
+ * Monta o único AlertDialog de confirmação da aplicação (ADR-0011, emenda). Um pedido
+ * não sobrevive ao provider: quem o desmonta cancela a confirmação aberta.
+ */
 export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
   const resolveRef = useRef<((value: boolean) => void) | null>(null);
@@ -38,6 +41,8 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     resolveRef.current = null;
     setOptions(null);
   }, []);
+
+  useEffect(() => () => resolveRef.current?.(false), []);
 
   const confirm = useCallback<ConfirmFn>((next) => {
     // Um novo pedido substitui um pendente, que conta como cancelado.

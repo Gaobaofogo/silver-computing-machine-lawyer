@@ -4,7 +4,7 @@
  * mudar o próprio Vínculo. Providers reais; só o fetch é falso. Ana é admin com
  * Vínculo em A (mais antigo, advogado) e em B (assistente); Bob só em A.
  */
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import React from 'react';
@@ -22,19 +22,36 @@ const NOMES: Record<string, string> = { 'esc-a': 'Escritório Alfa', 'esc-b': 'E
 
 let papelGlobal: string;
 let vinculos: VinculoFake[];
+/** GET /escritorios/{id} responde 500. */
+let escritoriosFalham: boolean;
+/** Usuários além de Ana e Bob. */
+let outros: Array<Record<string, unknown>>;
+let criados: Array<Record<string, unknown>>;
 
 beforeEach(() => {
   papelGlobal = 'admin';
   vinculos = [ANA_A, ANA_B, BOB_A];
+  escritoriosFalham = false;
+  criados = [];
+  outros = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).split('?')[0];
     const method = init?.method ?? 'GET';
     if (path === '/me') return json(200, { sub: 'ana', nome: 'Ana', role: papelGlobal });
     if (path === '/vinculos/me') return json(200, { vinculos: vinculos.filter((v) => v.user_id === 'ana') });
+    if (path === '/users' && method === 'POST') {
+      const body = JSON.parse(String(init?.body));
+      criados.push(body);
+      const vinculo = body.escritorio_id
+        ? { vinculo_id: 'v-caio', user_id: 'caio', escritorio_id: body.escritorio_id, role: body.role, created_at: '2026-01-01T00:00:00' }
+        : null;
+      return json(201, { user_id: 'caio', login: body.login, nome: body.nome, role: body.role, ativo: true, vinculo });
+    }
     if (path === '/users') {
       return json(200, { users: [
         { user_id: 'ana', login: 'ana', nome: 'Ana Lima', role: 'admin', ativo: true },
         { user_id: 'bob', login: 'bob', nome: 'Bob Reis', role: 'assistente', ativo: true },
+        ...outros,
       ] });
     }
     if (path === '/vinculos' && method === 'POST') {
@@ -48,6 +65,7 @@ beforeEach(() => {
       return json(200, { status: 'deletado' });
     }
     if (recurso === 'vinculos' && id === 'escritorio') return json(200, { vinculos: vinculos.filter((v) => v.escritorio_id === sub) });
+    if (recurso === 'escritorios' && escritoriosFalham) return json(500, { detail: 'Internal Server Error' });
     if (recurso === 'escritorios' && NOMES[id]) {
       return json(200, { escritorio: { escritorio_id: id, nome_fantasia: NOMES[id], razao_social: 'X', cnpj: '' } });
     }
@@ -153,4 +171,80 @@ test('criar o próprio Vínculo atualiza o papel no cartão da sidebar', async (
   expect(await sidebar().findByText('Assistente')).toBeInTheDocument();
   expect(sidebar().queryByText('Advogado')).not.toBeInTheDocument();
   expect(endereco).toBe('/admin/usuarios?escritorio_id=esc-a');
+});
+
+describe('a confirmação de "Remover vínculo" aberta em A fecha como cancelada ao trocar de Escritório', () => {
+  test.each([
+    ['pelo Voltar', () => act(() => navegar(-1))],
+    ['por um link', () => act(() => navegar('/admin/usuarios?escritorio_id=esc-b'))],
+    ['pelo seletor', () => fireEvent.change(screen.getByRole('combobox', { name: 'Selecionar escritório', hidden: true }), { target: { value: 'esc-b' } })],
+  ])('%s', async (_como, trocar) => {
+    abrir('/admin/usuarios?escritorio_id=esc-b', '/admin/usuarios?escritorio_id=esc-a');
+    fireEvent.click(await within(await linha('Bob Reis')).findByRole('button', { name: 'Remover vínculo' }));
+    await screen.findByRole('alertdialog', { name: 'Remover vínculo?' });
+    trocar();
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    // O diálogo não deixa a página atrás dele escondida nem sem cliques.
+    expect(await within(await linha('Bob Reis')).findByText('Sem vínculo')).toBeInTheDocument();
+    expect(endereco).toBe('/admin/usuarios?escritorio_id=esc-b');
+    expect(document.body.style.pointerEvents).not.toBe('none');
+    expect(vinculos).toContain(BOB_A);
+  });
+});
+
+describe('com Vínculo, mas sem os dados do Escritório (GET /escritorios/{id} falhou)', () => {
+  beforeEach(() => { escritoriosFalham = true; });
+
+  test('mostra os Vínculos do Escritório ativo, sem pedir que o admin se vincule', async () => {
+    abrir('/admin/usuarios?escritorio_id=esc-a');
+    expect(await within(await linha('Bob Reis')).findByText('Assistente')).toBeInTheDocument();
+    expect(screen.getByText('Os vínculos são do escritório ativo.')).toBeInTheDocument();
+    expect(screen.queryByText(/vincule-se/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Neste escritório')).toBeEnabled();
+  });
+
+  test('remove e cria Vínculo, com textos sem o nome do Escritório', async () => {
+    abrir('/admin/usuarios?escritorio_id=esc-a');
+    fireEvent.click(await within(await linha('Bob Reis')).findByRole('button', { name: 'Remover vínculo' }));
+    const confirmacao = await screen.findByRole('alertdialog');
+    expect(confirmacao).toHaveTextContent('Bob Reis (bob) perderá o acesso ao escritório ativo.');
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Remover' }));
+
+    fireEvent.click(await within(await linha('Bob Reis')).findByRole('button', { name: 'Vincular' }));
+    const dialogo = screen.getByRole('dialog', { name: 'Vincular usuário' });
+    expect(dialogo).toHaveTextContent('Bob Reis (bob) será vinculado ao escritório ativo.');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Vincular' }));
+    expect(await within(await linha('Bob Reis')).findByText('Assistente')).toBeInTheDocument();
+    expect(vinculos.filter((v) => v.user_id === 'bob')).toMatchObject([{ escritorio_id: 'esc-a', role: 'assistente' }]);
+  });
+
+  test('Novo Usuário continua criando o Vínculo', async () => {
+    abrir('/admin/usuarios?escritorio_id=esc-a');
+    await linha('Bob Reis');
+    fireEvent.click(screen.getByRole('button', { name: 'Novo Usuário' }));
+    const dialogo = within(screen.getByRole('dialog', { name: 'Novo Usuário' }));
+    fireEvent.change(dialogo.getByLabelText(/^Login/), { target: { value: 'caio' } });
+    fireEvent.change(dialogo.getByLabelText(/^Nome/), { target: { value: 'Caio Novo' } });
+    fireEvent.change(dialogo.getByLabelText(/^Papel/), { target: { value: 'assistente' } });
+    fireEvent.change(dialogo.getByLabelText(/^Senha/), { target: { value: 'Secreta123!' } });
+    expect(dialogo.getByText('O usuário será vinculado ao escritório ativo.')).toBeInTheDocument();
+    fireEvent.click(dialogo.getByRole('button', { name: 'Criar' }));
+
+    expect(await screen.findByText('Usuário criado e vinculado ao escritório ativo.')).toBeInTheDocument();
+    expect(criados).toMatchObject([{ login: 'caio', escritorio_id: 'esc-a' }]);
+  });
+});
+
+test('vincular o único usuário da última página de "Sem vínculo" mostra a página anterior', async () => {
+  vinculos = [ANA_A];
+  outros = Array.from({ length: 20 }, (_, i) => ({ user_id: `u${i}`, login: `u${i}`, nome: `Usuário ${i}`, role: 'assistente', ativo: true }));
+  abrir('/admin/escritorios?escritorio_id=esc-a', '/admin/usuarios?vinculo=sem&page=2&escritorio_id=esc-a');
+  fireEvent.click(await within(await linha('Usuário 19')).findByRole('button', { name: 'Vincular' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Vincular usuário' })).getByRole('button', { name: 'Vincular' }));
+
+  expect(await linha('Bob Reis')).toBeInTheDocument();
+  expect(endereco).toBe('/admin/usuarios?vinculo=sem&escritorio_id=esc-a');
+  act(() => navegar(-1));
+  expect(endereco).toBe('/admin/escritorios?escritorio_id=esc-a');
 });

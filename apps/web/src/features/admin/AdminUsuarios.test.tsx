@@ -17,7 +17,9 @@ const ESCRITORIO_A: Office = {
 const ESCRITORIO_B: Office = { ...ESCRITORIO_A, escritorio_id: 'esc-b', nome_fantasia: 'Escritório B' };
 
 const withOffice = (office: Office | null) => vi.mocked(useCurrentOffice).mockReturnValue({
-  offices: office ? [office] : [], currentOffice: office, currentVinculo: null, loading: false, error: null,
+  offices: office ? [office] : [], currentOffice: office,
+  currentVinculo: office && { vinculo_id: 'vin-ana', user_id: 'uuid-ana', escritorio_id: office.escritorio_id, role: 'advogado' },
+  loading: false, error: null,
   switching: false, setCurrentOffice: () => {}, refresh: async () => {},
 });
 
@@ -765,7 +767,7 @@ describe('AdminUsuarios', () => {
         await abrirVincular('Bob Adv');
         expect(within(dialogoVincular()).getByText(/será vinculado/)).toHaveTextContent('Bob Adv (bob) será vinculado ao escritório Escritório A.');
         expect(papel()).toHaveValue(esperado);
-        expect(within(papel()).getAllByRole('option').map((o) => o.textContent)).toEqual(['advogado', 'assistente']);
+        expect(within(papel()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Advogado', 'Assistente']);
       });
 
       test('envia usuário, escritório e papel; fecha, avisa e atualiza a linha', async () => {

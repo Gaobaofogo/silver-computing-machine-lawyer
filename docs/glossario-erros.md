@@ -25,6 +25,10 @@ backend, se houver; senão, `Erro ao carregar <itens>.` (ex.: `Erro ao carregar
 processos.`). Todas as listas usam `listLoadError(error, '<itens>')` de
 `apps/web/src/lib/api.ts`.
 
+Quando `GET /vinculos/me` falha (menos 401), o usuário fica no mesmo endereço e
+vê `Não foi possível carregar seus vínculos.` com o botão `Tentar novamente`. Só
+quem não tem Vínculo vai para `/welcome`.
+
 ## Autenticação e usuários
 
 | Status | Detail (case-insensitive) | Quando ocorre | Semântica |
