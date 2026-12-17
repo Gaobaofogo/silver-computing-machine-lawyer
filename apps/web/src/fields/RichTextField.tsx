@@ -11,8 +11,21 @@ export type RichTextFieldProps = Omit<BaseFieldProps, 'required' | 'rules'> & {
   id?: string;
 };
 
-/** Valor do campo: o documento do editor, ou null quando não há texto. */
-const valorDo = (editor: Editor): TextoFormatado | null => (editor.isEmpty ? null : editor.getJSON());
+/** Nós que são conteúdo mesmo sem texto (espelho de `_VISIBLE_NODES` no backend). */
+const NOS_VISIVEIS = new Set(['table']);
+
+const semConteudo = (editor: Editor) => {
+  if (!editor.isEmpty) return false;
+  let visivel = false;
+  editor.state.doc.descendants((no) => {
+    if (NOS_VISIVEIS.has(no.type.name)) visivel = true;
+    return !visivel;
+  });
+  return !visivel;
+};
+
+/** Valor do campo: o documento do editor, ou null quando não há conteúdo (texto, tabela). */
+const valorDo = (editor: Editor): TextoFormatado | null => (semConteudo(editor) ? null : editor.getJSON());
 
 const mesmoConteudo = (editor: Editor, valor: TextoFormatado | null | undefined) =>
   JSON.stringify(valorDo(editor)) === JSON.stringify(valor ?? null);

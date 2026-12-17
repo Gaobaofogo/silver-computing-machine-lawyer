@@ -409,6 +409,16 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
         ]);
       });
 
+      it('uma tabela sem texto já é conteúdo (como no backend)', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario onSubmit={onSubmit} />);
+
+        fireEvent.click(botao('Inserir tabela'));
+
+        const corpo = await enviar(onSubmit);
+        expect(corpo?.content?.some((no) => no.type === 'table')).toBe(true);
+      });
+
       it('o valor com tabela vai e volta pelo formulário sem mudar', async () => {
         const onSubmit = vi.fn();
         render(<Formulario inicial={comTabela} onSubmit={onSubmit} />);
