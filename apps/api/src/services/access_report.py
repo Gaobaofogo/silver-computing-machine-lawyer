@@ -336,7 +336,7 @@ class BaselineFlowable:
 
     `depth` é a extensão abaixo da primeira linha base. Num `Paragraph`, a 1ª
     linha base fica `fontSize` abaixo do topo e a última, `leading` acima do fundo;
-    uma linha de tabela (`LinhaDaTabela`) tem o mesmo `style` e se mede igual.
+    uma linha de tabela (`TableRow`) tem o mesmo `style` e se mede igual.
 
     `gap_before` substitui o espaço entre parágrafos do layout (None: o do
     layout). As linhas de uma tabela depois da 1ª o fixam em `leading`, para
@@ -352,9 +352,9 @@ class BaselineFlowable:
         style = getattr(flowable, "style", None)
         self._ascent = style.fontSize if style is not None else 0
         self.depth = self._height - (style.leading if style is not None else 0)
-        self.gap_before = style.leading if getattr(flowable, "continua_tabela", False) else None
+        self.gap_before = style.leading if getattr(flowable, "continues_table", False) else None
         # Quebra de página manual: o `Flow` não a desenha, fecha a página.
-        self.quebra_pagina = getattr(flowable, "quebra_pagina", False)
+        self.page_break = getattr(flowable, "page_break", False)
 
     def split(self, max_depth: float) -> list["BaselineFlowable"]:
         """Pedaços de no máximo `max_depth` (o 1º) colados uns nos outros; [] se não divide."""
@@ -379,10 +379,10 @@ def body_paragraphs(p: Page, corpo: dict | None, *, x: float, width: float, size
 
     `size` é o tamanho "Normal" do documento; `color`, a cor padrão do corpo.
     """
-    estilo = texto_formatado.Estilo(font_name=p.regular, font_size=size, leading=leading,
+    body_style = texto_formatado.BodyStyle(font_name=p.regular, font_size=size, leading=leading,
                                     color=color, width=width)
     return [BaselineFlowable(p, f, x=x, width=width)
-            for f in texto_formatado.render(corpo, estilo)]
+            for f in texto_formatado.render(corpo, body_style)]
 
 
 def fit_text(text: str, font: str, size: float, width: float) -> str:
@@ -407,7 +407,7 @@ class FlowParagraph(Protocol):
 
     depth: float  # extensão abaixo da primeira linha base
     gap_before: float | None  # espaço até o bloco anterior; None: o do layout
-    quebra_pagina: bool  # quebra de página manual: `Flow.break_page` em vez de desenhar
+    page_break: bool  # quebra de página manual: `Flow.break_page` em vez de desenhar
 
     def split(self, max_depth: float) -> Sequence["FlowParagraph"]:
         """Pedaços colados, o 1º de extensão até `max_depth`; vazio se não divide."""
@@ -492,7 +492,7 @@ class Flow:
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
         (ou o `gap_before` do parágrafo) abaixo do anterior. Uma tabela chega
         como um parágrafo por linha: a página só quebra entre linhas. Uma
-        quebra de página manual (`quebra_pagina`) vira `break_page`; no início
+        quebra de página manual (`page_break`) vira `break_page`; no início
         do corpo, leva a seção inteira à página seguinte.
 
         `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
@@ -506,7 +506,7 @@ class Flow:
         paragraphs = list(paragraphs)
         # Quebra de página no início do corpo leva a seção inteira, com o
         # título, à página seguinte.
-        while paragraphs and paragraphs[0].quebra_pagina:
+        while paragraphs and paragraphs[0].page_break:
             paragraphs.pop(0)
             self.break_page()
         # Parágrafo (ou linha de tabela) mais alto que uma página inteira se
@@ -522,7 +522,7 @@ class Flow:
         # Blocos a desenhar; None marca uma quebra de página manual.
         blocks: list[tuple[float, float, Callable[[float], object]] | None] = [
             (gap, body_offset + first.depth if first is not None else empty_depth, head)]
-        blocks += [None if paragraph.quebra_pagina else
+        blocks += [None if paragraph.page_break else
                    (paragraph_gap if paragraph.gap_before is None else paragraph.gap_before,
                     paragraph.depth, paragraph.draw) for paragraph in paragraphs]
         if draw_closing is not None:

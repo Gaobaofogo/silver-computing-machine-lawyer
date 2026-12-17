@@ -10,8 +10,8 @@ from reportlab.platypus import Paragraph
 
 from apps.api.src.services.access_report import select_fonts
 from apps.api.src.services.texto_formatado import (
-    Estilo,
-    QuebraDePagina,
+    BodyStyle,
+    PageBreak,
     TextoFormatadoInvalido,
     from_plain_text,
     render,
@@ -23,7 +23,7 @@ CINZA_DO_CORPO = HexColor("#404040")
 
 def _estilo():
     regular, _, _ = select_fonts()
-    return Estilo(font_name=regular, font_size=9.7, leading=12, color=CINZA_DO_CORPO, width=505)
+    return BodyStyle(font_name=regular, font_size=9.7, leading=12, color=CINZA_DO_CORPO, width=505)
 
 
 def _paragrafo(*conteudo):
@@ -226,7 +226,7 @@ def test_render_escapa_o_texto_marcado():
 
 def test_render_sem_a_carlito_usa_o_negrito_do_fallback(tmp_path):
     regular, negrito, _ = select_fonts(carlito_dir=tmp_path)
-    estilo = Estilo(font_name=regular, font_size=9.7, leading=12, color=CINZA_DO_CORPO, width=505)
+    estilo = BodyStyle(font_name=regular, font_size=9.7, leading=12, color=CINZA_DO_CORPO, width=505)
 
     (paragrafo,) = render(_doc(_paragrafo(_marcado("forte", {"type": "bold"}))), estilo)
 
@@ -279,7 +279,7 @@ def test_render_desenha_cada_tamanho_em_pontos_com_normal_no_tamanho_do_estilo(t
 
 def test_render_normal_acompanha_o_tamanho_do_corpo_de_cada_layout():
     regular, _, _ = select_fonts()
-    estilo = Estilo(font_name=regular, font_size=11, leading=13, color=CINZA_DO_CORPO, width=505)
+    estilo = BodyStyle(font_name=regular, font_size=11, leading=13, color=CINZA_DO_CORPO, width=505)
     corpo = _doc(_paragrafo(_marcado("normal", _estilo_do_texto(fontSize="normal"))))
 
     (paragrafo,) = render(corpo, estilo)
@@ -494,8 +494,8 @@ def _celula_de_texto(texto, **attrs):
     return _celula(_paragrafo(_texto(texto)), **attrs)
 
 
-def _linha(*celulas):
-    return {"type": "tableRow", "content": list(celulas)}
+def _linha(*cells):
+    return {"type": "tableRow", "content": list(cells)}
 
 
 def _tabela(*linhas):
@@ -504,7 +504,7 @@ def _tabela(*linhas):
 
 def _textos_das_celulas(linha):
     """Textos de cada célula de uma linha renderizada, parágrafos unidos por " | "."""
-    return [" | ".join(p.getPlainText() for p in celula) for celula in linha.celulas]
+    return [" | ".join(p.getPlainText() for p in celula) for celula in linha.cells]
 
 
 def test_render_tabela_da_um_bloco_por_linha_com_os_textos_das_celulas():
@@ -524,7 +524,7 @@ def test_render_tabela_da_um_bloco_por_linha_com_os_textos_das_celulas():
     assert antes.getPlainText() == "Honorários:" and depois.getPlainText() == "Depois"
     assert _textos_das_celulas(cabecalho) == ["Fase", "Valor"]
     assert _textos_das_celulas(linha) == ["Conhecimento", "R$ 1.000,00 | à vista"]
-    assert not cabecalho.continua_tabela and linha.continua_tabela
+    assert not cabecalho.continues_table and linha.continues_table
 
 
 def test_render_tabela_ocupa_a_largura_do_corpo_em_colunas_iguais():
@@ -546,7 +546,7 @@ def test_render_celula_mantem_marcas_alinhamento_tamanho_e_cor():
     ))))
 
     (linha,) = render(validate(corpo), _estilo())
-    ((paragrafo,),) = linha.celulas
+    ((paragrafo,),) = linha.cells
 
     assert paragrafo.style.alignment == TA_RIGHT
     assert _fragmento_com(paragrafo, "forte").fontName == negrito
@@ -601,7 +601,7 @@ def test_render_quebra_de_pagina_da_um_bloco_que_fecha_a_pagina_entre_os_paragra
     antes, quebra, depois = render(corpo, _estilo())
 
     assert antes.getPlainText() == "Antes" and depois.getPlainText() == "Depois"
-    assert isinstance(quebra, QuebraDePagina)
+    assert isinstance(quebra, PageBreak)
 
 
 def test_validate_quebra_de_pagina_sozinha_e_conteudo_visivel():
