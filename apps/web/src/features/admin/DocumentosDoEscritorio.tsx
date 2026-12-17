@@ -54,9 +54,7 @@ const paraPayload = (documento: Documento, data: FormSecoes) => ({
   ...(temContratado(documento) ? { contratado: data.contratado } : {}),
 });
 
-/** O FastAPI prefixa as mensagens dos validadores com "Value error, ". */
-const mensagemDeErro = (e: unknown) =>
-  apiErrorMessage(e, 'Erro ao salvar o documento.').replace(/Value error, /g, '');
+const mensagemDeErro = (e: unknown) => apiErrorMessage(e, 'Erro ao salvar o documento.');
 
 const DESCARTAR = {
   title: 'Descartar alterações não salvas?',

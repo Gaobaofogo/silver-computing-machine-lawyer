@@ -190,6 +190,21 @@ def test_cor_fora_da_paleta_e_422(cor):
     assert "atributo 'color' inválido em 'textStyle'" in _detalhe(resp)
 
 
+@pytest.mark.parametrize("body", [
+    {"secoes": [{"titulo": f"S{i}", "corpo": None} for i in range(51)]},
+    {"secoes": [{"titulo": "a" * 201, "corpo": None}]},
+    {"secoes": [{"titulo": None, "corpo": None}]},
+    {"secoes": [{"titulo": "Foro", "corpo": {"type": "doc", "content": [{"type": "image"}]}}]},
+    {"secoes": [], "contratado": {"type": "doc", "content": [{"type": "image"}]}},
+])
+def test_mensagens_de_validacao_sem_o_prefixo_do_pydantic(body):
+    resp = client.put(_url("contrato"), json=body)
+
+    assert resp.status_code == 422
+    msgs = [erro["msg"] for erro in resp.json()["detail"]]
+    assert msgs and not any(m.startswith("Value error") for m in msgs), msgs
+
+
 def test_422_nao_altera_o_que_estava_salvo():
     client.put(_url("procuracao"), json={"secoes": [{"titulo": "Outorgado", "corpo": None}]})
 

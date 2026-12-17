@@ -293,14 +293,13 @@ describe('Documentos do Escritório — abas', () => {
 
   it('erro da API aparece na aba e as edições ficam', async () => {
     await abrirEdicao(
-      backend({ status: 422, detail: [{ msg: 'Value error, a Seção 1 não tem título nem corpo', loc: ['body'] }] }),
+      backend({ status: 422, detail: [{ msg: 'no máximo 50 Seções por documento', loc: ['body', 'secoes'] }] }),
     );
     fireEvent.change(within(secao(1)).getByRole('textbox', { name: 'Título' }), { target: { value: 'NOVO' } });
 
     salvar();
 
-    expect(await within(painel()).findByRole('alert')).toHaveTextContent('a Seção 1 não tem título nem corpo');
-    expect(within(painel()).getByRole('alert')).not.toHaveTextContent('Value error');
+    expect(await within(painel()).findByRole('alert')).toHaveTextContent('no máximo 50 Seções por documento');
     expect(titulos()).toEqual(['NOVO']);
   });
 
