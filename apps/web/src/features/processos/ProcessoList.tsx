@@ -23,7 +23,7 @@ const ENDPOINT = '/processos';
 /** Filters kept in the URL; each name is also a `GET /processos` parameter. */
 const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
-const SEM_FILTROS = Object.fromEntries(FILTERS.map((name) => [name, ''])) as Filtros;
+const EMPTY_FILTERS = Object.fromEntries(FILTERS.map((name) => [name, ''])) as Filtros;
 
 const REPORT_ENDPOINT = '/reports/processos';
 
@@ -73,9 +73,9 @@ export const ProcessoList: React.FC = () => {
   // URL effect, since an invalid range never reaches the URL. The pickers keep their own
   // typed text, so a new key remounts them empty.
   const [pickersKey, setPickersKey] = useState(0);
-  const limparFiltros = () => {
+  const clearAllFilters = () => {
     list.clearFilters({ replace: true });
-    form.reset(SEM_FILTROS);
+    form.reset(EMPTY_FILTERS);
     setPickersKey((k) => k + 1);
   };
 
@@ -179,7 +179,7 @@ export const ProcessoList: React.FC = () => {
           <Field name="data_autuacao_de" id="processos-de" label="De" type="date" />
           <Field name="data_autuacao_ate" id="processos-ate" label="Até" type="date" />
           <div className="flex items-end">
-            <ClearFiltersButton onClick={limparFiltros} />
+            <ClearFiltersButton onClick={clearAllFilters} />
           </div>
         </form>
       </FormProvider>
