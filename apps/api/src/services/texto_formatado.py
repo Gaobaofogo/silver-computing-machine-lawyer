@@ -6,13 +6,16 @@ a ponta:
 - `validate(corpo)` confere o documento contra a allowlist e o normaliza
   (sem conteúdo visível → None); fora da allowlist → `TextoFormatadoInvalido`
   com mensagem em português.
-- `render(corpo, estilo)` → flowables do ReportLab, um por bloco de topo, para
-  o `Flow` de cada layout poder levá-los a páginas de continuação.
+- `render(corpo, estilo)` → flowables do ReportLab, um por parágrafo (os itens
+  de lista também), para o `Flow` de cada layout poder levá-los a páginas de
+  continuação, inclusive no meio de uma lista.
 - `from_plain_text(texto)` → um parágrafo justificado por linha não vazia.
 
 Spec: `docs/specs/escritorio-secoes-dos-documentos.md`.
 """
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from itertools import count, repeat
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color
@@ -25,10 +28,16 @@ class TextoFormatadoInvalido(ValueError):
     """Corpo fora da allowlist do texto formatado; a mensagem (em português) nomeia o problema."""
 
 
+# Listas: com marcadores e numeradas, aninhadas até `MAX_NIVEIS_DE_LISTA` níveis.
+_LISTS = frozenset({"bulletList", "orderedList"})
+MAX_NIVEIS_DE_LISTA = 3
 # Allowlist: nó → nós filhos permitidos (None: nó folha).
 _CHILDREN: dict[str, frozenset[str] | None] = {
-    "doc": frozenset({"paragraph"}),
+    "doc": frozenset({"paragraph", *_LISTS}),
     "paragraph": frozenset({"text", "hardBreak"}),
+    "bulletList": frozenset({"listItem"}),
+    "orderedList": frozenset({"listItem"}),
+    "listItem": frozenset({"paragraph", *_LISTS}),
     "text": None,
     "hardBreak": None,
 }
@@ -36,9 +45,19 @@ _CHILDREN: dict[str, frozenset[str] | None] = {
 _ALINHAMENTOS: dict[str | None, int] = {
     None: TA_JUSTIFY, "justify": TA_JUSTIFY, "left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT,
 }
-# Allowlist: nó → atributo → valores permitidos.
-_ATTRS: dict[str, dict[str, frozenset]] = {
+
+
+def _inteiro_positivo(valor) -> bool:
+    return isinstance(valor, int) and not isinstance(valor, bool) and valor >= 1
+
+
+# Valores permitidos de um atributo: um conjunto fechado ou um predicado.
+_Permitidos = frozenset | Callable[[object], bool]
+# Allowlist: nó → atributo → valores permitidos. O editor emite `type: null` na
+# lista numerada (só há numeração arábica).
+_ATTRS: dict[str, dict[str, _Permitidos]] = {
     "paragraph": {"textAlign": frozenset(_ALINHAMENTOS)},
+    "orderedList": {"start": _inteiro_positivo, "type": frozenset({None})},
 }
 # Tamanhos do texto (atributo `fontSize` da marca `textStyle`): token → pontos.
 # "normal" (ou sem tamanho) é o tamanho do corpo do layout (`Estilo.font_size`).
@@ -70,12 +89,17 @@ def _invalid(motivo: str) -> TextoFormatadoInvalido:
     return TextoFormatadoInvalido(f"texto formatado inválido: {motivo}")
 
 
-def _check_attrs(node: dict, type_: str, allowlist: dict[str, dict[str, frozenset]] = _ATTRS) -> None:
+def _allowed(value, permitidos: _Permitidos) -> bool:
+    if callable(permitidos):
+        return permitidos(value)
+    # Valores não hasheáveis (lista, objeto) nunca estão na allowlist.
+    return isinstance(value, (str, int, float, type(None))) and value in permitidos
+
+
+def _check_attrs(node: dict, type_: str, allowlist: dict[str, dict[str, _Permitidos]] = _ATTRS) -> None:
     allowed = allowlist.get(type_, {})
     for name, value in (node.get("attrs") or {}).items():
-        # Valores não hasheáveis (lista, objeto) nunca estão na allowlist.
-        if name not in allowed or not isinstance(value, (str, int, float, type(None))) \
-                or value not in allowed[name]:
+        if name not in allowed or not _allowed(value, allowed[name]):
             raise _invalid(f"atributo {name!r} inválido em {type_!r}: {value!r}")
 
 
@@ -87,12 +111,16 @@ def _check_marks(node: dict) -> None:
         _check_attrs(mark, type_, _MARKS)
 
 
-def _check_node(node, parent: str) -> None:
+def _check_node(node, parent: str, list_depth: int = 0) -> None:
     type_ = node.get("type") if isinstance(node, dict) else None
     if type_ not in _CHILDREN:
         raise _invalid(f"nó {type_!r} não permitido")
     if type_ not in (_CHILDREN[parent] or ()):
         raise _invalid(f"nó {type_!r} não permitido em {parent!r}")
+    if type_ in _LISTS:
+        list_depth += 1
+        if list_depth > MAX_NIVEIS_DE_LISTA:
+            raise _invalid(f"listas aninhadas em mais de {MAX_NIVEIS_DE_LISTA} níveis")
     _check_attrs(node, type_)
     if type_ == "text":
         if not isinstance(node.get("text"), str) or not node["text"]:
@@ -104,7 +132,7 @@ def _check_node(node, parent: str) -> None:
     if children and _CHILDREN[type_] is None:
         raise _invalid(f"nó {type_!r} não pode ter conteúdo")
     for child in children:
-        _check_node(child, type_)
+        _check_node(child, type_, list_depth)
 
 
 def _content(node: dict, type_: str) -> list:
@@ -203,21 +231,59 @@ def _entrelinha(node: dict, estilo: Estilo) -> float:
     return max(estilo.leading, estilo.leading * maior / estilo.font_size)
 
 
-def _paragraph_flowable(node: dict, estilo: Estilo) -> Paragraph:
+# Recuo de cada nível de lista; o marcador fica no início do recuo do seu nível.
+RECUO_DA_LISTA = 18
+MARCADOR = "\u2022"
+
+
+def _paragraph_flowable(node: dict, estilo: Estilo, *, level: int = 0,
+                        marker: str | None = None) -> Paragraph:
     markup = "".join(_inline_markup(child) for child in node.get("content") or [])
     style = ParagraphStyle(
         "texto_formatado", fontName=estilo.font_name, fontSize=estilo.font_size,
         leading=_entrelinha(node, estilo), textColor=estilo.color,
         alignment=_ALINHAMENTOS[(node.get("attrs") or {}).get("textAlign")],
+        leftIndent=level * RECUO_DA_LISTA, bulletIndent=max(level - 1, 0) * RECUO_DA_LISTA,
+        bulletFontName=estilo.font_name, bulletFontSize=estilo.font_size, bulletColor=estilo.color,
     )
-    return Paragraph(markup, style)
+    return Paragraph(markup, style, bulletText=marker)
+
+
+def _markers(lista: dict) -> Iterator[str]:
+    """Marcadores dos itens: "•" na lista com marcadores; "N." a partir de `start` na numerada."""
+    if lista["type"] == "bulletList":
+        return repeat(MARCADOR)
+    return (f"{numero}." for numero in count((lista.get("attrs") or {}).get("start", 1)))
+
+
+def _list_flowables(lista: dict, estilo: Estilo, level: int) -> list[Flowable]:
+    """Um parágrafo por parágrafo de cada item: o 1º com o marcador; sublistas um nível adentro."""
+    flowables: list[Flowable] = []
+    for item, marker in zip(lista.get("content") or [], _markers(lista)):
+        for i, block in enumerate(item.get("content") or []):
+            if block["type"] in _LISTS:
+                flowables += _list_flowables(block, estilo, level + 1)
+            else:
+                flowables.append(_paragraph_flowable(
+                    block, estilo, level=level, marker=marker if i == 0 else None))
+    return flowables
 
 
 def render(corpo: dict | None, estilo: Estilo) -> list[Flowable]:
-    """Corpo (já validado) → flowables do ReportLab, um por bloco de topo."""
+    """Corpo (já validado) → flowables do ReportLab, um por parágrafo.
+
+    Cada item de lista vira seu(s) próprio(s) parágrafo(s), recuado(s) pelo nível,
+    para que o `Flow` do layout possa quebrar a página entre dois itens.
+    """
     if corpo is None:
         return []
-    return [_paragraph_flowable(node, estilo) for node in corpo.get("content") or []]
+    flowables: list[Flowable] = []
+    for node in corpo.get("content") or []:
+        if node["type"] in _LISTS:
+            flowables += _list_flowables(node, estilo, level=1)
+        else:
+            flowables.append(_paragraph_flowable(node, estilo))
+    return flowables
 
 
 def _text(texto: str) -> dict:
