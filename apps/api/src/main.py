@@ -25,6 +25,8 @@ app.add_middleware(
 
 from apps.api.src.schemas.cliente import ClienteSchema
 from apps.api.src.schemas.escritorio import EscritorioSchema
+from apps.api.src.schemas.documento_escritorio import DocumentoEscritorioSchema
+from apps.api.src.models.escritorio import DocumentoEscritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
 from apps.api.src.schemas.reclamado import ReclamadoSchema
@@ -40,6 +42,7 @@ from apps.api.src.infra.database import (
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
     list_escritorios, update_escritorio, delete_escritorio, set_escritorio_logo,
     create_vinculo, delete_vinculo, get_vinculo, get_user,
+    list_secoes_documento, update_secoes_documento, documento_escritorio_to_dict,
     list_logs_acesso, log_acesso_to_dict,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
@@ -587,6 +590,38 @@ def deletar_escritorio(id: str, db: Session = Depends(get_db), store: ObjectStor
 
 # Logo do Escritório (ADR-0013) — a API faz o proxy do armazenamento de objetos.
 _STORAGE_DOWN = "armazenamento indisponivel"
+
+
+def _documento_do_escritorio(db, id: str, documento: str):
+    """(Escritório, Documento do Escritório) do caminho, ou 404."""
+    doc = DocumentoEscritorio.from_slug(documento)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="documento nao encontrado")
+    escritorio = get_escritorio(db, id)
+    if escritorio is None:
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    return escritorio, doc
+
+
+@app.get("/escritorios/{id}/documentos/{documento}", dependencies=[Depends(require_role("admin"))])
+def consultar_documento_escritorio(id: str, documento: str, db: Session = Depends(get_db)):
+    """Seções do Documento do Escritório (e o CONTRATADO, no Contrato), na ordem."""
+    escritorio, doc = _documento_do_escritorio(db, id, documento)
+    return documento_escritorio_to_dict(escritorio, doc, list_secoes_documento(db, escritorio.escritorio_id, doc))
+
+
+@app.put("/escritorios/{id}/documentos/{documento}", dependencies=[Depends(require_role("admin"))])
+def atualizar_documento_escritorio(
+    id: str, documento: str, payload: DocumentoEscritorioSchema, db: Session = Depends(get_db),
+):
+    """Troca a lista inteira de Seções (e o CONTRATADO, no Contrato); devolve o estado salvo."""
+    escritorio, doc = _documento_do_escritorio(db, id, documento)
+    if doc != DocumentoEscritorio.CONTRATO and "contratado" in payload.model_fields_set:
+        raise HTTPException(status_code=422, detail="contratado só é aceito no documento contrato")
+    secoes = update_secoes_documento(
+        db, escritorio, doc, [(s.titulo, s.corpo) for s in payload.secoes], payload.contratado,
+    )
+    return documento_escritorio_to_dict(escritorio, doc, secoes)
 
 
 @app.put("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])

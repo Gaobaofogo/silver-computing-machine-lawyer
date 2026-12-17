@@ -793,6 +793,55 @@ def escritorio_to_dict(row) -> dict:
     }
 
 
+def list_secoes_documento(session, escritorio_id, documento) -> list:
+    """Seções do Documento do Escritório, na ordem (`posicao`)."""
+    from apps.api.src.models.escritorio import SecaoDocumento
+    return list(session.exec(
+        select(SecaoDocumento)
+        .where(SecaoDocumento.escritorio_id == _as_uuid(escritorio_id))
+        .where(SecaoDocumento.documento == documento)
+        .order_by(SecaoDocumento.posicao)
+    ))
+
+
+def update_secoes_documento(session, escritorio, documento, secoes, contratado=None) -> list:
+    """Troca a lista inteira de Seções do documento numa só transação.
+
+    `secoes`: [(titulo, corpo), ...] já validadas, na ordem. No Contrato,
+    `contratado` substitui também o CONTRATADO. Devolve as Seções salvas.
+    """
+    from sqlmodel import delete
+    from apps.api.src.models.escritorio import DocumentoEscritorio, SecaoDocumento
+    session.exec(
+        delete(SecaoDocumento)
+        .where(SecaoDocumento.escritorio_id == escritorio.escritorio_id)
+        .where(SecaoDocumento.documento == documento)
+    )
+    session.add_all([
+        SecaoDocumento(escritorio_id=escritorio.escritorio_id, documento=documento,
+                       posicao=posicao, titulo=titulo, corpo=corpo)
+        for posicao, (titulo, corpo) in enumerate(secoes)
+    ])
+    if documento == DocumentoEscritorio.CONTRATO:
+        escritorio.contratado_corpo = contratado
+        session.add(escritorio)
+    session.commit()
+    session.refresh(escritorio)
+    return list_secoes_documento(session, escritorio.escritorio_id, documento)
+
+
+def documento_escritorio_to_dict(escritorio, documento, secoes) -> dict:
+    """Seções (e, no Contrato, o CONTRATADO) no formato da API."""
+    from apps.api.src.models.escritorio import DocumentoEscritorio
+    out = {
+        "documento": documento.slug,
+        "secoes": [{"titulo": s.titulo, "corpo": s.corpo} for s in secoes],
+    }
+    if documento == DocumentoEscritorio.CONTRATO:
+        out["contratado"] = escritorio.contratado_corpo
+    return out
+
+
 def get_user(session, user_id):
     from apps.api.src.models.auth import User
     from uuid import UUID
