@@ -346,6 +346,7 @@ class BaselineFlowable:
     def __init__(self, p: Page, flowable: Flowable, *, x: float, width: float):
         self._p = p
         self._x = x
+        self._width = width
         self._flowable = flowable
         _, self._height = flowable.wrap(width, PAGE_H)
         style = getattr(flowable, "style", None)
@@ -354,6 +355,18 @@ class BaselineFlowable:
         self.gap_before = style.leading if getattr(flowable, "continua_tabela", False) else None
         # Quebra de página manual: o `Flow` não a desenha, fecha a página.
         self.quebra_pagina = getattr(flowable, "quebra_pagina", False)
+
+    def split(self, max_depth: float) -> list["BaselineFlowable"]:
+        """Pedaços de no máximo `max_depth` (o 1º) colados uns nos outros; [] se não divide."""
+        leading = self._height - self.depth
+        pieces = self._flowable.split(self._width, max_depth + leading)
+        if len(pieces) < 2:
+            return []
+        out = [BaselineFlowable(self._p, piece, x=self._x, width=self._width) for piece in pieces]
+        out[0].gap_before = self.gap_before
+        for piece in out[1:]:
+            piece.gap_before = leading
+        return out
 
     def draw(self, first_baseline: float) -> None:
         top = first_baseline - self._ascent
@@ -395,6 +408,10 @@ class FlowParagraph(Protocol):
     depth: float  # extensão abaixo da primeira linha base
     gap_before: float | None  # espaço até o bloco anterior; None: o do layout
     quebra_pagina: bool  # quebra de página manual: `Flow.break_page` em vez de desenhar
+
+    def split(self, max_depth: float) -> Sequence["FlowParagraph"]:
+        """Pedaços colados, o 1º de extensão até `max_depth`; vazio se não divide."""
+        ...
 
     def draw(self, first_baseline: float) -> None: ...
 
@@ -455,6 +472,17 @@ class Flow:
         """
         self._break_pending = True
 
+    def _fit_to_page(self, paragraphs: list[FlowParagraph], reserved: float) -> list[FlowParagraph]:
+        """Divide cada parágrafo de extensão maior que a página (menos `reserved`)."""
+        max_depth = self._content_limit_y - self._continuation_top_y - reserved
+        fitted: list[FlowParagraph] = []
+        for paragraph in paragraphs:
+            while paragraph.depth > max_depth and (pieces := paragraph.split(max_depth)):
+                *done, paragraph = pieces
+                fitted += done
+            fitted.append(paragraph)
+        return fitted
+
     def section(self, gap: float, heading: Callable[[float], object], body_offset: float,
                 paragraphs: Sequence[FlowParagraph], paragraph_gap: float, *,
                 empty_depth: float = 0,
@@ -481,6 +509,9 @@ class Flow:
         while paragraphs and paragraphs[0].quebra_pagina:
             paragraphs.pop(0)
             self.break_page()
+        # Parágrafo (ou linha de tabela) mais alto que uma página inteira se
+        # divide em pedaços que cabem nela, para nunca passar do rodapé.
+        paragraphs = self._fit_to_page(paragraphs, body_offset + closing_gap)
         first = paragraphs.pop(0) if paragraphs else None
 
         def head(y):

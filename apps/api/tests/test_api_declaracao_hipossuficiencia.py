@@ -628,3 +628,37 @@ def test_tabela_longa_continua_na_segunda_pagina_com_todas_as_linhas_inteiras_e_
         if pagina == proxima_pagina:
             assert proximo_y - y == pytest.approx(18, abs=0.1)
     assert _y_de(trechos, "Fim da tabela.") > 0
+
+
+def _tabela_de_uma_linha_alta(n):
+    """Uma tabela de uma só linha cuja 1ª célula tem `n` parágrafos: mais alta que a página."""
+    def celula(*textos):
+        return {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": None},
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}
+                            for t in textos]}
+
+    return {"type": "doc", "content": [
+        {"type": "table", "content": [{"type": "tableRow", "content": [
+            celula(*[f"Linha alta {i}" for i in range(1, n + 1)]), celula("Coluna B")]}]},
+        {"type": "paragraph", "content": [{"type": "text", "text": "Fim da tabela."}]},
+    ]}
+
+
+def test_linha_de_tabela_mais_alta_que_a_pagina_se_divide_sem_passar_do_rodape(client):
+    with Session(database.engine) as s:
+        escritorio = s.get(Escritorio, UUID(ESCRITORIO_A))
+        database.update_secoes_documento(
+            s, escritorio, DocumentoEscritorio.DECLARACAO_HIPOSSUFICIENCIA,
+            [(None, _tabela_de_uma_linha_alta(100))])
+    cid = _criar_cliente(client, _cliente_referencia())
+
+    r = client.get(f"/reports/hipossufencia/{cid}")
+
+    assert r.status_code == 200, r.text
+    trechos = _trechos(r.content)
+    linhas = {t: (n, y) for n, y, _, t in trechos if t.startswith("Linha alta")}
+    assert sorted(linhas) == sorted(f"Linha alta {i}" for i in range(1, 101))
+    # Nenhuma linha passa da última linha base utilizável (790), acima do rodapé.
+    assert all(y <= 790 for _, y in linhas.values()), max(y for _, y in linhas.values())
+    assert len({n for n, _ in linhas.values()}) >= 2
+    assert _y_de(trechos, "Fim da tabela.") <= 790

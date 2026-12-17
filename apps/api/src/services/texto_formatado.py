@@ -319,25 +319,23 @@ RESPIRO_DA_CELULA = 3
 
 
 class LinhaDaTabela(Flowable):
-    """Uma linha de tabela do texto formatado, desenhada como um bloco indivisível.
+    """Uma linha de tabela do texto formatado, desenhada como um bloco.
 
     A tabela vira uma `LinhaDaTabela` por linha, todas na largura do corpo em
     colunas iguais, para que o `Flow` quebre a página só entre linhas (sem
     repetir cabeçalho). `continua_tabela` marca as linhas depois da 1ª: o `Flow`
     as cola na anterior, sem o espaço entre parágrafos.
 
+    Uma linha mais alta que a página se divide dentro das células (`split`),
+    em pedaços colados uns nos outros (`continua_tabela`).
+
     `style` imita o de um `Paragraph` (tamanho e entrelinha do corpo) para o
     `Flow` posicioná-la pela "primeira linha base" como posiciona um parágrafo.
     """
 
     def __init__(self, celulas: list[list[Paragraph]], estilo: Estilo, *, continua_tabela: bool):
-        super().__init__()
-        self.celulas = celulas
-        self.continua_tabela = continua_tabela
-        self.style = ParagraphStyle("tabela", fontName=estilo.font_name,
-                                    fontSize=estilo.font_size, leading=estilo.leading)
         largura = estilo.width / len(celulas)
-        self._table = Table([celulas], colWidths=[largura] * len(celulas), style=TableStyle([
+        table = Table([celulas], colWidths=[largura] * len(celulas), splitInRow=1, style=TableStyle([
             ("GRID", (0, 0), (-1, -1), ESPESSURA_DA_GRADE, estilo.color),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("TOPPADDING", (0, 0), (-1, -1), RESPIRO_DA_CELULA),
@@ -345,10 +343,31 @@ class LinhaDaTabela(Flowable):
             ("LEFTPADDING", (0, 0), (-1, -1), RESPIRO_DA_CELULA),
             ("RIGHTPADDING", (0, 0), (-1, -1), RESPIRO_DA_CELULA),
         ]))
+        style = ParagraphStyle("tabela", fontName=estilo.font_name,
+                               fontSize=estilo.font_size, leading=estilo.leading)
+        self._init(celulas, table, style, continua_tabela=continua_tabela)
+
+    def _init(self, celulas, table: Table, style: ParagraphStyle, *, continua_tabela: bool) -> None:
+        super().__init__()
+        self.celulas = celulas
+        self.continua_tabela = continua_tabela
+        self.style = style
+        self._table = table
+
+    def _piece(self, table: Table, *, continua_tabela: bool) -> "LinhaDaTabela":
+        piece = LinhaDaTabela.__new__(LinhaDaTabela)
+        piece._init(self.celulas, table, self.style, continua_tabela=continua_tabela)
+        return piece
 
     def wrap(self, availWidth, availHeight):
         self.width, self.height = self._table.wrap(availWidth, availHeight)
         return self.width, self.height
+
+    def split(self, availWidth, availHeight):
+        """Divide a linha dentro das células para caber em `availHeight`; [] se não der."""
+        tables = self._table.split(availWidth, availHeight)
+        return [self._piece(table, continua_tabela=self.continua_tabela or i > 0)
+                for i, table in enumerate(tables)]
 
     def draw(self):
         self._table.drawOn(self.canv, 0, 0)
