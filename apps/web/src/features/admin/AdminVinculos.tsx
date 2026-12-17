@@ -196,7 +196,7 @@ export const AdminVinculos: React.FC = () => {
       </FormProvider>
 
       {/* Fora do formulário "Vincular": limpar o filtro nunca envia nem apaga o que foi digitado ali. */}
-      <div className="flex flex-wrap gap-2 items-end">
+      <div className="flex flex-wrap gap-4 items-end">
         <label className="flex flex-col text-sm font-medium text-muted max-w-xs">Filtrar por papel
           <select className={controlClass} value={list.filters.role}
                   onChange={(e) => list.setFilters({ role: e.target.value }, { replace: true })}>
