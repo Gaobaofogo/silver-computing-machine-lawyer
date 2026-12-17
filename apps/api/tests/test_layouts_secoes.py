@@ -137,3 +137,58 @@ def test_corpo_em_texto_formatado_quebra_linha_no_hard_break_nos_tres_documentos
         linhas = _linhas(pdf)
         primeira = linhas.index("Primeira linha & cia")
         assert linhas[primeira + 1] == "Segunda <linha>"
+
+
+# --- Quebra de página (ticket esd-11) ---------------------------------------
+
+QUEBRA = {"type": "pageBreak"}
+
+
+def _paragrafo(texto: str) -> dict:
+    return {"type": "paragraph", "content": [{"type": "text", "text": texto}]}
+
+
+def _paginas(pdf_bytes: bytes) -> list[list[str]]:
+    """Linhas de texto de cada página do PDF, com espaços normalizados."""
+    return [[re.sub(r"\s+", " ", linha).strip() for linha in page.extract_text().splitlines()
+             if linha.strip()]
+            for page in PdfReader(io.BytesIO(pdf_bytes)).pages]
+
+
+def test_quebra_de_pagina_fecha_a_pagina_com_rodape_e_segue_na_seguinte():
+    pdf = generate_declaracao_hipossuficiencia(TIMBRE, CLIENTE, [
+        Secao(None, {"type": "doc", "content": [
+            _paragrafo("Antes da quebra."), QUEBRA, _paragrafo("Depois da quebra."),
+        ]}),
+    ], AGORA)
+
+    primeira, segunda = _paginas(pdf)
+    assert "Antes da quebra." in primeira and "Depois da quebra." not in primeira
+    assert primeira[-1] == "Página 1 de 2"
+    assert segunda[1] == "Depois da quebra."  # logo abaixo do título da página de continuação
+    assert segunda[-1] == "Página 2 de 2"
+
+
+def test_quebras_seguidas_e_entre_secoes_valem_uma_so_sem_pagina_em_branco():
+    pdf = _contrato([
+        Secao("Atividade", {"type": "doc", "content": [_paragrafo("Atuar no processo."), QUEBRA, QUEBRA]}),
+        Secao("Foro", {"type": "doc", "content": [QUEBRA, _paragrafo("Comarca de Mossoró.")]}),
+    ])
+
+    paginas = _paginas(pdf)
+    assert all(len(pagina) > 1 for pagina in paginas)  # nenhuma página só com o rodapé
+    primeira, segunda, *_ = paginas
+    assert "Atuar no processo." in primeira and primeira[-1].startswith("Página 1 de ")
+    # Quebra no início do corpo leva a Seção inteira, com o título, à página seguinte.
+    assert segunda[:2] == ["4 - FORO", "Comarca de Mossoró."]
+
+
+def test_quebra_no_fim_do_contratado_leva_o_objeto_a_pagina_seguinte():
+    pdf = _contrato([], corpo_contratado={"type": "doc", "content": [
+        _paragrafo("Dra. Ana Souza, advogada."), QUEBRA,
+    ]})
+
+    primeira, segunda, *_ = _paginas(pdf)
+    assert "Dra. Ana Souza, advogada." in primeira
+    assert "2 - O OBJETO DO CONTRATO" not in primeira
+    assert segunda[0] == "2 - O OBJETO DO CONTRATO"
