@@ -35,23 +35,10 @@ export const FolderIcon: React.FC<IconProps> = (p) => (
   </Svg>
 );
 
-export const ActivityIcon: React.FC<IconProps> = (p) => (
-  <Svg {...p}>
-    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-  </Svg>
-);
-
 export const UserIcon: React.FC<IconProps> = (p) => (
   <Svg {...p}>
     <circle cx="12" cy="8" r="4" />
     <path d="M4 21a8 8 0 0 1 16 0" />
-  </Svg>
-);
-
-export const BuildingIcon: React.FC<IconProps> = (p) => (
-  <Svg {...p}>
-    <rect x="4" y="3" width="16" height="18" rx="1" />
-    <path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3" />
   </Svg>
 );
 

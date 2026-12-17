@@ -32,9 +32,9 @@ test('vínculo existe mas o escritório não carrega: os links da navegação ab
   render(<MemoryRouter initialEntries={['/processos']}><App /></MemoryRouter>);
 
   // Sidebar com links = auth e vínculos já resolvidos (antes disso o conteúdo é provisório).
-  await screen.findByRole('link', { name: /Clientes/ });
+  await screen.findByRole('link', { name: 'Partes' });
   expect(await screen.findByRole('heading', { name: 'Processos' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: /Clientes/ }));
-  expect(await screen.findByRole('heading', { name: 'Clientes' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: 'Partes' }));
+  expect(await screen.findByRole('heading', { name: 'Partes' })).toBeInTheDocument();
   expect(screen.queryByText(/Bem-vindo/)).not.toBeInTheDocument();
 });

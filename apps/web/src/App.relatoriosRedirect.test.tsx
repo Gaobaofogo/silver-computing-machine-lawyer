@@ -39,7 +39,7 @@ test('/relatorios com filtros abre Processos com os mesmos filtros', async () =>
   );
 
   // Sidebar com links = auth e vínculos já resolvidos (antes disso o conteúdo é provisório).
-  await screen.findByRole('link', { name: /Clientes/ });
+  await screen.findByRole('link', { name: 'Partes' });
   expect(await screen.findByRole('heading', { name: 'Processos' })).toBeInTheDocument();
   await waitFor(() => {
     const listCalls = fetchMock.mock.calls
