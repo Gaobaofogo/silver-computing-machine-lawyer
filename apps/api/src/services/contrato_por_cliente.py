@@ -1,17 +1,17 @@
 """Layout do Contrato por Cliente — réplica do relatório `RptContratoPorCliente` do Access.
 
 Só os textos fixos, a geometria (spec `docs/specs/contrato-por-cliente.md`; y
-medido a partir do TOPO da página, linhas base) e a função pública. Os corpos
-de CONTRATADO e das seções 3 a 8 são os textos do Escritório (`TextosContrato`).
-Depois de CONTRATADO vem só o texto do Escritório, sem parágrafo de acordo
-fixo (spec `procuracao-sem-textos-fixos`). O advogado emissor só aparece na
+medido a partir do TOPO da página, linhas base) e a função pública. O corpo
+de CONTRATADO e as Seções numeradas a partir de 3 vêm do Escritório (spec
+`escritorio-secoes-dos-documentos`). Depois de CONTRATADO vem só o texto do
+Escritório, sem parágrafo de acordo fixo (spec `procuracao-sem-textos-fixos`). O advogado emissor só aparece na
 legenda da assinatura. As peças comuns (timbre, ficha, rodapé, paginação,
 fontes, DTOs) vêm de `access_report`.
 
 `generate_contrato_por_cliente` recebe dados já formatados e decifrados: nunca
 vê o modelo ORM nem texto cifrado.
 """
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from functools import partial
 from xml.sax.saxutils import escape
@@ -34,17 +34,18 @@ from apps.api.src.services.access_report import (
     FieldStyle,
     Flow,
     Page,
-    TextosContrato,
+    Secao,
+    SecaoStyle,
     TimbreEscritorio,
     draw_cliente_block,
     draw_footer,
     draw_letterhead,
+    draw_secoes,
     render_pdf,
     select_fonts,
-    text_paragraphs,
 )
 
-__all__ = ["CARLITO_FONT_DIR", "TextosContrato", "generate_contrato_por_cliente"]
+__all__ = ["CARLITO_FONT_DIR", "generate_contrato_por_cliente"]
 
 
 # --- Textos fixos (palavra por palavra do Access; erros mantidos de propósito) --
@@ -58,15 +59,6 @@ OBJETO_LABELS = (
     "A ser movida contra:",
     "CPF ou CNPJ:",
     "Cujo objeto consiste em:",
-)
-# Seções 3 a 8: (título, campo de `TextosContrato` com o corpo).
-CLAUSES = (
-    ("3 - ATIVIDADE", "atividade"),
-    ("4 - DAS DESPESAS", "das_despesas"),
-    ("5 - ATOS PROCESSUAIS", "atos_processuais"),
-    ("6 - HONORÁRIOS", "honorarios"),
-    ("7 - DURAÇÃO E RESCISÃO", "duracao_e_rescisao"),
-    ("8 - FORO", "foro"),
 )
 PLACE = "Mossoró - RN"
 WITNESSES = ("Testemunha 1:", "Testemunha 2:")
@@ -102,12 +94,16 @@ _OBJETO_SIZE = 10
 _OBJETO_HEADING_TO_ROW = 19
 _OBJETO_ROW_STEP = 15
 _OBJETO_VALUE_X = 303
-_OBJETO_TO_HEADING = 20.5  # última linha do objeto → "3 - ATIVIDADE"
+_OBJETO_TO_HEADING = 20.5  # última linha do objeto → 1ª Seção
 
-# Seções 3 a 8.
-_SECTION_HEADING_TO_BODY = 20
-_SECTION_TO_HEADING = 23.5  # última linha do corpo → próximo título
-_SECTION_PARAGRAPH_STEP = 22  # última linha de um parágrafo → 1ª linha do seguinte
+# Seções do Escritório, numeradas a partir de 3.
+_SECOES = SecaoStyle(
+    heading_x=_HEADING_X, heading_size=_HEADING_SIZE,
+    heading_to_body=20,
+    paragraph_gap=22,  # última linha de um parágrafo → 1ª linha do seguinte
+    secao_gap=23.5,  # última linha do corpo → próximo título
+    first_number=3,
+)
 
 # Data, assinaturas e testemunhas.
 _SMALL_SIZE = 9
@@ -146,23 +142,17 @@ def _body(p: Page, markup: str) -> BaselineParagraph:
                  leading=_BODY_LEADING)
 
 
-def _paragraphs(p: Page, texto: str | None) -> list[BaselineParagraph]:
-    """Texto do Escritório → parágrafos do corpo, prontos para desenhar."""
-    return [_body(p, escape(t)) for t in text_paragraphs(texto)]
+def _paragraphs(p: Page, corpo) -> list[BaselineParagraph]:
+    """Parágrafos do Escritório → parágrafos do corpo, prontos para desenhar."""
+    return [_body(p, escape(t)) for t in corpo]
 
 
 def _heading(p: Page, y: float, text: str) -> None:
     p.text(_HEADING_X, y, text, p.regular, _HEADING_SIZE, LABEL_GREY)
 
 
-def _section(flow: Flow, p: Page, gap: float, heading: str, texto: str | None) -> None:
-    """Seção 3 a 8: título + texto do Escritório (sem texto, só o título)."""
-    flow.section(gap, lambda y: _heading(p, y, heading), _SECTION_HEADING_TO_BODY,
-                 _paragraphs(p, texto), _SECTION_PARAGRAPH_STEP)
-
-
-def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at,
-          total) -> int:
+def _draw(p: Page, timbre, contratante, contratado, objeto, corpo_contratado, secoes,
+          generated_at, total) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
     p.text(CENTER_X, _TITLE_Y, TITLE, p.bold, TITLE_SIZE, LABEL_GREY, "center")
@@ -184,7 +174,7 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
         _heading(p, y + _RULE_TO_HEADING, CONTRATADO_HEADING)
 
     flow.section(_AUTHOR_TO_RULE, contratado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
-                 _paragraphs(p, textos.contratado), _BODY_LEADING + _PARAGRAPH_GAP,
+                 _paragraphs(p, corpo_contratado), _BODY_LEADING + _PARAGRAPH_GAP,
                  empty_depth=_RULE_TO_HEADING,
                  closing_gap=_CONTRATADO_TO_RULE, draw_closing=full_width_rule)
 
@@ -201,11 +191,8 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
     objeto_depth = _OBJETO_HEADING_TO_ROW + (len(OBJETO_LABELS) - 1) * _OBJETO_ROW_STEP
     flow.block(_RULE_TO_OBJETO, objeto_depth, objeto_block)
 
-    # 3. Seções 3 a 8, com os textos do Escritório.
-    gap = _OBJETO_TO_HEADING
-    for heading, campo in CLAUSES:
-        _section(flow, p, gap, heading, getattr(textos, campo))
-        gap = _SECTION_TO_HEADING
+    # 3. Seções do Escritório, numeradas a partir de 3.
+    draw_secoes(flow, secoes, _SECOES, lambda t: _body(p, escape(t)), gap=_OBJETO_TO_HEADING)
 
     # 4. Data.
     date_line = f"{PLACE}, {generated_at.strftime(_DATE_FORMAT)}"
@@ -247,14 +234,15 @@ def _draw(p: Page, timbre, contratante, contratado, objeto, textos, generated_at
 
 def generate_contrato_por_cliente(
     timbre: TimbreEscritorio, contratante: DadosCliente, contratado: DadosAdvogadoEmissor,
-    objeto: DadosObjetoContrato, textos: TextosContrato, generated_at: datetime,
+    objeto: DadosObjetoContrato, corpo_contratado: Sequence[str], secoes: Sequence[Secao],
+    generated_at: datetime,
 ) -> bytes:
-    """Timbre + contratante + advogado emissor (legenda de assinatura) + objeto + textos
-    do Escritório + data/hora (com fuso) → bytes do PDF."""
+    """Timbre + contratante + advogado emissor (legenda de assinatura) + objeto + corpo do
+    CONTRATADO e Seções do Escritório + data/hora (com fuso) → bytes do PDF."""
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
         "Contrato de Prestação de Serviços Advocatícios", fonts,
-        lambda p, total: _draw(p, timbre, contratante, contratado, objeto, textos, generated_at,
-                               total),
+        lambda p, total: _draw(p, timbre, contratante, contratado, objeto, corpo_contratado,
+                               secoes, generated_at, total),
     )

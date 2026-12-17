@@ -96,15 +96,14 @@ class DadosObjetoContrato:
 
 
 @dataclass(frozen=True)
-class TextosContrato:
-    """Textos do Escritório que o contrato imprime, como cadastrados (nulo = seção vazia)."""
-    contratado: str | None = None
-    atividade: str | None = None
-    das_despesas: str | None = None
-    atos_processuais: str | None = None
-    honorarios: str | None = None
-    duracao_e_rescisao: str | None = None
-    foro: str | None = None
+class Secao:
+    """Seção de um Documento do Escritório: título opcional + corpo.
+
+    O corpo é uma lista de parágrafos em texto simples (o escape fica a cargo
+    de quem desenha). O título é impresso em maiúsculas, numerado pela posição.
+    """
+    titulo: str | None = None
+    corpo: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
@@ -475,6 +474,72 @@ class Flow:
             self.block(block_gap, depth, draw)
 
 
+@dataclass(frozen=True)
+class SecaoStyle:
+    """Como um layout desenha sua lista de Seções (distâncias entre linhas base).
+
+    `first_number` é o número da 1ª Seção com título (None = sem numeração).
+    `secao_gap` vai da última linha base de uma Seção ao início da seguinte.
+    """
+    heading_x: float
+    heading_size: float
+    heading_to_body: float
+    paragraph_gap: float
+    secao_gap: float
+    first_number: int | None
+
+
+def secao_heading(titulo: str, number: int | None) -> str:
+    """Título impresso de uma Seção: "N - TÍTULO" (ou só "TÍTULO" sem numeração)."""
+    titulo = titulo.upper()
+    return titulo if number is None else f"{number} - {titulo}"
+
+
+def draw_secoes(flow: Flow, secoes: Sequence[Secao], style: SecaoStyle,
+                paragraph: Callable[[str], FlowParagraph], *, gap: float,
+                lead: Callable[[float], object] | None = None, lead_depth: float = 0) -> None:
+    """Desenha as Seções em sequência no `flow`, a primeira `gap` abaixo do conteúdo anterior.
+
+    Título "N - TÍTULO" no estilo do layout, numerado pela posição entre as
+    Seções com título; Seção sem título imprime só o corpo; Seção sem corpo,
+    só o título. Cada Seção é uma `Flow.section` (o título nunca fica sozinho
+    no fim da página). `paragraph(texto)` monta um parágrafo do corpo.
+
+    `lead(y)`, se dado, desenha o que abre a lista (ex.: uma régua) no mesmo
+    bloco da 1ª Seção, que começa `lead_depth` abaixo dele; sem Seções, o
+    `lead` sai sozinho num bloco de extensão `lead_depth`.
+    """
+    number = style.first_number
+    pending_lead = lead
+    for secao in secoes:
+        titulo = (secao.titulo or "").strip()
+        paragraphs = [paragraph(t) for t in secao.corpo]
+        if not titulo and not paragraphs:
+            continue
+        heading_text = None
+        if titulo:
+            heading_text = secao_heading(titulo, number)
+            if number is not None:
+                number += 1
+        offset = lead_depth if pending_lead is not None else 0
+        draw_lead = pending_lead
+
+        def heading(y, heading_text=heading_text, offset=offset, draw_lead=draw_lead):
+            if draw_lead is not None:
+                draw_lead(y)
+            if heading_text is not None:
+                flow.p.text(style.heading_x, y + offset, heading_text,
+                            flow.p.regular, style.heading_size, LABEL_GREY)
+
+        body_offset = offset + (style.heading_to_body if heading_text is not None else 0)
+        flow.section(gap, heading, body_offset, paragraphs, style.paragraph_gap,
+                     empty_depth=offset)
+        gap = style.secao_gap
+        pending_lead = None
+    if pending_lead is not None:
+        flow.block(gap, lead_depth, pending_lead)
+
+
 def render_pdf(document_title: str, fonts: Fonts, draw: Callable[[Page, int], int]) -> bytes:
     """Renderiza em duas passagens e devolve os bytes do PDF.
 
@@ -556,17 +621,38 @@ def build_advogado_emissor(user: User) -> DadosAdvogadoEmissor:
     )
 
 
-def build_textos_contrato(escritorio: Escritorio) -> TextosContrato:
-    """Escritório → textos que o Contrato imprime, como cadastrados."""
-    return TextosContrato(
-        contratado=escritorio.contratado,
-        atividade=escritorio.atividade,
-        das_despesas=escritorio.das_despesas,
-        atos_processuais=escritorio.atos_processuais,
-        honorarios=escritorio.honorarios,
-        duracao_e_rescisao=escritorio.duracao_e_rescisao,
-        foro=escritorio.foro,
-    )
+DocumentoEscritorio = Literal["declaracao-hipossuficiencia", "procuracao", "contrato"]
+
+# Hoje as Seções saem das colunas de texto do Escritório (coluna → título).
+_SECOES_POR_DOCUMENTO: dict[str, tuple[tuple[str | None, str], ...]] = {
+    "declaracao-hipossuficiencia": ((None, "declaracao_hipossuficiencia"),),
+    "procuracao": (("Outorgado", "outorgado"),),
+    "contrato": (
+        ("Atividade", "atividade"),
+        ("Das despesas", "das_despesas"),
+        ("Atos processuais", "atos_processuais"),
+        ("Honorários", "honorarios"),
+        ("Duração e rescisão", "duracao_e_rescisao"),
+        ("Foro", "foro"),
+    ),
+}
+
+
+def build_secoes(escritorio: Escritorio, documento: DocumentoEscritorio) -> list[Secao]:
+    """Escritório → Seções que o documento imprime, na ordem.
+
+    Seção sem título e sem corpo é omitida (a Declaração sem texto sai sem corpo).
+    """
+    secoes = [
+        Secao(titulo, text_paragraphs(getattr(escritorio, campo)))
+        for titulo, campo in _SECOES_POR_DOCUMENTO[documento]
+    ]
+    return [secao for secao in secoes if secao.titulo or secao.corpo]
+
+
+def build_contratado(escritorio: Escritorio) -> list[str]:
+    """Escritório → parágrafos do CONTRATADO do Contrato."""
+    return text_paragraphs(escritorio.contratado)
 
 
 def build_objeto_contrato(processo: Processo, reclamado: Reclamado) -> DadosObjetoContrato:

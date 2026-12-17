@@ -78,7 +78,8 @@ from apps.api.src.services.access_report import (
     build_processos_por_reclamado,
     build_relatorio_processo,
     build_report_inputs,
-    build_textos_contrato,
+    build_contratado,
+    build_secoes,
     build_timbre,
     read_escritorio_logo,
 )
@@ -875,7 +876,8 @@ def relatorio_hipossufencia(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_declaracao_hipossuficiencia(
-        timbre, declarante, escritorio.declaracao_hipossuficiencia, _agora_fortaleza()
+        timbre, declarante, build_secoes(escritorio, "declaracao-hipossuficiencia"),
+        _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"declaracao_hipossufencia_{id_cliente}.pdf")
@@ -915,7 +917,7 @@ def relatorio_procuracao(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_procuracao_por_cliente(
-        timbre, outorgante, escritorio.outorgado, _agora_fortaleza(),
+        timbre, outorgante, build_secoes(escritorio, "procuracao"), _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"procuracao_por_cliente_{cliente_uuid}.pdf")
@@ -1010,7 +1012,7 @@ def relatorio_contrato(
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
         timbre, contratante, build_advogado_emissor(advogado), objeto,
-        build_textos_contrato(escritorio),
+        build_contratado(escritorio), build_secoes(escritorio, "contrato"),
         _agora_fortaleza(),
     )
 
