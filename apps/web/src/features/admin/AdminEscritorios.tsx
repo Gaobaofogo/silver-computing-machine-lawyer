@@ -93,7 +93,7 @@ export const AdminEscritorios: React.FC = () => {
       cell: (e) => (
         <div className="flex gap-2">
           <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className={buttonClassName('ghost')}>Editar</Link>
-          <Button type="button" variant="ghost" className="text-error" onClick={() => excluir(e)}>Excluir</Button>
+          <Button type="button" variant="danger" onClick={() => excluir(e)}>Excluir</Button>
         </div>
       ),
     },

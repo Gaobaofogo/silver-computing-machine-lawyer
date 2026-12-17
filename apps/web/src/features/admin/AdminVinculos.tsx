@@ -146,8 +146,7 @@ export const AdminVinculos: React.FC = () => {
       cell: (v) => (
         <Button
           type="button"
-          variant="ghost"
-          className="text-error"
+          variant="danger"
           disabled={remover.isPending}
           onClick={async () => {
             const ok = await confirm({ title: 'Remover este vínculo?', confirmLabel: 'Remover', destructive: true });
