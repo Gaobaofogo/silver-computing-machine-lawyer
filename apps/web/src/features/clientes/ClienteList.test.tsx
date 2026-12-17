@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ClienteList } from './ClienteList';
@@ -26,6 +26,25 @@ const renderList = (url = '/clientes') => {
         <Routes>
           <Route path="/clientes" element={<><ClienteList /><LocationProbe /></>} />
           <Route path="/clientes/:id" element={<div>detalhe-cliente-page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+};
+
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderListAfterHome = (url: string) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+        <Routes>
+          <Route path="/inicio" element={<div>inicio-page</div>} />
+          <Route path="/clientes" element={<><ClienteList /><LocationProbe /><Back /></>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -141,6 +160,65 @@ describe('ClienteList', () => {
     fireEvent.change(screen.getByLabelText(/^Status$/), { target: { value: '' } });
     await waitFor(() => expect(fetchedUrls()).toContain('/clientes?limit=20&offset=0'));
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/clientes$/);
+  });
+
+  test('Limpar filtros fica visível e habilitado mesmo sem filtro', async () => {
+    renderList();
+    await screen.findByText('João da Silva');
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeEnabled();
+  });
+
+  test('Limpar filtros esvazia todos os campos, pede a lista sem filtro a partir da página 1 e limpa a URL', async () => {
+    renderList('/clientes?nome_completo=João&cpf=123&estado_civil=Casado&status=Ativo&area=Trabalhista&page=2');
+    await screen.findByText('João da Silva');
+    (global.fetch as any).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByLabelText(/^Nome Completo$/)).toHaveValue('');
+    expect(screen.getByLabelText(/^CPF$/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Estado Civil$/)).toHaveDisplayValue('Todos');
+    expect(screen.getByLabelText(/^Status$/)).toHaveDisplayValue('Todos');
+    expect(screen.getByLabelText(/^Área$/)).toHaveDisplayValue('Todas');
+    await waitFor(() => expect(fetchedUrls()).toEqual(['/clientes?limit=20&offset=0']));
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/clientes$/);
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderListAfterHome('/clientes?status=Ativo');
+    await screen.findByText('João da Silva');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/clientes$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+  });
+
+  test('Limpar filtros com nome pendente esvazia o campo e o nome antigo não volta após a pausa', async () => {
+    renderList('/clientes?status=Ativo');
+    await screen.findByText('João da Silva');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.change(screen.getByLabelText(/^Nome Completo$/), { target: { value: 'antigo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+      expect(screen.getByLabelText(/^Nome Completo$/)).toHaveValue('');
+      act(() => vi.advanceTimersByTime(300));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/clientes$/));
+      expect(screen.getByLabelText(/^Nome Completo$/)).toHaveValue('');
+      expect(fetchedUrls().some((u) => u.includes('antigo'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('Enter em Nome Completo aplica o texto e não limpa os filtros', async () => {
+    renderList('/clientes?status=Ativo');
+    await screen.findByText('João da Silva');
+    const campo = screen.getByLabelText(/^Nome Completo$/);
+    fireEvent.change(campo, { target: { value: 'João' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    fireEvent.submit(screen.getByRole('form', { name: 'Filtros' }));
+    await waitFor(() => expect(decodeURIComponent(screen.getByTestId('location').textContent!)).toContain('nome_completo=João'));
+    expect(screen.getByTestId('location')).toHaveTextContent('status=Ativo');
+    expect(campo).toHaveValue('João');
+    expect(screen.getByLabelText(/^Status$/)).toHaveValue('Ativo');
   });
 
   test('próxima página grava page na URL e pede o offset seguinte', async () => {

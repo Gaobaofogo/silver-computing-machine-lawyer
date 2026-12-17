@@ -135,7 +135,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
               </Button>
             )}
             {podeArquivarExcluir && (
-              <Button type="button" variant="outline" className="border-error text-error" disabled={excluir.isPending} onClick={handleExcluir}>
+              <Button type="button" variant="danger" disabled={excluir.isPending} onClick={handleExcluir}>
                 Excluir processo
               </Button>
             )}

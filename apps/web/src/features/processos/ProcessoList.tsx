@@ -14,6 +14,7 @@ import { ClientePicker, ReclamadoPicker } from './PartyPickers';
 import { processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
+import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { useToast } from '../../ui/Toast';
@@ -66,6 +67,15 @@ export const ProcessoList: React.FC = () => {
     });
     return () => subscription.unsubscribe();
   }, [form, setFilters]);
+
+  // "Limpar filtros": the URL → form effect above empties the fields and the De > Até
+  // error (an invalid range always keeps its first date in the URL, so clearing changes
+  // the URL). The pickers keep their own typed text, so a new key remounts them empty.
+  const [pickersKey, setPickersKey] = useState(0);
+  const clearAllFilters = () => {
+    list.clearFilters();
+    setPickersKey((k) => k + 1);
+  };
 
   // The "Novo Processo" modal lives in the URL (?novo=1) so /processos/novo keeps working.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -157,15 +167,18 @@ export const ProcessoList: React.FC = () => {
         <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
               className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div className="col-span-2">
-            <ClientePicker value={filters.id_cliente} onChange={(id) => setFilters({ id_cliente: id })} />
+            <ClientePicker key={pickersKey} value={filters.id_cliente} onChange={(id) => setFilters({ id_cliente: id })} />
           </div>
           <div className="col-span-2">
-            <ReclamadoPicker value={filters.id_reclamado} onChange={(id) => setFilters({ id_reclamado: id })} />
+            <ReclamadoPicker key={pickersKey} value={filters.id_reclamado} onChange={(id) => setFilters({ id_reclamado: id })} />
           </div>
           <SelectField name="area" id="processos-area" label="Área" options={AREA_OPTIONS} placeholder="Todas" />
           <SelectField name="rito" id="processos-rito" label="Rito" options={RITO_OPTIONS} placeholder="Todos" />
           <Field name="data_autuacao_de" id="processos-de" label="De" type="date" />
           <Field name="data_autuacao_ate" id="processos-ate" label="Até" type="date" />
+          <div className="flex items-end">
+            <ClearFiltersButton onClick={clearAllFilters} />
+          </div>
         </form>
       </FormProvider>
 

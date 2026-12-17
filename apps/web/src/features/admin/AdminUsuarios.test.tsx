@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { vi, beforeEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminUsuarios } from './AdminUsuarios';
 import { ToastProvider } from '../../ui/Toast';
@@ -42,6 +42,31 @@ const renderIt = (url = '/admin/usuarios') => render(
     </ToastProvider>
   </QueryClientProvider>
 );
+
+const LocationProbe: React.FC = () => {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+};
+
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderAfterHome = (url: string) => {
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+          <Routes>
+            <Route path="/inicio" element={<div>inicio-page</div>} />
+            <Route path="/admin/usuarios" element={<><AdminUsuarios /><LocationProbe /><Back /></>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+};
 
 const postUsers = () =>
   (global.fetch as any).mock.calls.find(([u, i]: any[]) => String(u) === '/users' && i?.method === 'POST');
@@ -283,6 +308,31 @@ describe('AdminUsuarios', () => {
     fireEvent.change(screen.getByLabelText('Filtrar usuários'), { target: { value: '' } });
     expect(within(tabela()).getByText('Ana Admin')).toBeInTheDocument();
     expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
+  });
+
+  test('Limpar filtros fica visível e habilitado mesmo sem filtro', async () => {
+    renderIt();
+    await waitFor(() => expect(within(tabela()).getByText('Ana Admin')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeEnabled();
+  });
+
+  test('Limpar filtros esvazia o campo, mostra todos os usuários e tira busca e page da URL', async () => {
+    renderAfterHome('/admin/usuarios?busca=bob&page=2');
+    await waitFor(() => expect(screen.getByLabelText('Filtrar usuários')).toHaveValue('bob'));
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByLabelText('Filtrar usuários')).toHaveValue('');
+    expect(await within(tabela()).findByText('Ana Admin')).toBeInTheDocument();
+    expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/admin\/usuarios$/);
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderAfterHome('/admin/usuarios?busca=bob');
+    await waitFor(() => expect(within(tabela()).getByText('Bob Adv')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/admin\/usuarios$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
   });
 
   test('Enter em Filtrar usuários não envia POST /users', async () => {

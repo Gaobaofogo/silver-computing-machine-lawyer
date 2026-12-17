@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom';
 import { useEntityList, type EntityListFilters } from '../../hooks/useEntityList';
 import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import { Button, buttonClassName } from '../../ui/Button';
+import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
@@ -92,7 +93,7 @@ export const AdminEscritorios: React.FC = () => {
       cell: (e) => (
         <div className="flex gap-2">
           <Link to={`/admin/escritorios/${e.escritorio_id}/edit`} className={buttonClassName('ghost')}>Editar</Link>
-          <Button type="button" variant="ghost" className="text-error" onClick={() => excluir(e)}>Excluir</Button>
+          <Button type="button" variant="danger" onClick={() => excluir(e)}>Excluir</Button>
         </div>
       ),
     },
@@ -113,6 +114,7 @@ export const AdminEscritorios: React.FC = () => {
       <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="escritorios-busca" label="Filtrar escritórios" placeholder="Razão social, nome fantasia ou CNPJ"
                value={list.filterInputs.busca} onChange={(ev) => list.editFilters({ busca: ev.target.value })} />
+        <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
       <DataTable

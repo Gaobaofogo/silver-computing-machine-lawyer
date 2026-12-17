@@ -6,6 +6,7 @@ import { apiErrorMessage, apiFetch, listLoadError } from '../../lib/api';
 import type { ResetSenhaResponse } from '../../types/api';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
+import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
@@ -85,8 +86,11 @@ export const AdminUsuarios: React.FC = () => {
           <button onClick={() => setSenhaTemp(null)} className="underline">Ocultar</button>
         </div>
       )}
-      <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
-             value={list.filters.busca} onChange={(e) => list.setFilters({ busca: e.target.value }, { replace: true })} />
+      <div className="flex flex-wrap gap-4 items-end">
+        <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
+               value={list.filters.busca} onChange={(e) => list.setFilters({ busca: e.target.value }, { replace: true })} />
+        <ClearFiltersButton onClick={list.clearFilters} />
+      </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Usuário</Button>
       </div>

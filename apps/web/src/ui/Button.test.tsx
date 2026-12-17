@@ -33,4 +33,29 @@ describe('Button', () => {
     render(<Button type="submit" aria-label="Gerar relatório">Gerar</Button>);
     expect(screen.getByRole('button', { name: 'Gerar relatório' })).toHaveAttribute('type', 'submit');
   });
+
+  // The caller's colour classes can't beat a variant's (Tailwind emits `text-text`/
+  // `border-text` after `text-error`/`text-muted`), so each tone needs its own variant
+  // with no competing colour class.
+  test('variante danger fica vermelha, sem as cores neutras do contorno', () => {
+    render(<Button variant="danger">Excluir</Button>);
+    const btn = screen.getByRole('button', { name: 'Excluir' });
+    expect(btn).toHaveClass('text-error', 'border-error');
+    expect(btn).not.toHaveClass('text-text', 'border-text');
+  });
+
+  test('variante subtle fica discreta, sem as cores neutras do contorno', () => {
+    render(<Button variant="subtle">Limpar</Button>);
+    const btn = screen.getByRole('button', { name: 'Limpar' });
+    expect(btn).toHaveClass('text-muted', 'border-border');
+    expect(btn).not.toHaveClass('text-text', 'border-text');
+  });
+
+  test('toda variante mantém o anel de foco visível', () => {
+    for (const variant of ['primary', 'secondary', 'outline', 'ghost', 'danger', 'subtle'] as const) {
+      const { unmount } = render(<Button variant={variant}>Ok</Button>);
+      expect(screen.getByRole('button', { name: 'Ok' })).toHaveClass('focus-visible:ring-2');
+      unmount();
+    }
+  });
 });
