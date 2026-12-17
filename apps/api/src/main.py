@@ -49,6 +49,7 @@ from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import (
     current_user, middleware_log, require_vinculo_role, require_role, require_vinculo,
+    resolve_escritorio_ativo,
 )
 from apps.api.src.models.processo import Processo
 from apps.api.src.middleware.lgpd_audit import LGPDAuditMiddleware
@@ -791,12 +792,11 @@ def me(request: Request, db: Session = Depends(get_db)):
         payload = decode_token(cookie)
     except Exception:
         raise HTTPException(status_code=401, detail="token invalido")
-    from apps.api.src.auth.dependencies import _resolve_escritorio_id
     from uuid import UUID
     u = db.get(_UserModel, UUID(payload["sub"]))
     if not u:
         raise HTTPException(status_code=401, detail="usuario nao encontrado")
-    escritorio_id = _resolve_escritorio_id(db, u.user_id)
+    escritorio_id = resolve_escritorio_ativo(db, request, u.user_id)
     return {
         "sub": payload["sub"],
         "nome": payload["nome"],

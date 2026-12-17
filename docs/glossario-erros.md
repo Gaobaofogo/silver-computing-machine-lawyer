@@ -35,6 +35,17 @@ processos.`). Todas as listas usam `listLoadError(error, '<itens>')` de
 | 403 | `usuario desativado` | Login de `User` com `ativo=false` e senha correta | Credencial válida, acesso recusado |
 | 403 | `apenas advogado ou admin pode informar valor da causa` / `assistente nao pode ...` | Vínculo/role sem permissão | Autorização recusada |
 
+## Escritório ativo (todas as rotas de negócio)
+
+Vale para `/clientes`, `/reclamados`, `/processos`, `/movimentos` e `/reports`.
+O Escritório ativo vem do parâmetro de query `escritorio_id`; sem ele, é o do
+Vínculo mais antigo (ADR-0008, emenda de 2026-12-17). As tabelas por rota abaixo
+repetem este 403 com o mesmo significado.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem nenhum Vínculo; **ou** `escritorio_id` malformado, inexistente ou de um Escritório em que ele não tem Vínculo, mesmo sendo o responsável | Autorização recusada; a resposta é a mesma nos três casos do parâmetro para não revelar quais Escritórios existem (anti-enumeração). Nunca se usa outro Escritório no lugar |
+
 ## Decisão (issue 04c): 401 vs 403 para login de desativado
 
 **Escolha: 403 Forbidden, com `detail="usuario desativado"`.**
