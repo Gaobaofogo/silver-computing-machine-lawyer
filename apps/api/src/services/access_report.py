@@ -335,7 +335,12 @@ class BaselineFlowable:
     pela primeira linha base, como o `Flow` espera.
 
     `depth` é a extensão abaixo da primeira linha base. Num `Paragraph`, a 1ª
-    linha base fica `fontSize` abaixo do topo e a última, `leading` acima do fundo.
+    linha base fica `fontSize` abaixo do topo e a última, `leading` acima do fundo;
+    uma linha de tabela (`LinhaDaTabela`) tem o mesmo `style` e se mede igual.
+
+    `gap_before` substitui o espaço entre parágrafos do layout (None: o do
+    layout). As linhas de uma tabela depois da 1ª o fixam em `leading`, para
+    que cada uma comece exatamente no fundo da anterior.
     """
 
     def __init__(self, p: Page, flowable: Flowable, *, x: float, width: float):
@@ -346,6 +351,7 @@ class BaselineFlowable:
         style = getattr(flowable, "style", None)
         self._ascent = style.fontSize if style is not None else 0
         self.depth = self._height - (style.leading if style is not None else 0)
+        self.gap_before = style.leading if getattr(flowable, "continua_tabela", False) else None
 
     def draw(self, first_baseline: float) -> None:
         top = first_baseline - self._ascent
@@ -385,6 +391,7 @@ class FlowParagraph(Protocol):
     """Parágrafo que o `Flow` sabe posicionar (ex.: `BaselineFlowable`)."""
 
     depth: float  # extensão abaixo da primeira linha base
+    gap_before: float | None  # espaço até o bloco anterior; None: o do layout
 
     def draw(self, first_baseline: float) -> None: ...
 
@@ -441,7 +448,8 @@ class Flow:
                 draw_closing: Callable[[float], object] | None = None) -> None:
         """Título + 1º parágrafo num só bloco (o título nunca fica sozinho no fim
         da página); cada parágrafo seguinte em seu próprio bloco, `paragraph_gap`
-        abaixo do anterior.
+        (ou o `gap_before` do parágrafo) abaixo do anterior. Uma tabela chega
+        como um parágrafo por linha: a página só quebra entre linhas.
 
         `heading(y)` desenha o título (e o que mais vier com ele, como uma régua)
         a partir de y; o 1º parágrafo começa em y + `body_offset`. Sem
@@ -459,7 +467,8 @@ class Flow:
                 first.draw(y + body_offset)
 
         blocks = [(gap, body_offset + first.depth if first is not None else empty_depth, head)]
-        blocks += [(paragraph_gap, paragraph.depth, paragraph.draw) for paragraph in rest]
+        blocks += [(paragraph_gap if paragraph.gap_before is None else paragraph.gap_before,
+                    paragraph.depth, paragraph.draw) for paragraph in rest]
         if draw_closing is not None:
             last_gap, last_depth, draw_last = blocks[-1]
 

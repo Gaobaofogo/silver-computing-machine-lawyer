@@ -7,8 +7,8 @@ a ponta:
   (sem conteúdo visível → None); fora da allowlist → `TextoFormatadoInvalido`
   com mensagem em português.
 - `render(corpo, estilo)` → flowables do ReportLab, um por parágrafo (os itens
-  de lista também), para o `Flow` de cada layout poder levá-los a páginas de
-  continuação, inclusive no meio de uma lista.
+  de lista também) e um por linha de tabela, para o `Flow` de cada layout poder
+  levá-los a páginas de continuação, inclusive no meio de uma lista ou tabela.
 - `from_plain_text(texto)` → um parágrafo justificado por linha não vazia.
 
 Spec: `docs/specs/escritorio-secoes-dos-documentos.md`.
@@ -21,7 +21,7 @@ from xml.sax.saxutils import escape
 from reportlab.lib.colors import Color
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Flowable, Paragraph
+from reportlab.platypus import Flowable, Paragraph, Table, TableStyle
 
 
 class TextoFormatadoInvalido(ValueError):
@@ -32,12 +32,17 @@ class TextoFormatadoInvalido(ValueError):
 _LISTS = frozenset({"bulletList", "orderedList"})
 MAX_NIVEIS_DE_LISTA = 3
 # Allowlist: nó → nós filhos permitidos (None: nó folha).
+# Tabelas: só no topo do documento (nunca em lista nem em outra tabela);
+# células só com parágrafos e sem mesclagem (colspan = rowspan = 1).
 _CHILDREN: dict[str, frozenset[str] | None] = {
-    "doc": frozenset({"paragraph", *_LISTS}),
+    "doc": frozenset({"paragraph", *_LISTS, "table"}),
     "paragraph": frozenset({"text", "hardBreak"}),
     "bulletList": frozenset({"listItem"}),
     "orderedList": frozenset({"listItem"}),
     "listItem": frozenset({"paragraph", *_LISTS}),
+    "table": frozenset({"tableRow"}),
+    "tableRow": frozenset({"tableCell"}),
+    "tableCell": frozenset({"paragraph"}),
     "text": None,
     "hardBreak": None,
 }
@@ -58,6 +63,8 @@ _Permitidos = frozenset | Callable[[object], bool]
 _ATTRS: dict[str, dict[str, _Permitidos]] = {
     "paragraph": {"textAlign": frozenset(_ALINHAMENTOS)},
     "orderedList": {"start": _inteiro_positivo, "type": frozenset({None})},
+    # O editor emite `colwidth: null` (colunas sem largura própria: o PDF as divide igualmente).
+    "tableCell": {"colspan": frozenset({1}), "rowspan": frozenset({1}), "colwidth": frozenset({None})},
 }
 # Tamanhos do texto (atributo `fontSize` da marca `textStyle`): token → pontos.
 # "normal" (ou sem tamanho) é o tamanho do corpo do layout (`Estilo.font_size`).
@@ -131,8 +138,32 @@ def _check_node(node, parent: str, list_depth: int = 0) -> None:
     children = _content(node, type_)
     if children and _CHILDREN[type_] is None:
         raise _invalid(f"nó {type_!r} não pode ter conteúdo")
+    if type_ in _FORMA_DA_TABELA:
+        _FORMA_DA_TABELA[type_](children)
     for child in children:
         _check_node(child, type_, list_depth)
+
+
+def _check_tabela(linhas: list) -> None:
+    if not linhas:
+        raise _invalid("tabela sem linhas")
+    if len({len(linha.get("content") or []) for linha in linhas if isinstance(linha, dict)}) > 1:
+        raise _invalid("linhas da tabela com números de células diferentes")
+
+
+def _exige_conteudo(motivo: str) -> Callable[[list], None]:
+    def check(children: list) -> None:
+        if not children:
+            raise _invalid(motivo)
+    return check
+
+
+# Forma da tabela (retangular, sem partes vazias), conferida sobre os filhos do nó.
+_FORMA_DA_TABELA: dict[str, Callable[[list], None]] = {
+    "table": _check_tabela,
+    "tableRow": _exige_conteudo("linha da tabela sem células"),
+    "tableCell": _exige_conteudo("célula da tabela vazia"),
+}
 
 
 def _content(node: dict, type_: str) -> list:
@@ -144,9 +175,9 @@ def _content(node: dict, type_: str) -> list:
     return children
 
 
-# Nós que contam como conteúdo visível mesmo sem texto (tabela, quebra de página)
-# entram aqui nas próximas fatias da allowlist.
-_VISIBLE_NODES: frozenset[str] = frozenset()
+# Nós que contam como conteúdo visível mesmo sem texto (a quebra de página entra
+# aqui na próxima fatia da allowlist).
+_VISIBLE_NODES: frozenset[str] = frozenset({"table"})
 
 
 def _has_visible_content(node: dict) -> bool:
@@ -269,11 +300,61 @@ def _list_flowables(lista: dict, estilo: Estilo, level: int) -> list[Flowable]:
     return flowables
 
 
+# Grade e respiro das células da tabela.
+ESPESSURA_DA_GRADE = 0.5
+RESPIRO_DA_CELULA = 3
+
+
+class LinhaDaTabela(Flowable):
+    """Uma linha de tabela do texto formatado, desenhada como um bloco indivisível.
+
+    A tabela vira uma `LinhaDaTabela` por linha, todas na largura do corpo em
+    colunas iguais, para que o `Flow` quebre a página só entre linhas (sem
+    repetir cabeçalho). `continua_tabela` marca as linhas depois da 1ª: o `Flow`
+    as cola na anterior, sem o espaço entre parágrafos.
+
+    `style` imita o de um `Paragraph` (tamanho e entrelinha do corpo) para o
+    `Flow` posicioná-la pela "primeira linha base" como posiciona um parágrafo.
+    """
+
+    def __init__(self, celulas: list[list[Paragraph]], estilo: Estilo, *, continua_tabela: bool):
+        super().__init__()
+        self.celulas = celulas
+        self.continua_tabela = continua_tabela
+        self.style = ParagraphStyle("tabela", fontName=estilo.font_name,
+                                    fontSize=estilo.font_size, leading=estilo.leading)
+        largura = estilo.width / len(celulas)
+        self._table = Table([celulas], colWidths=[largura] * len(celulas), style=TableStyle([
+            ("GRID", (0, 0), (-1, -1), ESPESSURA_DA_GRADE, estilo.color),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), RESPIRO_DA_CELULA),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), RESPIRO_DA_CELULA),
+            ("LEFTPADDING", (0, 0), (-1, -1), RESPIRO_DA_CELULA),
+            ("RIGHTPADDING", (0, 0), (-1, -1), RESPIRO_DA_CELULA),
+        ]))
+
+    def wrap(self, availWidth, availHeight):
+        self.width, self.height = self._table.wrap(availWidth, availHeight)
+        return self.width, self.height
+
+    def draw(self):
+        self._table.drawOn(self.canv, 0, 0)
+
+
+def _table_flowables(tabela: dict, estilo: Estilo) -> list[Flowable]:
+    return [
+        LinhaDaTabela([[_paragraph_flowable(p, estilo) for p in celula["content"]]
+                       for celula in linha["content"]], estilo, continua_tabela=i > 0)
+        for i, linha in enumerate(tabela["content"])
+    ]
+
+
 def render(corpo: dict | None, estilo: Estilo) -> list[Flowable]:
     """Corpo (já validado) → flowables do ReportLab, um por parágrafo.
 
     Cada item de lista vira seu(s) próprio(s) parágrafo(s), recuado(s) pelo nível,
-    para que o `Flow` do layout possa quebrar a página entre dois itens.
+    e cada linha de tabela, uma `LinhaDaTabela`, para que o `Flow` do layout
+    possa quebrar a página entre dois itens ou duas linhas.
     """
     if corpo is None:
         return []
@@ -281,6 +362,8 @@ def render(corpo: dict | None, estilo: Estilo) -> list[Flowable]:
     for node in corpo.get("content") or []:
         if node["type"] in _LISTS:
             flowables += _list_flowables(node, estilo, level=1)
+        elif node["type"] == "table":
+            flowables += _table_flowables(node, estilo)
         else:
             flowables.append(_paragraph_flowable(node, estilo))
     return flowables
