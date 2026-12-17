@@ -261,6 +261,13 @@ def test_sem_parametro_tudo_usa_o_vinculo_mais_antigo(mundo, cookie_antigo):
     assert "Novo" not in mundo.so_b("GET", "/clientes").text
 
 
+def test_rota_de_ativacao_nao_existe_mais(mundo):
+    r = mundo.ana("POST", f"/escritorios/{mundo.b}/ativar")
+
+    assert r.status_code == 404
+    assert r.json() == {"detail": "Not Found"}
+
+
 # --- `escritorio_id` sem Vínculo, desconhecido ou malformado --------------------
 
 RECUSADOS = {

@@ -725,22 +725,6 @@ def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(g
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
     return {"status": "deletado"}
 
-@app.post("/escritorios/{id}/ativar", dependencies=[Depends(current_user)])
-def ativar_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    """Marca o escritório como ativo para a sessão (cookie HttpOnly)."""
-    if get_escritorio(db, id) is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
-    if not _membro_ou_admin(user, id, db):
-        raise HTTPException(status_code=403, detail="sem acesso ao escritorio")
-    resp = JSONResponse({"status": "ativado", "escritorio_id": id})
-    resp.set_cookie(
-        "active_escritorio_id", id,
-        httponly=True, samesite="strict",
-        secure=(os.getenv("COOKIE_SECURE", "true").lower() != "false"),
-        max_age=28800, path="/",
-    )
-    return resp
-
 @app.post("/auth/login")
 def auth_login(payload: dict, response: JSONResponse = None, db: Session = Depends(get_db)):
     login = str(payload.get("login", "") or "")
