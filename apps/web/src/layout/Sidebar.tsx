@@ -15,7 +15,6 @@ import {
   BuildingIcon,
   DashboardIcon,
   FolderIcon,
-  LinkIcon,
   ScalesIcon,
   ShieldIcon,
   UserIcon,
@@ -40,7 +39,6 @@ const NAV_LINKS: ReadonlyArray<{
   { path: '/admin/escritorios', label: 'Escritórios', icon: BriefcaseIcon, admin: true },
   { path: '/admin/auditoria', label: 'Auditoria', icon: ShieldIcon, admin: true },
   { path: '/admin/usuarios', label: 'Usuários', icon: UsersIcon, admin: true },
-  { path: '/admin/vinculos', label: 'Vínculos', icon: LinkIcon, admin: true },
 ];
 
 // Destaque do link: o link ativo usa exatamente os tokens do hover (ficam lado a lado para

@@ -14,7 +14,9 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
 import { useToast } from '../../ui/Toast';
+import { useConfirm } from '../../ui/useConfirm';
 import { NovoUsuarioModal } from './NovoUsuarioModal';
+import { VincularUsuarioModal } from './VincularUsuarioModal';
 import { useVinculosEscritorio } from './useVinculosEscritorio';
 
 const ENDPOINT = '/users';
@@ -43,8 +45,10 @@ const matchesBusca = (u: UserOut, busca: string) => {
 export const AdminUsuarios: React.FC = () => {
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const [senhaTemp, setSenhaTemp] = useState<{ login: string; senha: string } | null>(null);
   const [novoAberto, setNovoAberto] = useState(false);
+  const [vinculando, setVinculando] = useState<UserOut | null>(null);
 
   const { currentOffice } = useCurrentOffice();
   const vinculos = useVinculosEscritorio(currentOffice?.escritorio_id ?? null);
@@ -64,13 +68,10 @@ export const AdminUsuarios: React.FC = () => {
     void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
     void qc.invalidateQueries({ queryKey: ['users'] });
   };
-  /** Depois de criar: o novo usuário pode ter ganho um vínculo, e a lista de Vínculos (/vinculos/me, /vinculos/escritorio/...) fica velha. */
-  const onUsuarioCriado = () => {
+  const onUsuarioCriado = (vinculo: Vinculo | null) => {
+    // O Vínculo primeiro: a linha nova já aparece vinculada.
+    if (vinculo) vinculos.onCriado(vinculo);
     refetchUsers();
-    void qc.invalidateQueries({ queryKey: ['vinculos'] });
-    void qc.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[0] === 'entity-list' && String(queryKey[1]).startsWith('/vinculos'),
-    });
     setNovoAberto(false);
   };
 
@@ -99,9 +100,25 @@ export const AdminUsuarios: React.FC = () => {
   };
   const acaoDeVinculo = (u: UserOut) => {
     if (vinculos.status !== 'pronto') return null;
-    return vinculos.vinculoDe(u.user_id)
-      ? <Button type="button" variant="danger">Remover vínculo</Button>
-      : <Button type="button" variant="ghost">Vincular</Button>;
+    const vinculo = vinculos.vinculoDe(u.user_id);
+    return vinculo
+      ? <Button type="button" variant="danger" disabled={remover.isPending} onClick={() => void pedirRemocao(u, vinculo)}>Remover vínculo</Button>
+      : <Button type="button" variant="ghost" onClick={() => setVinculando(u)}>Vincular</Button>;
+  };
+
+  const remover = useMutation({
+    mutationFn: (v: Vinculo) => apiFetch(`/vinculos/${encodeURIComponent(v.vinculo_id)}`, { method: 'DELETE' }),
+    onSuccess: (_r, v) => { toast.success('Vínculo removido.'); vinculos.onRemovido(v); },
+    onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
+  });
+  const pedirRemocao = async (u: UserOut, vinculo: Vinculo) => {
+    const ok = await confirm({
+      title: 'Remover vínculo?',
+      description: <>{u.nome} ({u.login}) perderá o acesso ao escritório <strong>{currentOffice?.nome_fantasia}</strong>.</>,
+      confirmLabel: 'Remover',
+      destructive: true,
+    });
+    if (ok) remover.mutate(vinculo);
   };
 
   const columns: DataTableColumn<UserOut>[] = [
@@ -169,6 +186,14 @@ export const AdminUsuarios: React.FC = () => {
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
       {novoAberto && <NovoUsuarioModal onSuccess={onUsuarioCriado} onCancel={() => setNovoAberto(false)} />}
+      {vinculando && currentOffice && (
+        <VincularUsuarioModal
+          user={vinculando}
+          office={currentOffice}
+          onSuccess={(vinculo) => { setVinculando(null); vinculos.onCriado(vinculo); }}
+          onCancel={() => setVinculando(null)}
+        />
+      )}
     </section>
   );
 };

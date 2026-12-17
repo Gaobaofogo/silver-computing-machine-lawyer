@@ -151,7 +151,7 @@ describe('Sidebar', () => {
     render(tree('/dashboard'));
     const nomes = [
       'Dashboard', 'Processos', 'Movimentações', 'Clientes', 'Reclamados',
-      'Escritórios', 'Auditoria', 'Usuários', 'Vínculos',
+      'Escritórios', 'Auditoria', 'Usuários',
     ];
     await screen.findByRole('link', { name: 'Dashboard' });
     for (const nome of nomes) {

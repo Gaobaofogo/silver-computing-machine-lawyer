@@ -1,8 +1,7 @@
 /**
  * useUsers — hook que lista usuários via GET /users.
  *
- * Retorna a lista de usuários (UserOut) com user_id (UUID) para permitir
- * resolução login → UUID no formulário de vínculos (Issue 01).
+ * Usado pelo formulário do Escritório para escolher o responsável.
  */
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../lib/api';

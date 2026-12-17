@@ -732,5 +732,151 @@ describe('AdminUsuarios', () => {
         expect(filtro()).toHaveDisplayValue('Todos');
       });
     });
+
+    describe('Vincular', () => {
+      const dialogoVincular = () => screen.getByRole('dialog', { name: 'Vincular usuário' });
+      const papel = () => within(dialogoVincular()).getByLabelText(/^Papel/);
+      const confirmar = () => fireEvent.click(within(dialogoVincular()).getByRole('button', { name: /^Vincul/ }));
+      const abrirVincular = async (nome: string) => {
+        fireEvent.click(await within(await linha(nome)).findByRole('button', { name: 'Vincular' }));
+      };
+      const posts = () => (global.fetch as any).mock.calls.filter(([u, i]: any[]) => String(u) === '/vinculos' && i?.method === 'POST');
+      /** A próxima chamada a POST /vinculos recebe esta resposta. */
+      const recusar = (status: number, detail: string) => {
+        const base = vi.mocked(global.fetch).getMockImplementation()!;
+        let usada = false;
+        vi.mocked(global.fetch).mockImplementation((input: any, init?: any) => {
+          if (usada || String(input) !== '/vinculos') return base(input, init);
+          usada = true;
+          return Promise.resolve(okJson({ detail }, status));
+        });
+      };
+
+      test.each([
+        ['advogado', 'advogado'],
+        ['assistente', 'assistente'],
+        ['admin', 'advogado'],
+      ])('usuário %s: o diálogo nomeia usuário e escritório e traz o papel %s', async (role, esperado) => {
+        vinculosNoServidor = [];
+        const base = vi.mocked(global.fetch).getMockImplementation()!;
+        vi.mocked(global.fetch).mockImplementation((input: any, init?: any) =>
+          String(input) === '/users' ? Promise.resolve(okJson({ users: [{ ...USERS[1], role }] })) : base(input, init));
+        renderIt();
+        await abrirVincular('Bob Adv');
+        expect(within(dialogoVincular()).getByText(/será vinculado/)).toHaveTextContent('Bob Adv (bob) será vinculado ao escritório Escritório A.');
+        expect(papel()).toHaveValue(esperado);
+        expect(within(papel()).getAllByRole('option').map((o) => o.textContent)).toEqual(['advogado', 'assistente']);
+      });
+
+      test('envia usuário, escritório e papel; fecha, avisa e atualiza a linha', async () => {
+        renderIt();
+        await abrirVincular('Ana Admin');
+        fireEvent.change(papel(), { target: { value: 'assistente' } });
+        confirmar();
+        expect(await within(notifications()).findByText('Vínculo criado.')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(posts()).toHaveLength(1);
+        expect(JSON.parse(posts()[0][1].body)).toEqual({ user_id: 'uuid-ana', escritorio_id: 'esc-a', role: 'assistente' });
+        const ana = await linha('Ana Admin');
+        expect(await within(ana).findByText('Assistente')).toBeInTheDocument();
+        expect(within(ana).getByText('desde 02/12/2026')).toBeInTheDocument();
+        expect(within(ana).getByRole('button', { name: 'Remover vínculo' })).toBeInTheDocument();
+        await waitFor(() => expect(pedidosDeVinculos().filter((p: string) => p.startsWith('GET'))).toHaveLength(2));
+      });
+
+      test.each([
+        [422, 'vinculo com papel advogado exige oab preenchida'],
+        [409, 'vinculo ja existe'],
+        [404, 'usuario nao encontrado'],
+      ])('recusa %i aparece no diálogo e a próxima tentativa a apaga', async (status, detail) => {
+        renderIt();
+        await abrirVincular('Ana Admin');
+        recusar(status, detail);
+        confirmar();
+        expect(await within(dialogoVincular()).findByRole('alert')).toHaveTextContent(detail);
+        expect(within(notifications()).queryByText(detail)).not.toBeInTheDocument();
+        let liberar!: (r: Response) => void;
+        vi.mocked(global.fetch).mockImplementationOnce(() => new Promise((res) => { liberar = res; }));
+        fireEvent.change(papel(), { target: { value: 'assistente' } });
+        confirmar();
+        await waitFor(() => expect(within(dialogoVincular()).queryByRole('alert')).not.toBeInTheDocument());
+        // Enquanto salva, o diálogo não fecha nem envia de novo.
+        expect(within(dialogoVincular()).getByRole('button', { name: 'Vinculando…' })).toBeDisabled();
+        expect(within(dialogoVincular()).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+        liberar(okJson({ vinculo: { ...VINCULO_BOB, vinculo_id: 'v', user_id: 'uuid-ana' } }, 201));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      });
+
+      test('Cancelar fecha sem enviar', async () => {
+        renderIt();
+        await abrirVincular('Ana Admin');
+        fireEvent.click(within(dialogoVincular()).getByRole('button', { name: 'Cancelar' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(posts()).toHaveLength(0);
+      });
+    });
+
+    describe('Remover vínculo', () => {
+      const deletes = () => pedidosDeVinculos().filter((p: string) => p.startsWith('DELETE'));
+      const pedirRemocao = async () => {
+        fireEvent.click(await within(await linha('Bob Adv')).findByRole('button', { name: 'Remover vínculo' }));
+        return screen.findByRole('alertdialog', { name: 'Remover vínculo?' });
+      };
+
+      test('a confirmação nomeia usuário e escritório; confirmada, remove, avisa e atualiza a linha', async () => {
+        renderIt();
+        const dlg = await pedirRemocao();
+        expect(dlg).toHaveTextContent('Bob Adv (bob) perderá o acesso ao escritório Escritório A.');
+        expect(deletes()).toEqual([]);
+        fireEvent.click(within(dlg).getByRole('button', { name: 'Remover' }));
+        expect(await within(notifications()).findByText('Vínculo removido.')).toBeInTheDocument();
+        expect(deletes()).toEqual(['DELETE /vinculos/vin-bob']);
+        const bob = await linha('Bob Adv');
+        expect(await within(bob).findByText('Sem vínculo')).toBeInTheDocument();
+        expect(within(bob).getByRole('button', { name: 'Vincular' })).toBeInTheDocument();
+      });
+
+      test('cancelada, não envia nada', async () => {
+        renderIt();
+        fireEvent.click(within(await pedirRemocao()).getByRole('button', { name: 'Cancelar' }));
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+        expect(deletes()).toEqual([]);
+        expect(within(await linha('Bob Adv')).getByText('Assistente')).toBeInTheDocument();
+      });
+
+      test('erro da API aparece como aviso e a linha continua vinculada', async () => {
+        renderIt();
+        const dlg = await pedirRemocao();
+        vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ detail: 'vinculo nao encontrado' }, 404)));
+        fireEvent.click(within(dlg).getByRole('button', { name: 'Remover' }));
+        expect(await within(notifications()).findByText('vinculo nao encontrado')).toBeInTheDocument();
+        expect(within(await linha('Bob Adv')).getByText('Assistente')).toBeInTheDocument();
+      });
+    });
+
+    test('usuário criado em "Novo Usuário" aparece já vinculado', async () => {
+      renderIt();
+      await within(await linha('Bob Adv')).findByText('Assistente');
+      const base = vi.mocked(global.fetch).getMockImplementation()!;
+      vi.mocked(global.fetch).mockImplementation((input: any, init?: any) => {
+        if (String(input) === '/users' && init?.method === 'POST') {
+          vinculosNoServidor = [...vinculosNoServidor, { ...VINCULO_BOB, vinculo_id: 'vin-novo', user_id: 'uuid-novo' }];
+        } else if (String(input) === '/users' && postUsers()) {
+          return Promise.resolve(okJson({ users: [...USERS, { user_id: 'uuid-novo', login: 'caio', nome: 'Caio Novo', role: 'assistente', ativo: true }] }));
+        }
+        return base(input, init);
+      });
+      // A recarga dos vínculos demora: mesmo assim a linha nova nunca diz "Sem vínculo".
+      let liberar!: () => void;
+      responderVinculos = () => new Promise((res) => { liberar = () => res(okJson({ vinculos: vinculosNoServidor })); });
+      await abrir();
+      preencher('assistente');
+      criar();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const caio = await linha('Caio Novo');
+      expect(within(caio).getByText('Assistente')).toBeInTheDocument();
+      liberar();
+      expect(await within(caio).findByText('desde 02/01/2023')).toBeInTheDocument();
+    });
   });
 });
