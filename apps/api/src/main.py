@@ -78,7 +78,8 @@ from apps.api.src.services.access_report import (
     build_processos_por_reclamado,
     build_relatorio_processo,
     build_report_inputs,
-    build_textos_contrato,
+    build_contratado,
+    build_secoes,
     build_timbre,
     read_escritorio_logo,
 )
@@ -1010,7 +1011,7 @@ def relatorio_contrato(
     contratante = dataclasses.replace(contratante, observacoes=processo.observacao or "")
     pdf_bytes = generate_contrato_por_cliente(
         timbre, contratante, build_advogado_emissor(advogado), objeto,
-        build_textos_contrato(escritorio),
+        build_contratado(escritorio), build_secoes(escritorio, "contrato"),
         _agora_fortaleza(),
     )
 
