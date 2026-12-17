@@ -89,7 +89,7 @@ export const AdminUsuarios: React.FC = () => {
       <div className="flex flex-wrap gap-4 items-end">
         <Input id="usuarios-busca" label="Filtrar usuários" placeholder="Login ou nome"
                value={list.filters.busca} onChange={(e) => list.setFilters({ busca: e.target.value }, { replace: true })} />
-        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
+        <ClearFiltersButton onClick={list.clearFilters} />
       </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Usuário</Button>

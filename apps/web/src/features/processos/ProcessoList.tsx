@@ -74,7 +74,7 @@ export const ProcessoList: React.FC = () => {
   // typed text, so a new key remounts them empty.
   const [pickersKey, setPickersKey] = useState(0);
   const clearAllFilters = () => {
-    list.clearFilters({ replace: true });
+    list.clearFilters();
     form.reset(EMPTY_FILTERS);
     setPickersKey((k) => k + 1);
   };

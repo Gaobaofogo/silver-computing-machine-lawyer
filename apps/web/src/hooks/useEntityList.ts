@@ -46,8 +46,12 @@ export interface EntityList<TRow, K extends string = string> {
    * current history entry instead of pushing a new one.
    */
   setFilters: (changes: Partial<EntityListFilters<K>>, options?: { replace?: boolean }) => void;
-  /** Removes every filter and goes back to page 1. Cancels pending edits; takes `{ replace }` like `setFilters`. */
-  clearFilters: (options?: { replace?: boolean }) => void;
+  /**
+   * Removes every filter and goes back to page 1. Cancels pending edits. Always
+   * replaces the current history entry, so Back leaves the list instead of
+   * bringing the filters back.
+   */
+  clearFilters: () => void;
   /**
    * Values the filter fields show: equal to `filters` (URL), except while a typed
    * value waits for the pause of `editFilters(..., { debounce: true })`.
@@ -214,9 +218,9 @@ export function useEntityList<TRow, TBody, K extends string = string>(
   );
 
   const clearFilters = useCallback(
-    (options?: { replace?: boolean }) => {
+    () => {
       cancelPending();
-      writeFilters(Object.fromEntries(filterNames.map((name) => [name, ''])) as Partial<EntityListFilters<K>>, options);
+      writeFilters(Object.fromEntries(filterNames.map((name) => [name, ''])) as Partial<EntityListFilters<K>>, { replace: true });
     },
     [cancelPending, filterNames, writeFilters],
   );

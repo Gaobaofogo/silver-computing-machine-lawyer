@@ -102,7 +102,7 @@ describe('useEntityList — modo servidor', () => {
     expect(result.current.location.pathname + result.current.location.search).toBe('/pessoas?nome=Ana');
   });
 
-  test('clearFilters com replace troca a entrada do histórico', () => {
+  test('clearFilters sempre troca a entrada do histórico', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={qc}>
@@ -113,7 +113,7 @@ describe('useEntityList — modo servidor', () => {
       () => ({ list: useEntityList(SERVER), location: useLocation(), navigate: useNavigate() }),
       { wrapper },
     );
-    act(() => result.current.list.clearFilters({ replace: true }));
+    act(() => result.current.list.clearFilters());
     expect(result.current.location.search).toBe('');
     act(() => result.current.navigate(-1));
     expect(result.current.location.pathname).toBe('/inicio');

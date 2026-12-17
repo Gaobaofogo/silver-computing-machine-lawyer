@@ -114,7 +114,7 @@ export const AdminEscritorios: React.FC = () => {
       <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="escritorios-busca" label="Filtrar escritórios" placeholder="Razão social, nome fantasia ou CNPJ"
                value={list.filterInputs.busca} onChange={(ev) => list.editFilters({ busca: ev.target.value })} />
-        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
+        <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
       <DataTable

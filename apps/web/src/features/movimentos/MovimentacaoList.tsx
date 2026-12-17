@@ -64,7 +64,7 @@ export const MovimentacaoList: React.FC = () => {
           placeholder="Buscar por tipo, descrição ou número do processo..."
           ariaLabel="Buscar movimentações"
           activeFilters={activeFilters}
-          onClearFilters={() => list.clearFilters({ replace: true })}
+          onClearFilters={list.clearFilters}
         />
         <div className="flex flex-wrap items-end gap-4">
           <Input id="mov-tipo" label="Tipo" placeholder="Ex.: Petição" value={list.filterInputs.tipo} onChange={(e) => list.editFilters({ tipo: e.target.value }, { debounce: true })} />

@@ -40,7 +40,7 @@ export const AdminAuditoria: React.FC = () => {
         <Input id="auditoria-busca" label="Buscar (operação ou path)" placeholder="GET, /clientes…"
                value={list.filterInputs.busca}
                onChange={(e) => list.editFilters({ busca: e.target.value }, { debounce: true })} />
-        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
+        <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
       <DataTable

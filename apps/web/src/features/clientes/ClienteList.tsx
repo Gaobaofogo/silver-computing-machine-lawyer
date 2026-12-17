@@ -182,7 +182,7 @@ export const ClienteList: React.FC = () => {
             {Object.values(Area).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>
-        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
+        <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
       {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}

@@ -204,7 +204,7 @@ export const AdminVinculos: React.FC = () => {
             {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
-        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
+        <ClearFiltersButton onClick={list.clearFilters} />
       </div>
 
       <DataTable
