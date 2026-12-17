@@ -2,16 +2,92 @@ import type { Extensions, JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
+import { TextStyle } from '@tiptap/extension-text-style';
 
 /** Documento TipTap/ProseMirror em JSON: o valor do campo de texto formatado. */
 export type TextoFormatado = JSONContent;
 
+/** Alinhamentos do parágrafo; sem escolha, justificado. */
+export const ALINHAMENTOS = ['left', 'center', 'right', 'justify'] as const;
+export type Alinhamento = (typeof ALINHAMENTOS)[number];
+
+/**
+ * Tamanhos do texto: o token fica no atributo `fontSize` da marca `textStyle`
+ * (espelho de `TAMANHOS` em `services/texto_formatado.py`; os pontos são do
+ * backend: pequeno 8, normal = corpo do documento, grande 12, título 14).
+ * "Normal" não grava atributo. `classe` é o tamanho relativo no editor.
+ */
+export const TAMANHOS = [
+  { token: 'pequeno', nome: 'Pequeno', classe: 'text-doc-pequeno' },
+  { token: 'normal', nome: 'Normal', classe: '' },
+  { token: 'grande', nome: 'Grande', classe: 'text-doc-grande' },
+  { token: 'titulo', nome: 'Título', classe: 'text-doc-titulo' },
+] as const;
+export type TamanhoDoTexto = (typeof TAMANHOS)[number]['token'];
+
+/**
+ * Paleta de cores do texto: o hex fica no atributo `color` da marca `textStyle`
+ * (espelho de `CORES` em `services/texto_formatado.py`). "Padrão" não grava cor:
+ * o PDF usa a cor do corpo de cada documento. `classe` é a cor no editor
+ * (variáveis `--color-doc-*` do tema).
+ */
+export const CORES = [
+  { hex: null, nome: 'Padrão', classe: '' },
+  { hex: '#000000', nome: 'Preto', classe: 'text-doc-preto' },
+  { hex: '#8b0000', nome: 'Vermelho escuro', classe: 'text-doc-vermelho-escuro' },
+  { hex: '#00008b', nome: 'Azul escuro', classe: 'text-doc-azul-escuro' },
+  { hex: '#006400', nome: 'Verde escuro', classe: 'text-doc-verde-escuro' },
+] as const;
+export type CorDoTexto = NonNullable<(typeof CORES)[number]['hex']>;
+
+const tamanhoDoToken = (token: unknown) => TAMANHOS.find((t) => t.token === token && t.token !== 'normal');
+const corDoHex = (hex: unknown) => CORES.find((c) => c.hex !== null && c.hex === hex);
+
+/**
+ * Marca `textStyle` só com tamanho e cor da allowlist. No editor ela vira um
+ * `<span data-tamanho data-cor class>` (classes do tema, sem estilo inline); ao
+ * colar, só esses spans voltam a ser a marca, então tamanhos e cores de fora
+ * (Word, Google Docs) são descartados.
+ */
+const EstiloDoTexto = TextStyle.extend({
+  parseHTML() {
+    return [
+      {
+        tag: 'span',
+        consuming: false,
+        getAttrs: (el) =>
+          tamanhoDoToken(el.getAttribute('data-tamanho')) || corDoHex(el.getAttribute('data-cor')) ? null : false,
+      },
+    ];
+  },
+  addAttributes() {
+    return {
+      fontSize: {
+        default: null,
+        parseHTML: (el) => tamanhoDoToken(el.getAttribute('data-tamanho'))?.token ?? null,
+        renderHTML: ({ fontSize }) => {
+          const tamanho = tamanhoDoToken(fontSize);
+          return tamanho ? { 'data-tamanho': tamanho.token, class: tamanho.classe } : {};
+        },
+      },
+      color: {
+        default: null,
+        parseHTML: (el) => corDoHex(el.getAttribute('data-cor'))?.hex ?? null,
+        renderHTML: ({ color }) => {
+          const cor = corDoHex(color);
+          return cor ? { 'data-cor': cor.hex, class: cor.classe } : {};
+        },
+      },
+    };
+  },
+});
+
 /**
  * Allowlist do texto formatado no editor (espelho de `services/texto_formatado.py`).
  * O schema do editor só tem o que está aqui, então colar de Word/Google Docs
- * descarta o resto. Hoje: parágrafos (justificados), quebras de linha e as
- * marcas negrito, itálico, sublinhado, tachado e realce (só amarelo, sem cor no
- * JSON). Cada nova formatação entra aqui (extensão) e na barra do campo
+ * descarta o resto. Hoje: parágrafos (alinhados; padrão justificado), quebras de
+ * linha, as marcas negrito, itálico, sublinhado, tachado e realce (só amarelo,
+ * sem cor no JSON) e a marca `textStyle` com tamanho e cor (tokens acima). Cada nova formatação entra aqui (extensão) e na barra do campo
  * (`RichTextToolbar.tsx`).
  */
 export const extensoesDoTextoFormatado = (): Extensions => [
@@ -29,5 +105,6 @@ export const extensoesDoTextoFormatado = (): Extensions => [
     trailingNode: false,
   }),
   Highlight.configure({ multicolor: false }),
-  TextAlign.configure({ types: ['paragraph'], alignments: ['justify'], defaultAlignment: 'justify' }),
+  TextAlign.configure({ types: ['paragraph'], alignments: [...ALINHAMENTOS], defaultAlignment: 'justify' }),
+  EstiloDoTexto,
 ];

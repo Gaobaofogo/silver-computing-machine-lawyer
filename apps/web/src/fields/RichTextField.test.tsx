@@ -121,9 +121,11 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
         '<h1>Título</h1>' +
           '<p><strong>negrito</strong> <em>itálico</em> <u>sub</u> <s>riscado</s> <mark>realce</mark> ' +
           '<mark data-color="#ff0000" style="background-color:#ff0000">vermelho</mark> ' +
-          '<a href="https://x">link</a> <code>cod</code><br>quebra</p>' +
+          '<a href="https://x">link</a> <code>cod</code><br>quebra ' +
+          '<span style="color:#ff0000;font-size:20pt">colorido do Word</span> ' +
+          '<span data-cor="#123456" data-tamanho="enorme">fora da paleta</span></p>' +
           '<ul><li>item</li></ul><blockquote>citação</blockquote><pre><code>bloco</code></pre><hr>' +
-          '<p style="text-align:center">centro</p>',
+          '<p style="text-align:center">centro</p><p style="text-align:start">início</p>',
         // jsdom não tem ClipboardEvent.
         new Event('paste') as ClipboardEvent,
       );
@@ -139,7 +141,10 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
         marcas.add(m.type);
         expect(m.attrs).toBeUndefined();
       });
-      if (no.type === 'paragraph') expect(no.attrs).toEqual({ textAlign: 'justify' });
+      if (no.type === 'paragraph') {
+        const texto = no.content?.map((filho) => (filho as { text?: string }).text ?? '').join('') ?? '';
+        expect(no.attrs).toEqual({ textAlign: texto === 'centro' ? 'center' : 'justify' });
+      }
       no.content?.forEach(visita);
     };
     visita(corpo as never);
@@ -177,6 +182,124 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
 
       expect(await enviar(onSubmit)).toEqual(comTexto);
       await waitFor(() => expect(botao).toHaveAttribute('aria-pressed', 'false'));
+    });
+
+    it.each([
+      ['Alinhar à esquerda', 'left'],
+      ['Centralizar', 'center'],
+      ['Alinhar à direita', 'right'],
+    ])('o botão %s alinha o parágrafo (%s) e Justificar volta ao padrão', async (nome, alinhamento) => {
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+      const botao = screen.getByRole('button', { name: nome });
+      const justificar = screen.getByRole('button', { name: 'Justificar' });
+      act(() => {
+        richTextEditorOf(campo()).commands.selectAll();
+      });
+      await waitFor(() => expect(justificar).toHaveAttribute('aria-pressed', 'true'));
+      expect(botao).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(botao);
+
+      expect(await enviar(onSubmit)).toEqual({
+        type: 'doc',
+        content: [{ ...paragrafo(texto()), attrs: { textAlign: alinhamento } }],
+      });
+      await waitFor(() => expect(botao).toHaveAttribute('aria-pressed', 'true'));
+      expect(justificar).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(justificar);
+
+      expect(await enviar(onSubmit)).toEqual(comTexto);
+    });
+
+    const estiloDoTexto = (attrs: { fontSize?: string | null; color?: string | null }) => ({
+      type: 'textStyle',
+      attrs: { fontSize: null, color: null, ...attrs },
+    });
+
+    it.each([
+      ['Pequeno', 'pequeno'],
+      ['Grande', 'grande'],
+      ['Título', 'titulo'],
+    ])('o tamanho %s guarda o token %s na seleção e Normal o tira', async (opcao, token) => {
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+      const tamanho = screen.getByRole('combobox', { name: 'Tamanho do texto' });
+      act(() => {
+        richTextEditorOf(campo()).commands.selectAll();
+      });
+      expect(tamanho).toHaveDisplayValue('Normal');
+
+      fireEvent.change(tamanho, { target: { value: token } });
+
+      expect(await enviar(onSubmit)).toEqual({
+        type: 'doc',
+        content: [paragrafo(texto([estiloDoTexto({ fontSize: token })]))],
+      });
+      await waitFor(() => expect(tamanho).toHaveDisplayValue(opcao));
+
+      fireEvent.change(tamanho, { target: { value: 'normal' } });
+
+      expect(await enviar(onSubmit)).toEqual(comTexto);
+      await waitFor(() => expect(tamanho).toHaveDisplayValue('Normal'));
+    });
+
+    it.each([
+      ['Preto', '#000000'],
+      ['Vermelho escuro', '#8b0000'],
+      ['Azul escuro', '#00008b'],
+      ['Verde escuro', '#006400'],
+    ])('a cor %s guarda %s na seleção e Padrão a tira', async (opcao, hex) => {
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+      const cor = screen.getByRole('combobox', { name: 'Cor do texto' });
+      act(() => {
+        richTextEditorOf(campo()).commands.selectAll();
+      });
+      expect(cor).toHaveDisplayValue('Padrão');
+
+      fireEvent.change(cor, { target: { value: hex } });
+
+      expect(await enviar(onSubmit)).toEqual({
+        type: 'doc',
+        content: [paragrafo(texto([estiloDoTexto({ color: hex })]))],
+      });
+      await waitFor(() => expect(cor).toHaveDisplayValue(opcao));
+
+      fireEvent.change(cor, { target: { value: '' } });
+
+      expect(await enviar(onSubmit)).toEqual(comTexto);
+      await waitFor(() => expect(cor).toHaveDisplayValue('Padrão'));
+    });
+
+    it('tamanho e cor convivem na mesma marca', async () => {
+      const onSubmit = vi.fn();
+      render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+      act(() => {
+        richTextEditorOf(campo()).commands.selectAll();
+      });
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Tamanho do texto' }), { target: { value: 'grande' } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'Cor do texto' }), { target: { value: '#00008b' } });
+
+      expect(await enviar(onSubmit)).toEqual({
+        type: 'doc',
+        content: [paragrafo(texto([estiloDoTexto({ fontSize: 'grande', color: '#00008b' })]))],
+      });
+    });
+
+    it('o editor mostra tamanho e cor com as classes do tema, sem estilo inline', () => {
+      const valor = {
+        type: 'doc',
+        content: [paragrafo(texto([estiloDoTexto({ fontSize: 'titulo', color: '#8b0000' })]))],
+      };
+      render(<Formulario inicial={valor} onSubmit={vi.fn()} />);
+
+      const span = campo().querySelector('span[data-tamanho]') as HTMLElement;
+      expect(span).toHaveClass('text-doc-titulo', 'text-doc-vermelho-escuro');
+      expect(span).toHaveAttribute('data-cor', '#8b0000');
+      expect(span).not.toHaveAttribute('style');
     });
 
     it('fica num grupo de ferramentas com o nome do campo', () => {
