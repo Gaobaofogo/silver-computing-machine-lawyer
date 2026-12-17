@@ -50,3 +50,7 @@ export const reclamadoLabel = (r: {
 
 /** Papel do Vínculo para exibição. */
 export const VINCULO_PAPEL_LABEL = { advogado: 'Advogado', assistente: 'Assistente' } as const;
+
+/** Os papéis do Vínculo como opções de um select. */
+export const VINCULO_PAPEL_OPTIONS = (['advogado', 'assistente'] as const)
+  .map((value) => ({ value, label: VINCULO_PAPEL_LABEL[value] }));

@@ -6,17 +6,13 @@ import React, { useState } from 'react';
 import { useForm, FormProvider } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { UF_OPTIONS } from '../../types/api';
 import { Field, SelectField, TextareaField, masks } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
 
 const ESTADO_CIVIS = ['Solteiro', 'Casado', 'Divorciado', 'Viúvo', 'Separado Judicialmente'].map((v) => ({ value: v, label: v }));
-
-const UF_VALIDAS = [
-  'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
-  'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
-].map((v) => ({ value: v, label: v }));
 
 interface NovoClienteForm {
   nome_completo: string;
@@ -146,7 +142,7 @@ export const NovoClienteModal: React.FC<NovoClienteModalProps> = ({ onSuccess, o
               <Field name="numero" id="novo-cliente-numero" label="Número" required />
               <Field name="bairro" id="novo-cliente-bairro" label="Bairro" required />
               <Field name="cidade" id="novo-cliente-cidade" label="Cidade" required />
-              <SelectField name="uf" id="novo-cliente-uf" label="UF" options={UF_VALIDAS} placeholder="Selecione" required />
+              <SelectField name="uf" id="novo-cliente-uf" label="UF" options={UF_OPTIONS} placeholder="Selecione" required />
               <Field name="cep" id="novo-cliente-cep" label="CEP" mask={masks.cep} required />
             </div>
           </fieldset>

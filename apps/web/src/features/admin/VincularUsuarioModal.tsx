@@ -7,6 +7,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { VINCULO_PAPEL_OPTIONS } from '../../lib/format';
 import type { Vinculo } from '../../contexts/OfficeContext';
 import { SelectField } from '../../fields';
 import { Button } from '../../ui/Button';
@@ -16,10 +17,6 @@ import { OfficeName, type ActiveOffice } from './activeOffice';
 
 interface FormValues { role: Vinculo['role'] }
 
-const ROLE_OPTIONS: { value: Vinculo['role']; label: string }[] = [
-  { value: 'advogado', label: 'advogado' },
-  { value: 'assistente', label: 'assistente' },
-];
 const FORM_ID = 'vincular-usuario-form';
 
 export interface VincularUsuarioModalProps {
@@ -74,7 +71,7 @@ export const VincularUsuarioModal: React.FC<VincularUsuarioModalProps> = ({ user
           <p className="text-sm">
             {user.nome} ({user.login}) será vinculado ao escritório <OfficeName office={office} />.
           </p>
-          <SelectField name="role" id="vincular-usuario-role" label="Papel" options={ROLE_OPTIONS} />
+          <SelectField name="role" id="vincular-usuario-role" label="Papel" options={VINCULO_PAPEL_OPTIONS} />
           {apiError && <p role="alert" className="text-error text-sm">{apiError}</p>}
         </form>
       </FormProvider>

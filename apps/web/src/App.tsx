@@ -12,6 +12,8 @@ import { ReclamadoDetalhe } from './features/reclamados/ReclamadoDetalhe';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { queryClient } from './lib/queryClient';
+import { NOVO_PARAM } from './lib/addressParams';
+import { VINCULO_PAPEL_OPTIONS } from './lib/format';
 import { ProcessoList } from './features/processos/ProcessoList';
 import { AdminAuditoria } from './features/admin/AdminAuditoria';
 import { AdminUsuarios } from './features/admin/AdminUsuarios';
@@ -50,7 +52,7 @@ const RelatoriosRedirect: React.FC = () => {
 const NovoRedirect: React.FC<{ to: string }> = ({ to }) => {
   const { search } = useLocation();
   const params = new URLSearchParams(search);
-  params.set('novo', '1');
+  params.set(NOVO_PARAM, '1');
   return <Navigate to={{ pathname: to, search: params.toString() }} replace />;
 };
 
@@ -61,7 +63,7 @@ const VinculosRedirect: React.FC = () => {
   const role = params.get('role') ?? '';
   params.delete('role');
   params.delete('page');
-  params.set('vinculo', ['advogado', 'assistente'].includes(role) ? role : 'vinculados');
+  params.set('vinculo', VINCULO_PAPEL_OPTIONS.some(({ value }) => value === role) ? role : 'vinculados');
   return <Navigate to={{ pathname: '/admin/usuarios', search: params.toString() }} replace />;
 };
 

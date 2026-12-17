@@ -767,7 +767,7 @@ describe('AdminUsuarios', () => {
         await abrirVincular('Bob Adv');
         expect(within(dialogoVincular()).getByText(/será vinculado/)).toHaveTextContent('Bob Adv (bob) será vinculado ao escritório Escritório A.');
         expect(papel()).toHaveValue(esperado);
-        expect(within(papel()).getAllByRole('option').map((o) => o.textContent)).toEqual(['advogado', 'assistente']);
+        expect(within(papel()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Advogado', 'Assistente']);
       });
 
       test('envia usuário, escritório e papel; fecha, avisa e atualiza a linha', async () => {

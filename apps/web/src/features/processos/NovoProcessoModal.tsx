@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOfficeLink } from '../../contexts/OfficeContext';
 import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { NOVO_PARAM } from '../../lib/addressParams';
 import { clienteLabel, reclamadoLabel } from '../../lib/format';
 import { formatMoeda, parseMoeda } from '../../lib/masks';
 import { Area, type CriarProcessoPayload, Rito } from '../../types/api';
@@ -155,7 +156,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome do cliente" />
             )}
           />
-          <Link to={officeLink('/clientes?novo=1')} className="text-xs underline">Cadastrar novo cliente</Link>
+          <Link to={officeLink(`/clientes?${NOVO_PARAM}=1`)} className="text-xs underline">Cadastrar novo cliente</Link>
         </div>
         <div>
           <Controller
@@ -170,7 +171,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome ou a razão social" />
             )}
           />
-          <Link to={officeLink('/reclamados?novo=1')} className="text-xs underline">Cadastrar novo reclamado</Link>
+          <Link to={officeLink(`/reclamados?${NOVO_PARAM}=1`)} className="text-xs underline">Cadastrar novo reclamado</Link>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

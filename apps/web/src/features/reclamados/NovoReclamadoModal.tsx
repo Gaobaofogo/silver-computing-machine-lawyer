@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { UF_OPTIONS } from '../../types/api';
 import { Field, SelectField, TextareaField, masks, minLength } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
@@ -15,11 +16,6 @@ const TIPOS = [
   { value: 'pf', label: 'PF' },
   { value: 'pj', label: 'PJ' },
 ] as const;
-
-const UFS = [
-  'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
-  'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
-].map((uf) => ({ value: uf, label: uf }));
 
 interface NovoReclamadoForm {
   tipo: '' | 'pf' | 'pj';
@@ -176,7 +172,7 @@ export const NovoReclamadoModal: React.FC<NovoReclamadoModalProps> = ({ onSucces
                 maxLength={100}
                 rules={{ minLength: minLength('Cidade', 2) }}
               />
-              <SelectField name="uf" id="novo-reclamado-uf" label="UF" required options={UFS} placeholder="Selecione" />
+              <SelectField name="uf" id="novo-reclamado-uf" label="UF" required options={UF_OPTIONS} placeholder="Selecione" />
               <Field name="cep" id="novo-reclamado-cep" label="CEP" mask={masks.cep} required />
             </div>
           </fieldset>

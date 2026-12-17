@@ -7,7 +7,8 @@ import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
-import { UFS } from '../../types/api';
+import { VINCULO_PAPEL_OPTIONS } from '../../lib/format';
+import { UF_OPTIONS } from '../../types/api';
 import { Field, SelectField } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
@@ -20,12 +21,7 @@ import { SenhaPolicyChecklist } from './SenhaPolicyChecklist';
 type Role = UserOut['role'];
 interface FormValues { login: string; nome: string; role: Role; password: string; oab_numero: string; oab_uf: string }
 const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '', oab_numero: '', oab_uf: '' };
-const UF_OPTIONS = UFS.map((uf) => ({ value: uf, label: uf }));
-const ROLE_OPTIONS: { value: Role; label: string }[] = [
-  { value: 'advogado', label: 'advogado' },
-  { value: 'assistente', label: 'assistente' },
-  { value: 'admin', label: 'admin' },
-];
+const ROLE_OPTIONS: { value: Role; label: string }[] = [...VINCULO_PAPEL_OPTIONS, { value: 'admin', label: 'Admin' }];
 
 /** Resposta do POST /users: o usuário criado e o vínculo feito junto (ou null). */
 interface UserCriado extends UserOut { vinculo: Vinculo | null }
