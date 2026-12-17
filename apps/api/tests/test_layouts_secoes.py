@@ -78,3 +78,39 @@ def test_declaracao_nao_numera_e_secao_sem_titulo_imprime_so_o_corpo():
     assert linhas[corpo - 1] == "(84) 99999-0000"  # último valor da ficha: nenhum título antes
     assert linhas.index("RESSALVA") == corpo + 1
     assert linhas.index("Sob as penas da lei.") == corpo + 2
+
+
+def test_secao_sem_titulo_nao_consome_numero():
+    linhas = _linhas(_contrato([
+        Secao("Atividade", ["Atuar no processo."]),
+        Secao(None, ["Parágrafo solto entre as cláusulas."]),
+        Secao("Foro", ["Comarca de Mossoró."]),
+    ]))
+
+    solto = linhas.index("Parágrafo solto entre as cláusulas.")
+    assert linhas[solto - 1] == "Atuar no processo."
+    assert linhas[solto + 1] == "4 - FORO"
+
+
+def test_secao_so_com_titulo_imprime_so_o_titulo():
+    linhas = _linhas(_contrato([Secao("Duração e rescisão", []), Secao("Foro", ["Comarca."])]))
+
+    titulo = linhas.index("3 - DURAÇÃO E RESCISÃO")
+    assert linhas[titulo + 1] == "4 - FORO"
+
+
+def test_lista_vazia_mantem_os_blocos_fixos():
+    linhas = _linhas(_contrato([], corpo_contratado=["Dra. Ana Souza, advogada."]))
+    assert "CONTRATADO" in linhas
+    assert "Dra. Ana Souza, advogada." in linhas
+    assert "2 - O OBJETO DO CONTRATO" in linhas
+    assert "Mossoró - RN, 04/03/2026 10:30:00" in linhas
+    assert "Testemunha 1:" in linhas
+    assert not any(re.match(r"\d+ - ", linha) and linha != "2 - O OBJETO DO CONTRATO"
+                   for linha in linhas)
+
+    for pdf in (generate_procuracao_por_cliente(TIMBRE, CLIENTE, [], AGORA),
+                generate_declaracao_hipossuficiencia(TIMBRE, CLIENTE, [], AGORA)):
+        linhas = _linhas(pdf)
+        assert linhas[-3:] == ["Mossoró - RN, 04/03/2026 10:30:00", "Maria da Silva", "Página 1 de 1"]
+        assert "2 - OUTORGADO" not in linhas
