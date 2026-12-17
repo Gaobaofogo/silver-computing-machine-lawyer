@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import Color
-from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Flowable, Paragraph
 
@@ -32,9 +32,13 @@ _CHILDREN: dict[str, frozenset[str] | None] = {
     "text": None,
     "hardBreak": None,
 }
+# Alinhamento do parágrafo → alinhamento do ReportLab; sem alinhamento: justificado.
+_ALINHAMENTOS: dict[str | None, int] = {
+    None: TA_JUSTIFY, "justify": TA_JUSTIFY, "left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT,
+}
 # Allowlist: nó → atributo → valores permitidos.
 _ATTRS: dict[str, dict[str, frozenset]] = {
-    "paragraph": {"textAlign": frozenset({None, "justify"})},
+    "paragraph": {"textAlign": frozenset(_ALINHAMENTOS)},
 }
 # Allowlist: marca → atributo → valores permitidos (marca sem atributos: {}).
 # O realce é só amarelo: o editor emite a marca sem cor; a cor explícita só pode ser o amarelo.
@@ -158,8 +162,13 @@ def _inline_markup(node: dict) -> str:
     return markup
 
 
-def _paragraph_flowable(node: dict, style: ParagraphStyle) -> Paragraph:
+def _paragraph_flowable(node: dict, estilo: Estilo) -> Paragraph:
     markup = "".join(_inline_markup(child) for child in node.get("content") or [])
+    style = ParagraphStyle(
+        "texto_formatado", fontName=estilo.font_name, fontSize=estilo.font_size,
+        leading=estilo.leading, textColor=estilo.color,
+        alignment=_ALINHAMENTOS[(node.get("attrs") or {}).get("textAlign")],
+    )
     return Paragraph(markup, style)
 
 
@@ -167,11 +176,7 @@ def render(corpo: dict | None, estilo: Estilo) -> list[Flowable]:
     """Corpo (já validado) → flowables do ReportLab, um por bloco de topo."""
     if corpo is None:
         return []
-    style = ParagraphStyle(
-        "texto_formatado", fontName=estilo.font_name, fontSize=estilo.font_size,
-        leading=estilo.leading, textColor=estilo.color, alignment=TA_JUSTIFY,
-    )
-    return [_paragraph_flowable(node, style) for node in corpo.get("content") or []]
+    return [_paragraph_flowable(node, estilo) for node in corpo.get("content") or []]
 
 
 def _text(texto: str) -> dict:

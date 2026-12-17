@@ -5,7 +5,7 @@ fatia da allowlist: `doc`, `paragraph` (justificado), `text`, `hardBreak`.
 """
 import pytest
 from reportlab.lib.colors import HexColor
-from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.platypus import Paragraph
 
 from apps.api.src.services.access_report import select_fonts
@@ -230,3 +230,26 @@ def test_render_sem_a_carlito_usa_o_negrito_do_fallback(tmp_path):
     (paragrafo,) = render(_doc(_paragrafo(_marcado("forte", {"type": "bold"}))), estilo)
 
     assert paragrafo.frags[0].fontName == negrito
+
+
+# --- Alinhamento do parágrafo, tamanhos e cores do texto ---------------------
+
+def _alinhado(alinhamento, texto="Cláusula"):
+    return {"type": "paragraph", "attrs": {"textAlign": alinhamento}, "content": [_texto(texto)]}
+
+
+@pytest.mark.parametrize("alinhamento, esperado", [
+    ("left", TA_LEFT), ("center", TA_CENTER), ("right", TA_RIGHT), ("justify", TA_JUSTIFY), (None, TA_JUSTIFY),
+])
+def test_render_alinha_cada_paragrafo_pelo_seu_text_align(alinhamento, esperado):
+    corpo = _doc(_alinhado(alinhamento))
+
+    assert validate(corpo) == corpo
+    (paragrafo,) = render(corpo, _estilo())
+    assert paragrafo.style.alignment == esperado
+
+
+@pytest.mark.parametrize("alinhamento", ["middle", "Center", "start", 1])
+def test_validate_recusa_alinhamento_desconhecido(alinhamento):
+    with pytest.raises(TextoFormatadoInvalido, match="atributo 'textAlign' inválido em 'paragraph'"):
+        validate(_doc(_alinhado(alinhamento)))
