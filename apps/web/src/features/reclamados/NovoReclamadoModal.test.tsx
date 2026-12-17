@@ -1,31 +1,38 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { CadastroReclamado } from './CadastroReclamado';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NovoReclamadoModal } from './NovoReclamadoModal';
 import { ToastProvider } from '../../ui/Toast';
 
-describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
+const renderModal = () => render(
+  <QueryClientProvider client={new QueryClient()}>
+    <ToastProvider><NovoReclamadoModal onSuccess={() => {}} onCancel={() => {}} /></ToastProvider>
+  </QueryClientProvider>,
+);
+
+describe('NovoReclamadoModal — ADR-0001 (PF/PJ)', () => {
   it('PJ não exibe CPF e exibe CNPJ', () => {
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pj' } });
     expect(screen.queryByLabelText(/CPF/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/CNPJ/i)).toBeInTheDocument();
   });
 
   it('PF não exibe CNPJ e exibe CPF', () => {
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pf' } });
     expect(screen.queryByLabelText(/CNPJ/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/CPF/i)).toBeInTheDocument();
   });
 
   it('PJ exibe Razão Social', () => {
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pj' } });
     expect(screen.getByLabelText(/Razão Social/i)).toBeInTheDocument();
   });
 
   it('PF não exibe Razão Social', () => {
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pf' } });
     expect(screen.queryByLabelText(/Razão Social/i)).not.toBeInTheDocument();
   });
@@ -38,7 +45,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pj' } });
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: '11.222.333/0001-81' } });
     fireEvent.change(screen.getByLabelText(/Razão Social/i), { target: { value: 'Empresa X Ltda' } });
@@ -48,7 +55,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     fireEvent.change(screen.getByLabelText(/cidade/i), { target: { value: 'Fortaleza' } });
     fireEvent.change(screen.getByLabelText(/^uf/i), { target: { value: 'CE' } });
     fireEvent.change(screen.getByLabelText(/cep/i), { target: { value: '60115-001' } });
-    fireEvent.submit(screen.getByRole('form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
     
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0];
@@ -67,7 +74,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pf' } });
     fireEvent.change(screen.getByLabelText(/CPF/i), { target: { value: '411.133.456-32' } });
     fireEvent.change(screen.getByLabelText(/telefone/i), { target: { value: '(85) 98765-4321' } });
@@ -77,7 +84,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     fireEvent.change(screen.getByLabelText(/cidade/i), { target: { value: 'Fortaleza' } });
     fireEvent.change(screen.getByLabelText(/^uf/i), { target: { value: 'CE' } });
     fireEvent.change(screen.getByLabelText(/cep/i), { target: { value: '60010-000' } });
-    fireEvent.submit(screen.getByRole('form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
     
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0];
@@ -103,7 +110,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
 
     // PIS/PASEP deve estar ausente do formulário de Reclamado
     expect(screen.queryByLabelText(/PIS/i)).not.toBeInTheDocument();
@@ -116,7 +123,7 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     fireEvent.change(screen.getByLabelText(/cidade/i), { target: { value: 'Fortaleza' } });
     fireEvent.change(screen.getByLabelText(/^uf/i), { target: { value: 'CE' } });
     fireEvent.change(screen.getByLabelText(/cep/i), { target: { value: '60010-000' } });
-    fireEvent.submit(screen.getByRole('form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0];
@@ -125,11 +132,11 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     expect(body.pis_pasep).toBeUndefined();
   });
 
-  it('erro da API ao cadastrar aparece como aviso de erro', async () => {
+  it('erro da API ao cadastrar aparece no diálogo', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ detail: 'conflito' }), { status: 409, headers: { 'Content-Type': 'application/json' } }),
     ));
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pj' } });
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: '11.222.333/0001-81' } });
     fireEvent.change(screen.getByLabelText(/Razão Social/i), { target: { value: 'Empresa X Ltda' } });
@@ -139,9 +146,8 @@ describe('CadastroReclamado — ADR-0001 (PF/PJ)', () => {
     fireEvent.change(screen.getByLabelText(/cidade/i), { target: { value: 'Fortaleza' } });
     fireEvent.change(screen.getByLabelText(/^uf/i), { target: { value: 'CE' } });
     fireEvent.change(screen.getByLabelText(/cep/i), { target: { value: '60115-001' } });
-    fireEvent.submit(screen.getByRole('form'));
-    const notifications = screen.getByRole('region', { name: /Notificações/ });
-    expect(await within(notifications).findByText('Erro na API (409).')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('conflito');
   });
 });
 
@@ -154,7 +160,7 @@ const preencherEndereco = () => {
   fireEvent.change(screen.getByLabelText(/cep/i), { target: { value: '60115-001' } });
 };
 
-describe('CadastroReclamado — validação no field module', () => {
+describe('NovoReclamadoModal — validação no field module', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -163,12 +169,12 @@ describe('CadastroReclamado — validação no field module', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pj' } });
     fireEvent.change(screen.getByLabelText(/CNPJ/i), { target: { value: '11.222.333/0001-00' } });
     fireEvent.change(screen.getByLabelText(/Razão Social/i), { target: { value: 'Empresa X Ltda' } });
     preencherEndereco();
-    fireEvent.submit(screen.getByRole('form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
 
     expect(await screen.findByText('CNPJ inválido.')).toBeInTheDocument();
     expect(screen.getByLabelText(/CNPJ/i)).toHaveAttribute('aria-invalid', 'true');
@@ -179,11 +185,11 @@ describe('CadastroReclamado — validação no field module', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/tipo/i), { target: { value: 'pf' } });
     fireEvent.change(screen.getByLabelText(/CPF/i), { target: { value: '411.133.456-32' } });
     fireEvent.change(screen.getByLabelText(/bairro/i), { target: { value: 'C' } });
-    fireEvent.submit(screen.getByRole('form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
 
     expect(await screen.findByText('Logradouro: campo obrigatório.')).toBeInTheDocument();
     expect(screen.getByText('Número: campo obrigatório.')).toBeInTheDocument();
@@ -195,7 +201,7 @@ describe('CadastroReclamado — validação no field module', () => {
   });
 
   it('nomes acessíveis vêm dos rótulos visíveis', () => {
-    render(<CadastroReclamado />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByRole('combobox', { name: 'Tipo' }), { target: { value: 'pj' } });
     expect(screen.getByRole('textbox', { name: 'CNPJ' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Razão Social' })).toBeInTheDocument();

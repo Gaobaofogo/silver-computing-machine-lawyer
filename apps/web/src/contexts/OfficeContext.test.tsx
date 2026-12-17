@@ -1,152 +1,128 @@
+/**
+ * OfficeContext pelo que ele expõe, com a sessão e a API reais (só o fetch é falso).
+ * O comportamento nas telas está em App.escritorioAtivo.test.tsx; aqui ficam os casos
+ * que nenhuma tela dispara hoje: sair da conta, Vínculo removido e falha ao recarregar.
+ */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { OfficeProvider, useCurrentOffice } from './OfficeContext';
+import { AuthProvider, useAuth } from '../features/auth/useAuth';
+import { ToastProvider } from '../ui/Toast';
 import { apiFetch } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 
-vi.mock('../lib/api', () => ({
-  apiFetch: vi.fn(),
-}));
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-const mockApiFetch = vi.mocked(apiFetch);
+const OFFICE_1 = { vinculo_id: 'v1', user_id: 'u', escritorio_id: 'office-1', role: 'advogado', created_at: '2024-01-01' };
+const OFFICE_2 = { vinculo_id: 'v2', user_id: 'u', escritorio_id: 'office-2', role: 'assistente', created_at: '2024-01-02' };
 
-const vinculos = [
-  { vinculo_id: 'v1', user_id: 'u', escritorio_id: 'office-1', role: 'advogado', created_at: '2024-01-01' },
-  { vinculo_id: 'v2', user_id: 'u', escritorio_id: 'office-2', role: 'assistente', created_at: '2024-01-02' },
-];
+let sessao: boolean;
+let vinculos: () => Response;
+let urls: string[];
 
-// Formato real de GET /escritorios/{id} (escritorio_to_dict): a chave é `escritorio_id`, não `id`.
-const offices: Record<string, unknown> = {
-  'office-1': { escritorio_id: 'office-1', nome_fantasia: 'Office A' },
-  'office-2': { escritorio_id: 'office-2', nome_fantasia: 'Office B' },
+beforeEach(() => {
+  sessao = true;
+  urls = [];
+  vinculos = () => json(200, { status: 'listado', vinculos: [OFFICE_1, OFFICE_2] });
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    urls.push(url);
+    const path = url.split('?')[0];
+    if (path === '/auth/login') { sessao = true; return json(200, {}); }
+    if (path === '/auth/logout') { sessao = false; return json(200, {}); }
+    if (!sessao) return json(401, { detail: 'nao autenticado' });
+    if (path === '/me') return json(200, { sub: 'u', nome: 'Ana', role: 'advogado' });
+    if (path === '/vinculos/me') return vinculos();
+    if (path.startsWith('/escritorios/')) {
+      const id = path.split('/')[2];
+      return json(200, { status: 'ok', escritorio: { escritorio_id: id, nome_fantasia: `Nome ${id}` } });
+    }
+    return json(200, {});
+  }));
+});
+afterEach(() => { vi.unstubAllGlobals(); queryClient.clear(); });
+
+let office: ReturnType<typeof useCurrentOffice>;
+let auth: ReturnType<typeof useAuth>;
+let endereco: string;
+const Consumer: React.FC = () => {
+  office = useCurrentOffice();
+  auth = useAuth();
+  const { pathname, search } = useLocation();
+  endereco = pathname + search;
+  return <p>{office.loading ? 'carregando' : office.currentOffice?.nome_fantasia ?? 'nenhum'}</p>;
 };
 
-const TestConsumer: React.FC = () => {
-  const { currentOffice, currentVinculo, setCurrentOffice } = useCurrentOffice();
-  return (
-    <div>
-      <div data-testid="office-name">{currentOffice?.nome_fantasia ?? 'none'}</div>
-      <div data-testid="office-role">{currentVinculo?.role ?? 'none'}</div>
-      <button onClick={() => void setCurrentOffice('office-2')}>Switch to office-2</button>
-    </div>
-  );
-};
-
-const renderProvider = () => render(
-  <OfficeProvider>
-    <TestConsumer />
-  </OfficeProvider>
+const abrir = (url: string) => render(
+  <MemoryRouter initialEntries={[url]}>
+    <ToastProvider><AuthProvider><OfficeProvider><Consumer /></OfficeProvider></AuthProvider></ToastProvider>
+  </MemoryRouter>,
 );
 
-describe('OfficeContext — fluxo de troca de escritório', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-    mockApiFetch.mockImplementation(async (path: string) => {
-      if (path === '/vinculos/me') return { status: 'ok', vinculos } as never;
-      if (path === '/escritorios/office-1') return { status: 'ok', escritorio: offices['office-1'] } as never;
-      if (path === '/escritorios/office-2') return { status: 'ok', escritorio: offices['office-2'] } as never;
-      if (path === '/escritorios/office-2/ativar') {
-        document.cookie = 'active_escritorio_id=office-2';
-        return { status: 'ok' } as never;
-      }
-      return { status: 'ok' } as never;
-    });
+describe('OfficeContext', () => {
+  test('o Escritório ativo vem do endereço, com o Vínculo dele', async () => {
+    abrir('/processos?escritorio_id=office-2');
+    expect(await screen.findByText('Nome office-2')).toBeInTheDocument();
+    expect(office.currentVinculo?.role).toBe('assistente');
+    expect(office.offices.map((o) => o.escritorio_id)).toEqual(['office-1', 'office-2']);
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
+  test('setCurrentOffice troca o endereço e o Escritório, sem chamar a API', async () => {
+    abrir('/processos?area=Civel');
+    expect(await screen.findByText('Nome office-1')).toBeInTheDocument();
+    urls = [];
+    act(() => office.setCurrentOffice('office-2'));
+
+    expect(screen.getByText('Nome office-2')).toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=office-2');
+    expect(urls).toEqual([]);
   });
 
-  test('loads offices and vinculos on mount', async () => {
-    renderProvider();
-    await waitFor(() => {
-      expect(screen.getByTestId('office-name').textContent).toBe('Office A');
-      expect(screen.getByTestId('office-role').textContent).toBe('advogado');
-    });
+  test('sair da conta esquece o Escritório: o próximo login começa no Vínculo mais antigo', async () => {
+    abrir('/processos?escritorio_id=office-2');
+    await screen.findByText('Nome office-2');
+    queryClient.setQueryData(['clientes'], 'dados do office-2');
+    await act(() => auth.logout());
+    expect(endereco).toBe('/login');
+    expect(office.currentVinculo).toBeNull();
+    expect(office.offices).toEqual([]);
+    expect(queryClient.getQueryData(['clientes'])).toBeUndefined();
+
+    await act(async () => { await auth.login('ana', 'pw'); });
+    expect(await screen.findByText('Nome office-1')).toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=office-1');
   });
 
-  test('currentOffice is null when no cookie or vinculos exist (error case)', async () => {
-    // Mock API to return empty vinculos and no cookie
-    mockApiFetch.mockImplementation(async (path: string) => {
-      if (path === '/vinculos/me') return { status: 'ok', vinculos: [] } as never;
-      return { status: 'ok' } as never;
-    });
-    // Clear cookie
-    document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-    
-    renderProvider();
-    await waitFor(() => {
-      // Loading should complete but no office selected
-      expect(screen.getByTestId('office-name').textContent).toBe('none');
-    });
+  test('perder o Vínculo do Escritório ativo leva ao mais antigo que restou, sem o aviso de link', async () => {
+    abrir('/processos?escritorio_id=office-2');
+    await screen.findByText('Nome office-2');
+    vinculos = () => json(200, { status: 'listado', vinculos: [OFFICE_1] });
+    await act(() => office.refresh());
+
+    expect(screen.getByText('Nome office-1')).toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=office-1');
+    expect(screen.queryByText(/não tem vínculo/)).not.toBeInTheDocument();
   });
 
-  test('switch posts /ativar, updates currentOffice and role', async () => {
-    renderProvider();
+  test('falha ao recarregar os Vínculos mantém o Escritório e informa o erro', async () => {
+    abrir('/processos?escritorio_id=office-2');
+    await screen.findByText('Nome office-2');
+    vinculos = () => json(500, null);
+    await act(() => office.refresh());
 
-    await waitFor(() => {
-      expect(screen.getByTestId('office-name').textContent).toBe('Office A');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to office-2' }));
-
-    // POST to /ativar was issued
-    await waitFor(() => {
-      expect(mockApiFetch).toHaveBeenCalledWith('/escritorios/office-2/ativar', { method: 'POST' });
-    });
-
-    // Cookie persisted and context reflects new office + role
-    await waitFor(() => {
-      expect(screen.getByTestId('office-name').textContent).toBe('Office B');
-      expect(screen.getByTestId('office-role').textContent).toBe('assistente');
-    });
-
-    await waitFor(() => {
-      expect(document.cookie).toContain('active_escritorio_id=office-2');
-    });
+    expect(screen.getByText('Nome office-2')).toBeInTheDocument();
+    expect(office.error).toBeTruthy();
+    expect(endereco).toBe('/processos?escritorio_id=office-2');
   });
 
-  test('switch invalidates processos and users queries', async () => {
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
-
-    renderProvider();
-    await waitFor(() => {
-      expect(screen.getByTestId('office-name').textContent).toBe('Office A');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to office-2' }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('office-name').textContent).toBe('Office B');
-    });
-
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['processos'] });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['users'] });
-    });
-
-    invalidateSpy.mockRestore();
-  });
-
-  test('handles activation error (401) without switching', async () => {
-    mockApiFetch.mockImplementation(async (path: string) => {
-      if (path === '/vinculos/me') return { status: 'ok', vinculos } as never;
-      if (path === '/escritorios/office-1') return { status: 'ok', escritorio: offices['office-1'] } as never;
-      if (path === '/escritorios/office-2') return { status: 'ok', escritorio: offices['office-2'] } as never;
-      if (path === '/escritorios/office-2/ativar') throw new Error('401');
-      return { status: 'ok' } as never;
-    });
-
-    renderProvider();
-    await waitFor(() => {
-      expect(screen.getByTestId('office-name').textContent).toBe('Office A');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to office-2' }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('office-name').textContent).toBe('Office A');
-    });
+  test('sem Vínculo não há Escritório ativo, e nenhuma requisição leva o do endereço', async () => {
+    vinculos = () => json(200, { status: 'listado', vinculos: [] });
+    abrir('/processos?escritorio_id=office-2');
+    expect(await screen.findByText('nenhum')).toBeInTheDocument();
+    await waitFor(() => expect(office.currentVinculo).toBeNull());
+    await apiFetch('/clientes');
+    expect(urls[urls.length - 1]).toBe('/clientes');
   });
 });

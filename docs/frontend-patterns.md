@@ -46,7 +46,7 @@ Referencia: `baseline-ui`, `react-patterns` (accessibility-first), `tdd`.
 - **Teste automatizado**: usar `axe-core` com `React Testing Library` (`@testing-library/react`); incluir `expect(screen.getByRole('button', {name: /Cadastrar Cliente/i})).toBeInTheDocument()`.
 - **Padrao de query**: preferir `getByRole`, `getByLabelText` sobre `getByText` para acessibilidade.
 - **Contraste**: minimo `4.5:1` para texto normal, `3:1` para texto grande; verificar com `axe` no CI.
-- **Teclado**: todos os componentes interativos (`CadastroCliente`, `LoginForm`) devem ser navegaveis por `Tab` e acionaveis por `Enter` / `Space`; foco visivel (`outline: 2px solid #005fcc`).
+- **Teclado**: todos os componentes interativos (`NovoClienteModal`, `LoginForm`) devem ser navegaveis por `Tab` e acionaveis por `Enter` / `Space`; foco visivel (`outline: 2px solid #005fcc`).
 - **Labels**: todo input precisa `label` associado (`htmlFor`) ou `aria-label`; `CPF` e `Estado Civil` nao podem ser apenas placeholders.
 - **Live regions**: mensagens de erro/sucesso devem usar `aria-live="polite"` para leitores de tela.
 
@@ -69,14 +69,14 @@ Regra: mobile-first — escrever CSS base para telas pequenas, depois aumentar c
 
 | Breakpoint | Nome | Regra de layout |
 |------------|------|-----------------|
-| `< 640px` | `sm` (mobile) | Layout single-column (`CadastroCliente`: campos empilhados; `ProcessoCard`: titulo, valor, data — tudo vertical). Menu de navegacao vira `hamburger` ou `dropdown`. |
-| `640px - 1024px` | `md` (tablet) | `ProcessoCard` usa grid 2 colunas; `CadastroCliente` usa 2 colunas (nome | CPF/EstadoCivil). |
-| `> 1024px` | `lg` (desktop) | `ProcessoCard` usa grid 3 colunas (numero | valor | data); `CadastroReclamado` usa layout lado a lado (tipo PF/PJ | campos condicionais). |
+| `< 640px` | `sm` (mobile) | Layout single-column (`NovoClienteModal`: campos empilhados; `ProcessoCard`: titulo, valor, data — tudo vertical). Menu de navegacao vira `hamburger` ou `dropdown`. |
+| `640px - 1024px` | `md` (tablet) | `ProcessoCard` usa grid 2 colunas; `NovoClienteModal` usa 2 colunas (nome | CPF/EstadoCivil). |
+| `> 1024px` | `lg` (desktop) | `ProcessoCard` usa grid 3 colunas (numero | valor | data); `NovoReclamadoModal` usa layout lado a lado (tipo PF/PJ | campos condicionais). |
 
 Padroes por componente:
 
 - `ProcessoCard`: `< 768px` stack vertical (`flex-direction: column`); `> 768px` `flex-direction: row` com espaco entre.
-- `CadastroCliente`: `< 640px` single-column; `> 640px` 2-colunas (`nome` ocupa 60%, `CPF` e `EstadoCivil` 40%).
+- `NovoClienteModal`: `< 640px` single-column; `> 640px` 2-colunas (`nome` ocupa 60%, `CPF` e `EstadoCivil` 40%).
 - `LoginForm`: sempre centralizado, largura max `400px`, single-column.
 - `ProcessoDetalhe`: `< 768px` tabs viram `accordion`; `> 768px` tabs horizontais.
 
@@ -116,7 +116,7 @@ Baseado em `baseline-ui`; nao inventar paleta nova sem decisao de ADR.
 ### 4.1 Formulario de Cliente (PF obrigatorio) — campos conforme `GLOSSARY.md`
 
 ```tsx
-// Componente: CadastroCliente
+// Componente: NovoClienteModal
 // Regra: Cliente = sempre PF per ADR-0001 (consultar GLOSSARY.md)
 // Campos: consultar GLOSSARY.md §4.2 — CadastroCliente (nome, cpf, estadoCivil, endereco, observacao, etc.)
 // Nenhum campo CNPJ — regra no glossário
@@ -129,7 +129,7 @@ Baseado em `baseline-ui`; nao inventar paleta nova sem decisao de ADR.
 ### 4.2 Formulario de Reclamado (PF ou PJ) — campos conforme `GLOSSARY.md`
 
 ```tsx
-// Componente: CadastroReclamado
+// Componente: NovoReclamadoModal
 // Regra: Reclamado pode ser PF (Cpf) ou PJ (CNPJ) — consultar GLOSSARY.md §2.2, §4.2
 // Campos: consultar GLOSSARY.md (nome, cpf/cnpj, tipo PF/PJ, observacoes, etc.)
 ```
@@ -156,14 +156,14 @@ Referencia: `react-patterns` (State Location Decision Tree).
 
 | Contexto | Recomendacao | Razao |
 |----------|--------------|-------|
-| **Formulário local** (CadastroCliente, CadastroReclamado) | `useState` / `useForm` (React Hook Form) | Dados locais; nao compartilhados com outros componentes. |
+| **Formulário local** (NovoClienteModal, NovoReclamadoModal) | `useState` / `useForm` (React Hook Form) | Dados locais; nao compartilhados com outros componentes. |
 | **Autenticacao / Role** (quem pode ver/editar) | `useContext` (`AuthContext`) | Compartilhado entre rotas (`/clientes`, `/processos`); baixa frequencia de mudanca. |
 | **Processo detalhado + edição simultanea** (multi-user concurrent) | `useState` local no componente + sincronizacao via `SWR` / `TanStack Query` se servidor externo; nao usar `useContext` para dados de alta frequencia (evita re-render cascata). | `Processo` pode ser editado por advogados; se alta frequencia, contexto causaria re-renderes desnecessarios na arvore. |
 | **Estado global da aplicacao** (lista de processos, filtros) | Se apenas uma origem de verdade (ex.: `ProcessoList` carregado uma vez): `useState` no componente pai + props. Se multusarios concorrentes: considerar `Zustand` / `Jotai` (apenas se `useContext` provar inadequado). | Evitar store externo sem necessidade (complexidade). |
 
 Regra pratica para `Processo` + `Cliente`:
 
-- `CadastroCliente` → `useForm` (local).
+- `NovoClienteModal` → `useForm` (local).
 - `ProcessoDetalhe` → `useState` para edicao local + `useEffect` para carregar do servidor; se outro usuario editar, usar `SWR` para revalidar, nao contexto.
 - `Auth` / `Role` → `useContext` (compartilhado, baixa frequencia).
 
@@ -177,8 +177,8 @@ Nota: se o projeto crescer para `multi-context` (`GLOSSARY-MAP.md`), reavaliar s
 
 | Funcao | Tela inicial | Navegacao principal | Componentes chave |
 |--------|--------------|---------------------|-------------------|
-| **Advogado / Usuario** | Dashboard com lista de `Processos` | Lista → Detalhe → Edicao (Cliente/Reclamado) | `ProcessoCard`, `ProcessoDetalhe`, `CadastroCliente` |
-| **Atendente / Cadastro** | Lista de `Clientes` | Lista → Cadastro Cliente → Cadastro Reclamado → Associacao a Processo | `CadastroCliente`, `CadastroReclamado`, `AssociarReclamado` |
+| **Advogado / Usuario** | Dashboard com lista de `Processos` | Lista → Detalhe → Edicao (Cliente/Reclamado) | `ProcessoCard`, `ProcessoDetalhe`, `NovoClienteModal` |
+| **Atendente / Cadastro** | Lista de `Clientes` | Lista → Cadastro Cliente → Cadastro Reclamado → Associacao a Processo | `NovoClienteModal`, `NovoReclamadoModal`, `AssociarReclamado` |
 | **Admin / Gestor** | Relatorio / Estatisticas por `Area` e `Rito` | Dashboard → Filtros → Exportacao | `AreaFilter`, `RitoFilter`, `Relatorio` |
 
 ### 5.2 Fluxo de Login, Logout e Esqueci a Senha
@@ -227,7 +227,7 @@ Referencia: `react-patterns`, `baseline-ui` (feedback patterns).
   - **CEP**: máscara `00000-000` — regex de input `^\d{5}-\d{3}$`. Nota: o backend hoje valida apenas `min_length=8` e `max_length=9` para `cep` (`EnderecoSchema` em `apps/api/src/schemas/endereco.py`, usado por Cliente e Reclamado); o formato mascarado (9 caracteres) satisfaz esse limite, e a máscara no frontend é obrigatória para envio consistente e legível, com o regex acima como contrato de UI.
 - **Validação no input**: os campos acima DEVEM recusar (ou normalizar na `onChange`/`onBlur` antes de submeter) qualquer valor que não case com o regex — o backend é a última barreira (`422`), não o único ponto de controle; o frontend também valida.
 - **Mensagens de erro**: usar termos do glossario (ex.: "CPF do Cliente e obrigatorio" nao "Campo CPF invalid."). Quando o backend devolver `422`, o erro de campo `detail` DEVE ser superfície de UI também (ex.: exibir `"CPF fora do pattern ^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}$"`), nunca apenas um `"Erro na API (422)."` genérico.
-- **Mask obrigatória aplica-se a todos os lugares**: formulários (`CadastroCliente`, `CadastroReclamado`), filtros, buscas e exibição de telefone/CPF/CNPJ/CEP em telas de detalhe (nunca exibir valor não mascarado para CPF/CNPJ).
+- **Mask obrigatória aplica-se a todos os lugares**: formulários (`NovoClienteModal`, `NovoReclamadoModal`), filtros, buscas e exibição de telefone/CPF/CNPJ/CEP em telas de detalhe (nunca exibir valor não mascarado para CPF/CNPJ).
 - **Detalhe da API (contrato)**: o cliente HTTP (`apiFetch`/`lib/api.ts`) DEVE preservar o `body` do erro (`ApiError.body`) para que o componente possa ler o `detail` e exibir a mensagem exata do campo inválido; o laconismo `"Erro na API (<status>)."` é insuficiente para bugs de validação como este.
 - **Confirmacoes**: ao salvar `Cliente`, confirmar que `EstadoCivil` e `CPF` foram preenchidos (ADR-0001).
 
@@ -277,8 +277,8 @@ Convenções para a camada de dados do frontend (spec §2.4 / ADR-0009):
 - **Erros tipados**: respostas não-ok lançam `ApiError` com `status` + `body` parseado. 401 limpa auth storage e redireciona para `/login`.
 - **DTOs**: tipos e enums compartilhados em `src/types/api.ts` (espelham os `*_to_dict` do backend; ids com o nome da entidade, ex. `cliente_id`). Respostas seguem `{ status, ... }`. Tipos usados por uma só tela ficam no `features/<domínio>/` dela.
 - **react-query v5** (consolidação em F9): queries por recurso (`['processos']`, `['processo', id]`, `['movimentos', id]`); `queryFn` = `apiFetch`; mutações invalidam as chaves afetadas; sem fetch manual em `useEffect` para dados de servidor. **QueryClient compartilhado** em `src/lib/queryClient.ts` (`staleTime: 0`, `retry: false` em queries e mutations); **sem persistência de cache** (LGPD — dados sensíveis só em memória); React Query Devtools apenas em `DEV`.
-- **React Hook Form**: formulários de cadastro/edição usam RHF + validação declarativa; sem `useState` por campo; erros exibidos via `formState.errors` com `role="alert"`/`aria-describedby`. Migrados para RHF: `CadastroCliente` e `CadastroReclamado` (F3); demais formulários devem seguir o mesmo padrão.
+- **React Hook Form**: formulários de cadastro/edição usam RHF + validação declarativa; sem `useState` por campo; erros exibidos via `formState.errors` com `role="alert"`/`aria-describedby`. Migrados para RHF: `NovoClienteModal` e `NovoReclamadoModal` (F3); demais formulários devem seguir o mesmo padrão.
 - **Tailwind / PostCSS**: `tailwind.config.js` + `postcss.config.js` presentes em `apps/web/` (ESM, F1); `src/index.css` com `@tailwind base/components/utilities`; import de `./index.css` em `src/main.tsx`. Não usar CSS-in-JS ad-hoc; utilitários Tailwind + tokens do §6.5.
-- **Pastas (emenda ADR-0011)**: `src/ui/` (blocos compartilhados, sem conhecimento de domínio), `src/fields/` (campos de formulário e máscaras), `src/layout/` (Sidebar, guardas de rota, WelcomePage), `src/features/<domínio>/` (`clientes`, `reclamados`, `processos`, `movimentos`, `admin`, `auth`, `dashboard`: telas, formulários, mapeamentos de status e testes). Código transversal em `src/lib/`, `src/hooks/`, `src/contexts/`, `src/types/`. Testes ao lado do arquivo (`X.test.tsx`); setup do vitest em `src/setupTests.ts`.
+- **Pastas (emenda ADR-0011)**: `src/ui/` (blocos compartilhados, sem conhecimento de domínio), `src/fields/` (campos de formulário e máscaras), `src/layout/` (Sidebar, página com abas `TabbedPage`, guardas de rota, WelcomePage), `src/features/<domínio>/` (`clientes`, `reclamados`, `processos`, `movimentos`, `admin`, `auth`, `dashboard`: telas, formulários, mapeamentos de status e testes). Código transversal em `src/lib/`, `src/hooks/`, `src/contexts/`, `src/types/`. Testes ao lado do arquivo (`X.test.tsx`); setup do vitest em `src/setupTests.ts`.
 - **Rotas / Data-layer**: rotas declarativas em `src/App.tsx`, que importa as telas de `src/features/<domínio>/` (`/processos`, `/processos/:id`, `/admin/auditoria`, `/admin/usuarios`, `/login`…); NavBar por role (F8); camada de dados = `apiFetch` + react-query (sem fetch direto); 401 → redirect `/login` via `apiFetch`.
 - **Testes**: mockar `fetch` via `vi.stubGlobal`/`vi.fn`; validar `credentials: 'include'`, parse JSON, `ApiError` em não-ok e redirect em 401 (ver `src/lib/api.test.ts`).

@@ -4,7 +4,11 @@
  * - fetch JSON com `credentials: 'include'` (cookie HttpOnly, ADR-0006).
  * - Erros tipados: `ApiError` carrega `status` + `body` parseado.
  * - Handler 401: limpa storage de auth e redireciona para `/login`.
+ * - `escritorio_id`: acrescentado a cada requisição (também em `apiDownload`) com o
+ *   Escritório ativo; as telas não lidam com ele (ADR-0008).
  */
+import { ESCRITORIO_PARAM } from './addressParams';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -15,6 +19,22 @@ export class ApiError extends Error {
     this.body = body;
   }
 }
+
+/** Requisições feitas antes de o Escritório ser conhecido: vão sem o parâmetro. */
+const WITHOUT_ESCRITORIO = ['/auth/login', '/me', '/vinculos/me'];
+
+let requestEscritorio: string | null = null;
+
+/** Escritório enviado nas próximas requisições. Quem decide, e o único a chamar, é o `OfficeContext`. */
+export const setRequestEscritorio = (escritorioId: string | null): void => {
+  requestEscritorio = escritorioId;
+};
+
+const withEscritorio = (path: string): string => {
+  // A API recusa um `escritorio_id` vazio: sem Escritório, o parâmetro não vai.
+  if (!requestEscritorio || WITHOUT_ESCRITORIO.includes(path.split('?')[0])) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}${ESCRITORIO_PARAM}=${encodeURIComponent(requestEscritorio)}`;
+};
 
 const clearAuthAndRedirect = (): void => {
   try {
@@ -37,7 +57,7 @@ export interface ApiFetchOptions extends RequestInit {
 
 export async function apiFetch<T = unknown>(path: string, init: ApiFetchOptions = {}): Promise<T> {
   const { redirectOn401 = true, ...rest } = init;
-  const resp = await fetch(path, { credentials: 'include', ...rest });
+  const resp = await fetch(withEscritorio(path), { credentials: 'include', ...rest });
   let body: unknown = null;
   const text = await resp.text();
   if (text) {
@@ -81,7 +101,7 @@ const filenameFromDisposition = (header: string | null): string | null => {
  * é usado quando o header não traz um.
  */
 export async function apiDownload(path: string, fallbackName: string): Promise<void> {
-  const resp = await fetch(path, { credentials: 'include' });
+  const resp = await fetch(withEscritorio(path), { credentials: 'include' });
   if (!resp.ok) {
     let body: unknown = null;
     const text = await resp.text();

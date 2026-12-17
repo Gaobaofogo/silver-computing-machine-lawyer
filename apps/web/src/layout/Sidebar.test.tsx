@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { useAuth } from '../features/auth/useAuth';
 import { OfficeProvider } from '../contexts/OfficeContext';
+import { ToastProvider } from '../ui/Toast';
 import { apiFetch } from '../lib/api';
 
 vi.mock('../features/auth/useAuth');
@@ -27,11 +28,6 @@ const fakeBackend = async (path: string) => {
       })),
     };
   }
-  const ativar = path.match(/^\/escritorios\/([^/]+)\/ativar$/);
-  if (ativar) {
-    document.cookie = `active_escritorio_id=${ativar[1]}`;
-    return { status: 'ok' };
-  }
   const id = decodeURIComponent(path.replace('/escritorios/', ''));
   const office = backend.offices.find((o) => o.escritorio_id === id);
   return { status: 'ok', escritorio: { razao_social: 'X', cnpj: '', ...office } };
@@ -42,17 +38,16 @@ const authWith = (user: { user_id: string; nome: string; role: string } | null) 
 
 const tree = (url = '/') => (
   <MemoryRouter initialEntries={[url]}>
-    <OfficeProvider>
+    <ToastProvider><OfficeProvider>
       <Sidebar>
         <p>conteúdo</p>
       </Sidebar>
-    </OfficeProvider>
+    </OfficeProvider></ToastProvider>
   </MemoryRouter>
 );
 
 describe('Sidebar', () => {
   beforeEach(() => {
-    document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     backend = { offices: [ESC_1], vinculos: [{ escritorio_id: 'esc-1', role: 'advogado' }] };
     vi.mocked(apiFetch).mockImplementation(fakeBackend as any);
   });
@@ -66,7 +61,7 @@ describe('Sidebar', () => {
 
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'user' }));
       rerender(tree());
-      expect(await screen.findByRole('link', { name: 'Clientes' })).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Partes' })).toBeInTheDocument();
 
       vi.mocked(useAuth).mockReturnValue(authWith(null));
       rerender(tree());
@@ -85,19 +80,19 @@ describe('Sidebar', () => {
   test('link Escritórios aparece só para admin', async () => {
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
     const { unmount } = render(tree());
-    expect(await screen.findByRole('link', { name: 'Escritórios' })).toHaveAttribute('href', '/admin/escritorios');
+    expect(await screen.findByRole('link', { name: 'Escritórios' })).toHaveAttribute('href', '/admin/escritorios?escritorio_id=esc-1');
     unmount();
 
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u2', nome: 'Bia', role: 'advogado' }));
     render(tree());
-    expect(await screen.findByRole('link', { name: 'Clientes' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Partes' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Escritórios' })).not.toBeInTheDocument();
   });
 
   test('não tem link "Relatórios": Processos gera os relatórios', async () => {
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
     render(tree());
-    expect(await screen.findByRole('link', { name: 'Processos' })).toHaveAttribute('href', '/processos');
+    expect(await screen.findByRole('link', { name: 'Processos' })).toHaveAttribute('href', '/processos?escritorio_id=esc-1');
     expect(screen.queryByRole('link', { name: 'Relatórios' })).not.toBeInTheDocument();
   });
 
@@ -105,12 +100,12 @@ describe('Sidebar', () => {
     const activeLinks = () =>
       screen.getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page');
 
-    test('em /clientes só "Clientes" é a página atual', async () => {
+    test('em /clientes só "Partes" é a página atual', async () => {
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
       render(tree('/clientes'));
-      const clientes = await screen.findByRole('link', { name: 'Clientes' });
-      expect(clientes).toHaveAttribute('aria-current', 'page');
-      expect(activeLinks()).toEqual([clientes]);
+      const partes = await screen.findByRole('link', { name: 'Partes' });
+      expect(partes).toHaveAttribute('aria-current', 'page');
+      expect(activeLinks()).toEqual([partes]);
     });
 
     test('em /processos/123 "Processos" continua ativo', async () => {
@@ -137,18 +132,18 @@ describe('Sidebar', () => {
     test('link ativo tem as mesmas classes de token do hover, sem hover', async () => {
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
       render(tree('/clientes'));
-      const clientes = await screen.findByRole('link', { name: 'Clientes' });
-      expect(clientes).toHaveClass('bg-primary/5', 'text-primary');
-      const reclamados = screen.getByRole('link', { name: 'Reclamados' });
-      expect(reclamados).not.toHaveClass('bg-primary/5');
-      expect(reclamados).toHaveClass('hover:bg-primary/5', 'hover:text-primary');
+      const partes = await screen.findByRole('link', { name: 'Partes' });
+      expect(partes).toHaveClass('bg-primary/5', 'text-primary');
+      const processos = screen.getByRole('link', { name: 'Processos' });
+      expect(processos).not.toHaveClass('bg-primary/5');
+      expect(processos).toHaveClass('hover:bg-primary/5', 'hover:text-primary');
     });
 
     test('foco de teclado tem anel visível', async () => {
       vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
       render(tree('/clientes'));
-      const clientes = await screen.findByRole('link', { name: 'Clientes' });
-      expect(clientes).toHaveClass('focus-visible:ring-2');
+      const partes = await screen.findByRole('link', { name: 'Partes' });
+      expect(partes).toHaveClass('focus-visible:ring-2');
     });
   });
 
@@ -156,8 +151,8 @@ describe('Sidebar', () => {
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
     render(tree('/dashboard'));
     const nomes = [
-      'Dashboard', 'Processos', 'Movimentações', 'Clientes', 'Reclamados',
-      'Escritórios', 'Auditoria', 'Usuários', 'Vínculos',
+      'Dashboard', 'Processos', 'Partes',
+      'Escritórios', 'Auditoria', 'Usuários',
     ];
     await screen.findByRole('link', { name: 'Dashboard' });
     for (const nome of nomes) {
@@ -220,6 +215,24 @@ describe('Sidebar', () => {
       expect(await screen.findByRole('img', { name: 'Logo de Filial Norte' })).toHaveAttribute(
         'src', '/escritorios/esc-3/logo?v=2024-06-01',
       );
+    });
+
+    test('se os dados do Escritório ativo não carregam, o seletor não mostra outro no lugar', async () => {
+      backend.offices = [ESC_1, { escritorio_id: 'esc-2', nome_fantasia: 'Filial Sul' }];
+      backend.vinculos = [{ escritorio_id: 'esc-1', role: 'advogado' }, { escritorio_id: 'esc-2', role: 'assistente' }];
+      vi.mocked(apiFetch).mockImplementation((async (path: string) => {
+        if (path === '/escritorios/esc-2') throw new Error('500');
+        return fakeBackend(path);
+      }) as any);
+      advogada();
+      render(tree('/clientes?escritorio_id=esc-2'));
+      const seletor = await screen.findByRole('combobox', { name: 'Selecionar escritório' });
+      expect(seletor).toHaveValue('');
+      expect(screen.getByText('Assistente')).toBeInTheDocument();
+
+      fireEvent.change(seletor, { target: { value: 'esc-1' } });
+      expect(seletor).toHaveValue('esc-1');
+      expect(screen.getByText('Advogado')).toBeInTheDocument();
     });
 
     test('Escritório sem nome fantasia usa a razão social no cartão e no seletor', async () => {

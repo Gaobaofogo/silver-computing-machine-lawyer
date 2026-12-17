@@ -53,6 +53,19 @@ describe('useConfirm', () => {
     await waitFor(() => expect(resultado()).toHaveTextContent('false'));
   });
 
+  test('resolve false quando o provider sai da tela com o diálogo aberto', async () => {
+    let resposta: Promise<boolean> | undefined;
+    const Pede: React.FC = () => {
+      const confirm = useConfirm();
+      return <button type="button" onClick={() => { resposta = confirm({ title: 'Remover vínculo?' }); }}>Abrir</button>;
+    };
+    const { unmount } = render(<ConfirmProvider><Pede /></ConfirmProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }));
+    await screen.findByRole('alertdialog');
+    unmount();
+    expect(await Promise.race([resposta, new Promise((r) => { setTimeout(() => r('pendente'), 50); })])).toBe(false);
+  });
+
   test('rótulo padrão de confirmação é Confirmar', async () => {
     renderHarness({ title: 'Continuar?' });
     expect(await screen.findByRole('button', { name: 'Confirmar' })).toBeInTheDocument();

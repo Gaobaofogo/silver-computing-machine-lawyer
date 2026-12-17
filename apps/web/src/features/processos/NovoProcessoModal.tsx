@@ -6,8 +6,10 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useOfficeLink } from '../../contexts/OfficeContext';
 import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
+import { NOVO_PARAM } from '../../lib/addressParams';
 import { clienteLabel, reclamadoLabel } from '../../lib/format';
 import { formatMoeda, parseMoeda } from '../../lib/masks';
 import { Area, type CriarProcessoPayload, Rito } from '../../types/api';
@@ -16,6 +18,7 @@ import { Field, SelectField, TextareaField, masks, type Mask } from '../../field
 import { Button } from '../../ui/Button';
 import { Combobox, type ComboboxOption } from '../../ui/Combobox';
 import { Modal } from '../../ui/Modal';
+import { useToast } from '../../ui/Toast';
 
 interface ClienteOption { cliente_id: string; nome_completo: string; cpf?: string | null }
 interface ReclamadoOption {
@@ -57,7 +60,7 @@ const validarObservacao = (v: string) => {
 const FORM_ID = 'novo-processo-form';
 
 export interface NovoProcessoModalProps {
-  /** Chamado depois que o Processo foi salvo e a lista invalidada. */
+  /** Chamado depois que o Processo foi salvo; não é chamado se o usuário já saiu da tela. */
   onSuccess: () => void;
   /** Chamado quando o usuário fecha o modal sem salvar. */
   onCancel: () => void;
@@ -67,6 +70,8 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
   const { user } = useAuth();
   const canValorCausa = user?.role === 'advogado' || user?.role === 'admin';
   const qc = useQueryClient();
+  const toast = useToast();
+  const officeLink = useOfficeLink();
   const [apiError, setApiError] = useState<string | null>(null);
 
   const clientes = useQuery({
@@ -93,9 +98,11 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['processos'] });
-      onSuccess();
+    onSuccess: () => {
+      // A lista (useEntityList) e os demais usos de Processos.
+      void qc.invalidateQueries({ queryKey: ['entity-list', '/processos'] });
+      void qc.invalidateQueries({ queryKey: ['processos'] });
+      toast.success('Processo cadastrado com sucesso.');
     },
     onError: (err) => setApiError(apiErrorMessage(err, 'Erro ao cadastrar processo.')),
   });
@@ -115,7 +122,8 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
     if (v.data_autua) body.data_autua = v.data_autua;
     if (canValorCausa && valorCausa) body.valor_causa = valorCausa;
     if (v.observacao.trim()) body.observacao = v.observacao.trim();
-    mutation.mutate(body);
+    // Fechar fica aqui, e não na mutation: se o usuário saiu da lista, não é chamado e não o traz de volta.
+    mutation.mutate(body, { onSuccess });
   };
 
   return (
@@ -148,7 +156,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome do cliente" />
             )}
           />
-          <Link to="/clientes/novo" className="text-xs underline">Cadastrar novo cliente</Link>
+          <Link to={officeLink(`/clientes?${NOVO_PARAM}=1`)} className="text-xs underline">Cadastrar novo cliente</Link>
         </div>
         <div>
           <Controller
@@ -163,7 +171,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome ou a razão social" />
             )}
           />
-          <Link to="/reclamados/novo" className="text-xs underline">Cadastrar novo reclamado</Link>
+          <Link to={officeLink(`/reclamados?${NOVO_PARAM}=1`)} className="text-xs underline">Cadastrar novo reclamado</Link>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

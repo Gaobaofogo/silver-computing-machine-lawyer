@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { Field, SelectField } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
+import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
 import { formatBRL, formatDate } from '../../lib/format';
@@ -44,7 +44,6 @@ const selectProcessos = (body: ProcessosListResponse) => body.processos;
 
 export const ProcessoList: React.FC = () => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const toast = useToast();
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectProcessos });
   const { filters, setFilters } = list;
@@ -78,22 +77,7 @@ export const ProcessoList: React.FC = () => {
   };
 
   // The "Novo Processo" modal lives in the URL (?novo=1) so /processos/novo keeps working.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const isCreateOpen = searchParams.get('novo') === '1';
-  const setCreateOpen = (open: boolean) =>
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (open) next.set('novo', '1');
-      else next.delete('novo');
-      return next;
-    }, { replace: true });
-
-  const handleCreated = () => {
-    setCreateOpen(false);
-    // The paginated list lives under ['entity-list', '/processos'] (useEntityList).
-    queryClient.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
-    toast.success('Processo cadastrado com sucesso.');
-  };
+  const [isCreateOpen, setCreateOpen] = useNovoParam();
 
   // One PDF at a time on the page: the list's "Gerar PDF" or one row's "Exportar PDF".
   const { downloading, error: downloadError, download } = useReportDownload<DownloadKey>();
@@ -158,11 +142,7 @@ export const ProcessoList: React.FC = () => {
   ];
 
   return (
-    <section className="p-6 space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold text-primary">Processos</h1>
-      </div>
-
+    <section className="space-y-6">
       <FormProvider {...form}>
         <form noValidate aria-label="Filtros" onSubmit={(e) => e.preventDefault()}
               className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -209,7 +189,7 @@ export const ProcessoList: React.FC = () => {
       />
 
       {isCreateOpen && (
-        <NovoProcessoModal onCancel={() => setCreateOpen(false)} onSuccess={handleCreated} />
+        <NovoProcessoModal onCancel={() => setCreateOpen(false)} onSuccess={() => setCreateOpen(false)} />
       )}
     </section>
   );

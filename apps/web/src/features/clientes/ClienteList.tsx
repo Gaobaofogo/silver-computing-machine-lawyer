@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { canAddRecord } from '../auth/permissions';
+import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
+import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
 import type { ClienteRef } from './ClienteReportDialog';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
+import { NovoClienteModal } from './NovoClienteModal';
 import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -65,6 +69,9 @@ type DialogKind = 'contrato' | 'processos';
 export const ClienteList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/clientes', filters: FILTERS, selectRows: selectClientes });
+  const { user } = useAuth();
+  const canAdd = canAddRecord(user);
+  const [novoAberto, setNovoAberto] = useNovoParam();
   // Texto aplica após a pausa de digitação; seleções aplicam na hora (levando o texto pendente).
   const form = list.filterInputs;
 
@@ -145,11 +152,6 @@ export const ClienteList: React.FC = () => {
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-primary">Clientes</h1>
-        <p className="text-sm text-muted">Gestão de clientes do escritório.</p>
-      </div>
-
       <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <Input id="nome-completo" label="Nome Completo" placeholder="Buscar por nome..." value={form.nome_completo}
                onChange={(e) => list.editFilters({ nome_completo: e.target.value }, { debounce: true })} />
@@ -185,6 +187,12 @@ export const ClienteList: React.FC = () => {
         <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
+      {canAdd && (
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Cliente</Button>
+        </div>
+      )}
+
       {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
 
       <DataTable
@@ -213,6 +221,10 @@ export const ClienteList: React.FC = () => {
           onClose={() => setDialog(null)}
           onGeneratingChange={setDialogGerando}
         />
+      )}
+
+      {canAdd && novoAberto && (
+        <NovoClienteModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />
       )}
     </section>
   );

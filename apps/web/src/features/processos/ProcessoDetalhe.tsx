@@ -13,6 +13,7 @@
  */
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useOfficeLink } from '../../contexts/OfficeContext';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch, ApiError } from '../../lib/api';
@@ -52,6 +53,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const podeGerenciarUsuarios = role === 'admin';
 
   const navigate = useNavigate();
+  const officeLink = useOfficeLink();
   const toast = useToast();
   const confirm = useConfirm();
   const qc = useQueryClient();
@@ -140,7 +142,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
               </Button>
             )}
             {podeGerenciarUsuarios && (
-              <Link to="/admin/usuarios"
+              <Link to={officeLink('/admin/usuarios')}
                     className="rounded border border-border px-3 py-2 text-sm text-primary hover:bg-surface">
                 Gerenciar usuários
               </Link>

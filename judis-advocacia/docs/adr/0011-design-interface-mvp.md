@@ -91,3 +91,13 @@ Tickets verticais (ordem sugerida, com blockers):
 - **Detalhe do Processo:** recebe só o `id` e busca os próprios dados. Abas apenas com conteúdo existente (Dados gerais, Movimentações). Edição em Modal com react-hook-form.
 - **Pastas:** `src/ui/`, `src/fields/`, `src/layout/`, `src/features/<domínio>/` (nomes do GLOSSARY), com os testes ao lado do código.
 - **Pendentes da v1:** bottom nav mobile e wizard de Processo.
+
+## Emenda (2026-12-17): telas unidas em páginas com abas
+
+**Status:** Accepted. Ajusta a lista de telas da seção 3. Spec: `docs/specs/unificar-paginas.md`.
+
+- **Telas da sidebar:** Dashboard, Processos, Partes e, para admins, Escritórios, Auditoria e Usuários. **Processos** tem as abas Processos e Movimentações; **Partes** tem as abas Clientes e Reclamados; **Usuários** passa a mostrar também os Vínculos do Escritório ativo. O item fica ativo nas duas abas e nas páginas de detalhe.
+- **Uma rota por aba:** as abas mantêm os endereços `/processos`, `/movimentacoes`, `/clientes` e `/reclamados`. Não há endereço próprio para Partes nem parâmetro `?aba=`: as listas usam as mesmas chaves na URL (`page`, `cpf`), e caminhos separados impedem que o filtro de uma passe para a outra.
+- **`layout/TabbedPage`** é a rota-mãe de cada par: título, abas (`ui/Tabs`) e a rota filha como painel. Não conhece o domínio; a tabela de rotas diz quais listas ficam juntas, e as pastas de `features/` não se importam por causa das abas. O título e o espaçamento externo são dela, não das listas.
+- **Filtros lembrados:** a query string de cada aba fica em memória enquanto o usuário está na página, sem `novo` nem `escritorio_id`. Sair da página ou trocar de Escritório a esquece. Nunca vai para `localStorage` ou `sessionStorage`, porque pode ter nome ou CPF (LGPD). A URL sempre vence (ADR-0012).
+- **Erros de renderização:** nas páginas com abas, o `RouteErrorBoundary` fica dentro do painel, e as abas continuam utilizáveis.

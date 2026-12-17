@@ -1,14 +1,20 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach } from 'vitest';
-import { CadastroCliente } from './CadastroCliente';
+import { NovoClienteModal } from './NovoClienteModal';
 import { ToastProvider } from '../../ui/Toast';
 
 const okJson = (o: unknown, status = 201) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
-describe('CadastroCliente — regression: optional fields must not cause 500', () => {
+const renderModal = (onSuccess = () => {}) => render(
+  <QueryClientProvider client={new QueryClient()}>
+    <ToastProvider><NovoClienteModal onSuccess={onSuccess} onCancel={() => {}} /></ToastProvider>
+  </QueryClientProvider>,
+);
+
+describe('NovoClienteModal — regression: optional fields must not cause 500', () => {
   beforeEach(() => {
     global.fetch = vi.fn(() =>
       Promise.resolve(
@@ -34,13 +40,8 @@ describe('CadastroCliente — regression: optional fields must not cause 500', (
   });
 
   test('envia POST com todos os campos opcionais preenchidos', async () => {
-    const onCreated = vi.fn();
-    render(
-      <MemoryRouter>
-        <CadastroCliente onCreated={onCreated} />
-      </MemoryRouter>,
-      { wrapper: ToastProvider },
-    );
+    const onSuccess = vi.fn();
+    renderModal(onSuccess);
 
     // Fill required fields (same as existing passing test)
     fireEvent.change(screen.getByLabelText(/Nome Completo/i), { target: { value: 'Ana' } });
@@ -53,18 +54,18 @@ describe('CadastroCliente — regression: optional fields must not cause 500', (
     fireEvent.change(screen.getByLabelText(/CEP/i), { target: { value: '60000000' } });
     fireEvent.change(screen.getByLabelText(/Estado Civil/i), { target: { value: 'Solteiro' } });
 
-    // Fill optional fields using id selectors (known from component)
-    fireEvent.change(document.getElementById('telefone')!, { target: { value: '(85) 98765-4321' } });
-    fireEvent.change(document.getElementById('email')!, { target: { value: 'ana@exemplo.com' } });
-    fireEvent.change(document.getElementById('profissao')!, { target: { value: 'Advogada' } });
-    fireEvent.change(document.getElementById('ctps')!, { target: { value: '12.345.678-9' } });
-    fireEvent.change(document.getElementById('serie')!, { target: { value: '1234' } });
-    fireEvent.change(document.getElementById('pis_pasep')!, { target: { value: '123.456.789-00' } });
-    fireEvent.change(document.getElementById('rg')!, { target: { value: '12.345.678' } });
-    fireEvent.change(document.getElementById('orgao')!, { target: { value: 'SSP' } });
-    fireEvent.change(document.getElementById('observacao')!, { target: { value: 'Cliente novo' } });
+    // Fill optional fields
+    fireEvent.change(screen.getByRole('textbox', { name: 'Telefone' }), { target: { value: '(85) 98765-4321' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'ana@exemplo.com' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Profissão' }), { target: { value: 'Advogada' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'CTPS' }), { target: { value: '12.345.678-9' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Série' }), { target: { value: '1234' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'PIS/PASEP' }), { target: { value: '123.456.789-00' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'RG' }), { target: { value: '12.345.678' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Órgão' }), { target: { value: 'SSP' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Observações' }), { target: { value: 'Cliente novo' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Cadastrar Cliente/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
     const [url, init] = (global.fetch as any).mock.calls[0];
     expect(url).toBe('/clientes');
@@ -81,6 +82,6 @@ describe('CadastroCliente — regression: optional fields must not cause 500', (
     expect(body.rg).toMatch(/\d/);
     expect(body.orgao).toBe('SSP');
     expect(body.observacao).toBe('Cliente novo');
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'c9' })));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
   });
 });

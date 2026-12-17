@@ -253,6 +253,7 @@ classDiagram
 - **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação.
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9).
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
+- **Partes** é o nome da tela que reúne os **Clientes** e os **Reclamados** de um Escritório, cada um na sua aba. É só um nome de tela: não é entidade, e Cliente e Reclamado continuam cadastros separados.
 - **Seção** é um par título + corpo em texto formatado, escrito pelo **Escritório**, que um **Documento do Escritório** imprime depois dos seus blocos fixos. Cada Escritório tem **uma lista ordenada de Seções por Documento**. O título é opcional: com título, a Seção sai como "N - TÍTULO" (maiúsculas, numeração automática pela posição, continuando a numeração fixa do Documento); sem título, sai só o corpo e não consome número. Corpo vazio imprime só o título; Seção sem título e sem corpo não existe. _Evitar_: cláusula, bloco de texto, texto do Escritório.
 - **Texto formatado** é o conteúdo de um corpo de Seção (e do **Contratado**): parágrafos com alinhamento, negrito, itálico, sublinhado, tachado, realce, tamanhos e cores de um conjunto fixo, listas, tabelas simples e quebra de página. Não tem campos variáveis: sai impresso como escrito.
 - **Documento do Escritório** é um dos três relatórios cujo conteúdo livre vem das Seções do Escritório: **Declaração de Hipossuficiência**, **Procuração por Cliente** e **Contrato por Cliente**.
@@ -596,8 +597,8 @@ Entidades subordinadas: `MovimentoProcessual`, `Cpf`, `Cnpj`, `Observacao`, `Num
 ## 9. Questões em aberto
 
 - **Escritório “Escritório Principal”** — será criado automaticamente no primeiro `create-admin` e associado a todos os registros existentes na migration (Q19).
-- **Como o backend sabe o "escritório ativo"?** — escopo na URL (`/escritorios/{escritorioId}/...`) com validação de membership por request (Q16-a).
-- **`logs_acesso` ganha `escritorioId`?** — Sim; nulo apenas em operações globais de admin (criar escritório, gerenciar usuários) (Q17).
+- **Como o backend sabe o "escritório ativo"?** — pelo parâmetro de query `escritorio_id`, conferido com os Vínculos do usuário a cada requisição; sem o parâmetro, vale o Vínculo mais antigo (emenda de 2026-12-17 ao ADR-0008).
+- **`logs_acesso` ganha `escritorioId`?** — Sim; guarda o Escritório ativo da requisição. Nulo em operações globais de admin (criar escritório, gerenciar usuários) (Q17), em requisições de quem não tem Vínculo e nas recusadas pelo `escritorio_id` (o id recusado não é registrado; ADR-0008, emenda de 2026-12-17).
 - **Admin vê quais escritórios?** — Apenas os que criou (Q18-a); não vê escritórios de outros admins.
 - **RBAC por escritório** — será implementado via middleware FastAPI com `require_vinculo(escritorio_id, role)` (Q16-a).
 - **Como o admin-advogado se autovincula?** — via endpoint `/vinculos` com OAB preenchida; sem OAB, criação falha.

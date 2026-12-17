@@ -49,6 +49,7 @@ from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import (
     current_user, middleware_log, require_vinculo_role, require_role, require_vinculo,
+    resolve_escritorio_ativo,
 )
 from apps.api.src.models.processo import Processo
 from apps.api.src.middleware.lgpd_audit import LGPDAuditMiddleware
@@ -724,22 +725,6 @@ def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(g
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
     return {"status": "deletado"}
 
-@app.post("/escritorios/{id}/ativar", dependencies=[Depends(current_user)])
-def ativar_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    """Marca o escritório como ativo para a sessão (cookie HttpOnly)."""
-    if get_escritorio(db, id) is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
-    if not _membro_ou_admin(user, id, db):
-        raise HTTPException(status_code=403, detail="sem acesso ao escritorio")
-    resp = JSONResponse({"status": "ativado", "escritorio_id": id})
-    resp.set_cookie(
-        "active_escritorio_id", id,
-        httponly=True, samesite="strict",
-        secure=(os.getenv("COOKIE_SECURE", "true").lower() != "false"),
-        max_age=28800, path="/",
-    )
-    return resp
-
 @app.post("/auth/login")
 def auth_login(payload: dict, response: JSONResponse = None, db: Session = Depends(get_db)):
     login = str(payload.get("login", "") or "")
@@ -791,12 +776,11 @@ def me(request: Request, db: Session = Depends(get_db)):
         payload = decode_token(cookie)
     except Exception:
         raise HTTPException(status_code=401, detail="token invalido")
-    from apps.api.src.auth.dependencies import _resolve_escritorio_id
     from uuid import UUID
     u = db.get(_UserModel, UUID(payload["sub"]))
     if not u:
         raise HTTPException(status_code=401, detail="usuario nao encontrado")
-    escritorio_id = _resolve_escritorio_id(db, u.user_id)
+    escritorio_id = resolve_escritorio_ativo(db, request, u.user_id)
     return {
         "sub": payload["sub"],
         "nome": payload["nome"],

@@ -23,7 +23,8 @@ type FetchCall = [string, RequestInit?];
 /** Backend falso e mutável: o PUT/DELETE do logo troca o Escritório que o GET devolve. */
 const fakeBackend = (inicial: object, logo: (init?: RequestInit) => { status: number; escritorio?: object; detail?: string }) => {
   let atual = inicial;
-  return vi.fn(async (url: string, init?: RequestInit) => {
+  return vi.fn(async (pedido: string, init?: RequestInit) => {
+    const [url] = pedido.split('?');
     if (url === '/vinculos/me') {
       return okJson({
         status: 'listado',
@@ -43,7 +44,7 @@ const fakeBackend = (inicial: object, logo: (init?: RequestInit) => { status: nu
 
 const getsDoEscritorio = (fetchMock: ReturnType<typeof fakeBackend>) =>
   (fetchMock.mock.calls as unknown as FetchCall[]).filter(
-    ([url, init]) => url === '/escritorios/esc-1' && (init?.method ?? 'GET') === 'GET',
+    ([url, init]) => url.split('?')[0] === '/escritorios/esc-1' && (init?.method ?? 'GET') === 'GET',
   ).length;
 
 const renderComSidebar = (escritorio: { logo_url: string | null; updated_at: string }) =>
@@ -74,7 +75,6 @@ const enviar = async () => {
 
 describe('EscritorioLogo — sidebar acompanha sem recarregar', () => {
   beforeEach(() => {
-    document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     vi.mocked(useAuth).mockReturnValue({
       user: { user_id: 'u1', nome: 'Ana', role: 'admin' }, isAuthenticated: true, loading: false,
       logoutError: null, login: vi.fn(), logout: vi.fn(),

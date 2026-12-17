@@ -1,9 +1,13 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { controlClass } from '../../fields';
+import { canAddRecord } from '../auth/permissions';
+import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
+import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
+import { NovoReclamadoModal } from './NovoReclamadoModal';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -38,6 +42,9 @@ const documento = (r: ReclamadoListItem) => (r.tipo === 'pj' ? r.cnpj : r.cpf) ?
 export const ReclamadoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/reclamados', filters: FILTERS, selectRows: selectReclamados });
+  const { user } = useAuth();
+  const canAdd = canAddRecord(user);
+  const [novoAberto, setNovoAberto] = useNovoParam();
 
   // Reclamado cujo relatório está sendo gerado agora; um por vez.
   const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
@@ -83,11 +90,6 @@ export const ReclamadoList: React.FC = () => {
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-primary">Reclamados</h1>
-        <p className="text-sm text-muted">Pessoas físicas e jurídicas reclamadas nos processos do escritório.</p>
-      </div>
-
       {/* Tipo aplica na hora; os campos de texto, após a pausa de digitação. */}
       <form {...list.filterFormProps} className="flex flex-wrap items-end gap-4" aria-label="Filtros">
         <label className="text-sm font-medium text-secondary flex flex-col">Tipo
@@ -104,6 +106,12 @@ export const ReclamadoList: React.FC = () => {
         <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
+      {canAdd && (
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Reclamado</Button>
+        </div>
+      )}
+
       {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}
 
       <DataTable
@@ -117,6 +125,10 @@ export const ReclamadoList: React.FC = () => {
         emptyState={<EmptyState title="Nenhum reclamado encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
+
+      {canAdd && novoAberto && (
+        <NovoReclamadoModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />
+      )}
     </section>
   );
 };

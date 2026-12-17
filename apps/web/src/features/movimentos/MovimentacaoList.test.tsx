@@ -98,14 +98,14 @@ afterEach(() => {
 });
 
 describe('MovimentacaoList', () => {
-  test('advogado abre Movimentações pelo link da barra lateral', async () => {
+  test('advogado abre Movimentações pela aba de Processos', async () => {
     render(
       <MemoryRouter initialEntries={['/dashboard']}>
         <App />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole('link', { name: 'Movimentações' }));
-    expect(await screen.findByRole('heading', { name: 'Movimentações' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('link', { name: 'Processos' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Movimentações' }));
     expect(await screen.findByText('Sentença')).toBeInTheDocument();
   });
 

@@ -7,24 +7,21 @@ import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
 import type { UserOut } from './useUsers';
 import { apiErrorMessage, apiFetch } from '../../lib/api';
-import { UFS } from '../../types/api';
+import { VINCULO_PAPEL_OPTIONS } from '../../lib/format';
+import { UF_OPTIONS } from '../../types/api';
 import { Field, SelectField } from '../../fields';
 import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
-import { useCurrentOffice, type Office, type Vinculo } from '../../contexts/OfficeContext';
+import type { Vinculo } from '../../contexts/OfficeContext';
 import { validarSenhaPolitica } from '../../lib/validators';
+import { useActiveOffice, type ActiveOffice } from './activeOffice';
 import { SenhaPolicyChecklist } from './SenhaPolicyChecklist';
 
 type Role = UserOut['role'];
 interface FormValues { login: string; nome: string; role: Role; password: string; oab_numero: string; oab_uf: string }
 const VAZIO: FormValues = { login: '', nome: '', role: 'advogado', password: '', oab_numero: '', oab_uf: '' };
-const UF_OPTIONS = UFS.map((uf) => ({ value: uf, label: uf }));
-const ROLE_OPTIONS: { value: Role; label: string }[] = [
-  { value: 'advogado', label: 'advogado' },
-  { value: 'assistente', label: 'assistente' },
-  { value: 'admin', label: 'admin' },
-];
+const ROLE_OPTIONS: { value: Role; label: string }[] = [...VINCULO_PAPEL_OPTIONS, { value: 'admin', label: 'Admin' }];
 
 /** Resposta do POST /users: o usuário criado e o vínculo feito junto (ou null). */
 interface UserCriado extends UserOut { vinculo: Vinculo | null }
@@ -41,43 +38,43 @@ interface UserCreateBody {
 }
 
 /** Corpo do POST /users: o papel advogado/assistente leva o escritório atual, se houver. */
-const criarBody = (values: FormValues, office: Office | null): UserCreateBody => {
+const criarBody = (values: FormValues, office: ActiveOffice | null): UserCreateBody => {
   const body: UserCreateBody = { login: values.login, nome: values.nome, role: values.role, password: values.password };
-  if (office && values.role !== 'admin') body.escritorio_id = office.escritorio_id;
+  if (office && values.role !== 'admin') body.escritorio_id = office.id;
   if (values.role === 'advogado') { body.oab_numero = values.oab_numero; body.oab_uf = values.oab_uf; }
   return body;
 };
 
 /** Diz, no formulário, onde o novo usuário vai ficar. */
-const notaVinculo = (role: Role, office: Office | null) => {
+const notaVinculo = (role: Role, office: ActiveOffice | null) => {
   if (role === 'admin') return 'O usuário será criado sem vínculo. Administradores não recebem vínculo.';
   if (!office) return 'Sem escritório ativo: o usuário será criado sem vínculo.';
-  return `O usuário será vinculado ao escritório ${office.nome_fantasia}.`;
+  return `O usuário será vinculado ao escritório ${office.name ?? 'ativo'}.`;
 };
 
 const FORM_ID = 'novo-usuario-form';
 
 export interface NovoUsuarioModalProps {
-  /** Chamado depois que o Usuário foi criado; quem abre o modal recarrega as listas. */
-  onSuccess: () => void;
+  /** Chamado depois que o Usuário foi criado, com o Vínculo feito junto (ou null); quem abre o modal recarrega as listas. */
+  onSuccess: (vinculo: Vinculo | null) => void;
   /** Chamado quando o admin fecha o modal sem salvar. */
   onCancel: () => void;
 }
 
 export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, onCancel }) => {
   const toast = useToast();
-  const { currentOffice } = useCurrentOffice();
+  const activeOffice = useActiveOffice();
   const [apiError, setApiError] = useState<string | null>(null);
   const form = useForm<FormValues>({ defaultValues: VAZIO });
   const { handleSubmit, control } = form;
   const role = useWatch({ control, name: 'role' });
 
   const criar = useMutation({
-    mutationFn: ({ values, office }: { values: FormValues; office: Office | null }) =>
+    mutationFn: ({ values, office }: { values: FormValues; office: ActiveOffice | null }) =>
       apiFetch<UserCriado>('/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(criarBody(values, office)) }),
     onSuccess: (r, { office }) => {
-      toast.success(r?.vinculo && office ? `Usuário criado e vinculado a ${office.nome_fantasia}.` : 'Usuário criado.');
-      onSuccess();
+      toast.success(r?.vinculo && office ? `Usuário criado e vinculado ${office.name ? `a ${office.name}` : 'ao escritório ativo'}.` : 'Usuário criado.');
+      onSuccess(r?.vinculo ?? null);
     },
     onError: (e) => setApiError(apiErrorMessage(e, 'Erro ao cadastrar usuário.')),
   });
@@ -91,7 +88,7 @@ export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, o
 
   const onSubmit = (values: FormValues) => {
     if (busy) return;
-    criar.mutate({ values, office: currentOffice });
+    criar.mutate({ values, office: activeOffice });
   };
 
   return (
@@ -124,7 +121,7 @@ export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ onSuccess, o
               </>
             )}
           </div>
-          <p className="text-sm text-muted">{notaVinculo(role, currentOffice)}</p>
+          <p className="text-sm text-muted">{notaVinculo(role, activeOffice)}</p>
           {apiError && <p role="alert" className="text-error text-sm">{apiError}</p>}
         </form>
       </FormProvider>
