@@ -2,17 +2,26 @@
 escritorio-secoes-dos-documentos, seção API).
 
 O PUT troca a lista inteira; `contratado` (CONTRATADO em texto formatado) só
-vale para o Contrato, regra conferida na rota, que conhece o documento.
+vale para o documento que o tem (`DocumentoEscritorio.tem_contratado`), regra
+conferida por `check_documento`, já que o documento vem do caminho.
 """
 import json
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
+from apps.api.src.models.escritorio import DocumentoEscritorio
 from apps.api.src.services import texto_formatado
 
 MAX_SECOES = 50
 MAX_TITULO = 200
 MAX_CORPO_BYTES = 200 * 1024
+
+
+class ContratadoForaDoContrato(ValueError):
+    """`contratado` enviado para um documento sem CONTRATADO; a mensagem é a que a API devolve."""
+
+    def __init__(self) -> None:
+        super().__init__("contratado só é aceito no documento contrato")
 
 
 def _corpo_valido(corpo: dict | None, nome: str) -> dict | None:
@@ -68,3 +77,8 @@ class DocumentoEscritorioSchema(BaseModel):
     @classmethod
     def contratado_valido(cls, v: dict | None) -> dict | None:
         return _corpo_valido(v, "contratado")
+
+    def check_documento(self, documento: DocumentoEscritorio) -> None:
+        """Levanta `ContratadoForaDoContrato` se `contratado` veio para documento sem CONTRATADO."""
+        if not documento.tem_contratado and "contratado" in self.model_fields_set:
+            raise ContratadoForaDoContrato()

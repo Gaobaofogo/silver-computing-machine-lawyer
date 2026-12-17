@@ -71,6 +71,11 @@ class DocumentoEscritorio(str, Enum):
         """Nome do documento no caminho da API (`declaracao-hipossuficiencia`, ...)."""
         return self.value.replace("_", "-")
 
+    @property
+    def tem_contratado(self) -> bool:
+        """Só o Contrato tem o CONTRATADO (texto formatado no Escritório)."""
+        return self is DocumentoEscritorio.CONTRATO
+
     @classmethod
     def from_slug(cls, slug: str) -> "DocumentoEscritorio | None":
         """Documento pelo nome do caminho da API; None se desconhecido."""
