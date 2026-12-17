@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './features/auth/useAuth';
 import { OfficeProvider, useCurrentOffice } from './contexts/OfficeContext';
 import { RequireRole } from './layout/RequireRole';
@@ -7,8 +7,6 @@ import { ConfirmProvider } from './ui/useConfirm';
 import { Sidebar } from './layout/Sidebar';
 import { LoginForm } from './features/auth/LoginForm';
 import { ProcessoDetalhe } from './features/processos/ProcessoDetalhe';
-import { CadastroCliente } from './features/clientes/CadastroCliente';
-import { CadastroReclamado } from './features/reclamados/CadastroReclamado';
 import { ClienteDetalhe } from './features/clientes/ClienteDetalhe';
 import { ReclamadoDetalhe } from './features/reclamados/ReclamadoDetalhe';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -29,16 +27,6 @@ import Dashboard from './features/dashboard/Dashboard';
 import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
 import { ToastProvider } from './ui/Toast';
 
-const CadastroClientePage: React.FC = () => {
-  const navigate = useNavigate();
-  return <section className="p-6"><CadastroCliente onCreated={(c) => navigate(`/clientes/${c.cliente_id}`)} /></section>;
-};
-
-const CadastroReclamadoPage: React.FC = () => {
-  const navigate = useNavigate();
-  return <section className="p-6"><CadastroReclamado onCreated={(r) => navigate(`/reclamados/${r.reclamado_id}`)} /></section>;
-};
-
 const ClienteDetalhePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   if (!id) return <Navigate to="/processos" replace />;
@@ -55,6 +43,14 @@ const ReclamadoDetalhePage: React.FC = () => {
 const RelatoriosRedirect: React.FC = () => {
   const { search } = useLocation();
   return <Navigate to={{ pathname: '/processos', search }} replace />;
+};
+
+// The old form pages are now a dialog over the list, opened by ?novo=1.
+const NovoRedirect: React.FC<{ to: string }> = ({ to }) => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set('novo', '1');
+  return <Navigate to={{ pathname: to, search: params.toString() }} replace />;
 };
 
 const ProcessoDetalhePage: React.FC = () => {
@@ -89,10 +85,10 @@ function App() {
                 <Route path="/processos/:id" element={<ProcessoDetalhePage />} />
                 <Route path="/movimentacoes" element={<MovimentacaoList />} />
                 <Route path="/clientes" element={<ClienteList />} />
-                <Route path="/clientes/novo" element={<RequireRole roles={['admin', 'advogado']}><CadastroClientePage /></RequireRole>} />
+                <Route path="/clientes/novo" element={<NovoRedirect to="/clientes" />} />
                 <Route path="/clientes/:id" element={<ClienteDetalhePage />} />
                 <Route path="/reclamados" element={<ReclamadoList />} />
-                <Route path="/reclamados/novo" element={<RequireRole roles={['admin', 'advogado']}><CadastroReclamadoPage /></RequireRole>} />
+                <Route path="/reclamados/novo" element={<NovoRedirect to="/reclamados" />} />
                 <Route path="/reclamados/:id" element={<ReclamadoDetalhePage />} />
                 <Route path="/admin/auditoria" element={<RequireRole roles={['admin']}><AdminAuditoria /></RequireRole>} />
                 <Route path="/admin/usuarios" element={<RequireRole roles={['admin']}><AdminUsuarios /></RequireRole>} />
