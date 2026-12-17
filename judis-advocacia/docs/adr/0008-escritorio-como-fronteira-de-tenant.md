@@ -47,3 +47,17 @@ Durante a entrevista (`grill-with-docs`) e revisão do modelo de domínio (`doma
 Status de implementação (2026-11-12): modelos `Escritorio`, `VinculoEscritorio`, campos `escritorio_id` em `Cliente`, `Processo`, `Reclamado`; commit com criação de rotas `/escritorios` e `/vinculos`; `logs_acesso.escritorio_id`; `require_vinculo` como dependency; testes de integração cobrindo CRUD de Escritório e Vínculo.
 
 **Correção (2026-11-16, issue mvp-gaps 05):** o item "escopo na URL" declarado acima **não corresponde ao código**. As rotas de negócio são flat (`/processos`, `/clientes`, `/reclamados`, `/movimentos`); o isolamento de tenant é resolvido do vínculo do usuário logado (variante a, `require_vinculo` + `escritorio_id` do vínculo mais antigo), não do prefixo `/escritorios/{id}/...`. O escopo na URL fica para evolução futura (fora do MVP).
+
+## Emenda (2026-12-17): Escritório ativo pelo parâmetro `escritorio_id`
+
+Spec `docs/specs/unificar-paginas.md`. Substitui a correção de 2026-11-16, em que o tenant era sempre o do Vínculo mais antigo. As rotas de negócio continuam flat.
+
+- O **Escritório ativo** de uma requisição vem do parâmetro de query `escritorio_id`, conferido com os Vínculos do usuário logado a cada requisição:
+  1. Parâmetro presente e o User tem Vínculo nesse Escritório: é ele.
+  2. Parâmetro presente, mas malformado, desconhecido ou de um Escritório sem Vínculo: **nenhum** Escritório ativo. Nunca se usa outro no lugar.
+  3. Parâmetro ausente: o do Vínculo mais antigo.
+- No caso 2 as rotas de negócio respondem o mesmo 403 `sem vínculo com o escritório`, sem revelar quais Escritórios existem. As rotas globais de admin não dependem do Escritório ativo.
+- Ser responsável pelo Escritório ou admin global não basta para ativá-lo: é preciso o Vínculo (§6).
+- O papel exigido para emitir Contrato e Procuração é o do Vínculo no Escritório ativo.
+- `logs_acesso.escritorio_id` guarda o Escritório ativo e fica vazio nas requisições recusadas (caso 2), além das feitas por quem não tem Vínculo. O id recusado não é registrado.
+- Uma única função, `auth/dependencies.py::resolve_escritorio_ativo`, aplica a regra para `current_user`, a auditoria e `GET /me`.
