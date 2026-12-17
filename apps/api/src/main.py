@@ -916,7 +916,7 @@ def relatorio_procuracao(
             detail="Não foi possível decifrar os dados sensíveis do cliente",
         )
     pdf_bytes = generate_procuracao_por_cliente(
-        timbre, outorgante, escritorio.outorgado, _agora_fortaleza(),
+        timbre, outorgante, build_secoes(escritorio, "procuracao"), _agora_fortaleza(),
     )
 
     return _pdf_attachment(pdf_bytes, f"procuracao_por_cliente_{cliente_uuid}.pdf")

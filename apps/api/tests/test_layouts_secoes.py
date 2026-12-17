@@ -54,3 +54,14 @@ def test_contrato_numera_as_secoes_pela_posicao_a_partir_de_3():
     assert "4 - HONORÁRIOS" in linhas
     assert linhas.index("3 - FORO") < linhas.index("Comarca de Mossoró.") \
         < linhas.index("4 - HONORÁRIOS") < linhas.index("Trinta por cento.")
+
+
+def test_procuracao_numera_as_secoes_pela_posicao_a_partir_de_2():
+    pdf = generate_procuracao_por_cliente(TIMBRE, CLIENTE, [
+        Secao("Poderes", ["Poderes da cláusula ad judicia."]),
+        Secao("Outorgado", ["Dra. Ana Souza, OAB/RN 1.851."]),
+    ], AGORA)
+
+    linhas = _linhas(pdf)
+    assert linhas.index("2 - PODERES") < linhas.index("Poderes da cláusula ad judicia.") \
+        < linhas.index("3 - OUTORGADO") < linhas.index("Dra. Ana Souza, OAB/RN 1.851.")

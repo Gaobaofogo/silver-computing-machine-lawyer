@@ -7,11 +7,12 @@ As peças comuns (timbre, ficha, rodapé, paginação, fontes, DTOs) vêm de
 `access_report`.
 
 `generate_procuracao_por_cliente` recebe dados já formatados e decifrados:
-nunca vê o modelo ORM nem texto cifrado. O corpo do "2 - OUTORGADO" é o texto
-`outorgado` do Escritório, impresso como está (um parágrafo por linha), e
-nada mais: sem parágrafo de acordo nem poderes fixos (spec
-`procuracao-sem-textos-fixos`).
+nunca vê o modelo ORM nem texto cifrado. Depois do outorgante vêm só as
+Seções do Escritório, numeradas a partir de 2 (spec
+`escritorio-secoes-dos-documentos`): sem parágrafo de acordo nem poderes
+fixos (spec `procuracao-sem-textos-fixos`).
 """
+from collections.abc import Sequence
 from datetime import datetime
 from functools import partial
 from xml.sax.saxutils import escape
@@ -30,14 +31,16 @@ from apps.api.src.services.access_report import (
     FieldStyle,
     Flow,
     Page,
+    Secao,
+    SecaoStyle,
     TimbreEscritorio,
     draw_cliente_block,
     draw_footer,
     draw_letterhead,
+    draw_secoes,
     draw_spaced_title,
     render_pdf,
     select_fonts,
-    text_paragraphs,
 )
 
 __all__ = ["CARLITO_FONT_DIR", "generate_procuracao_por_cliente"]
@@ -45,7 +48,6 @@ __all__ = ["CARLITO_FONT_DIR", "generate_procuracao_por_cliente"]
 # --- Textos fixos: só títulos e local da data (palavra por palavra do Access) --
 TITLE = "PROCURAÇÃO"
 OUTORGANTE_HEADING = "1 - OUTORGANTE"
-OUTORGADO_HEADING = "2 - OUTORGADO"
 PLACE = "Mossoró - RN"
 
 # --- Geometria (pontos, y = linha base a partir do topo) ---------------------
@@ -57,19 +59,24 @@ _OUTORGANTE_X, _OUTORGANTE_Y = 49, 191
 _LABEL_ROWS_Y = (209, 241, 273)
 _FIELD_STYLE = FieldStyle(label_to_value=14.5, value_leading=12.5, value_to_next_label=17.5)
 
-# Corpo do "2 - OUTORGADO".
+# Régua 2 e Seções do Escritório (a 1ª no mesmo bloco da régua).
 _AUTHOR_TO_RULE = 19  # última linha das Observações → régua 2
 _RULE_TO_HEADING = 17
-_OUTORGADO_X = 50
-_HEADING_TO_BODY = 17
 _BODY_X, _BODY_RIGHT = 50, 557
 _BODY_WIDTH = _BODY_RIGHT - _BODY_X
 _BODY_SIZE = 9.7
 # Medidos na imagem do corpo no PDF de referência: entrelinha ≈ 11,8 pt; ≈ 6 pt
 # extras entre parágrafos; a data fica ≈ 40 pt abaixo da última linha base do
-# corpo (o texto do outorgado, ou o título "2 - OUTORGADO" quando ele é vazio).
+# corpo (o da última Seção, ou seu título quando ela não tem corpo).
 _BODY_LEADING = 11.8
 _PARAGRAPH_GAP = 6
+_SECOES = SecaoStyle(
+    heading_x=50, heading_size=_HEADING_SIZE,
+    heading_to_body=17,
+    paragraph_gap=_BODY_LEADING + _PARAGRAPH_GAP,
+    secao_gap=23.5,  # sem medida no Access (só havia uma Seção): a mesma do Contrato
+    first_number=2,
+)
 
 _DATE_SIZE = _SIGNER_SIZE = 9
 _BODY_TO_DATE = 40
@@ -103,7 +110,7 @@ def _body_paragraph(p: Page, markup: str) -> BaselineParagraph:
     )
 
 
-def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
+def _draw(p: Page, timbre, outorgante, secoes, generated_at, total) -> int:
     """Desenha o documento inteiro; devolve o número de páginas usadas."""
     draw_letterhead(p, timbre)
     _title(p)
@@ -114,15 +121,11 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
         draw_title=_title, draw_footer=_footer,
     )
 
-    # Régua 2 + "2 - OUTORGADO" + texto do Escritório; sem texto, só a régua e o título.
-    def outorgado_heading(y):
-        p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH)
-        p.text(_OUTORGADO_X, y + _RULE_TO_HEADING, OUTORGADO_HEADING,
-               p.regular, _HEADING_SIZE, LABEL_GREY)
-
-    flow.section(_AUTHOR_TO_RULE, outorgado_heading, _RULE_TO_HEADING + _HEADING_TO_BODY,
-                 [_body_paragraph(p, escape(t)) for t in text_paragraphs(outorgado)],
-                 _BODY_LEADING + _PARAGRAPH_GAP, empty_depth=_RULE_TO_HEADING)
+    # Régua 2 + Seções do Escritório; a régua vai no bloco da 1ª Seção.
+    draw_secoes(flow, secoes, _SECOES, lambda t: _body_paragraph(p, escape(t)),
+                gap=_AUTHOR_TO_RULE,
+                lead=lambda y: p.rule(LEFT_MARGIN, RIGHT_MARGIN, y, THIN_RULE_WIDTH),
+                lead_depth=_RULE_TO_HEADING)
 
     date_line = f"{PLACE}, {generated_at.strftime(_DATE_FORMAT)}"
     flow.block(_BODY_TO_DATE, 0,
@@ -140,13 +143,13 @@ def _draw(p: Page, timbre, outorgante, outorgado, generated_at, total) -> int:
 
 
 def generate_procuracao_por_cliente(
-    timbre: TimbreEscritorio, outorgante: DadosCliente, outorgado: str | None,
+    timbre: TimbreEscritorio, outorgante: DadosCliente, secoes: Sequence[Secao],
     generated_at: datetime,
 ) -> bytes:
-    """Timbre + outorgante + texto do outorgado (do Escritório) + data/hora (com fuso) → bytes do PDF."""
+    """Timbre + outorgante + Seções do Escritório + data/hora (com fuso) → bytes do PDF."""
     # CARLITO_FONT_DIR lido aqui (e não no import) para poder ser trocado em teste.
     fonts = select_fonts(CARLITO_FONT_DIR)
     return render_pdf(
         "Procuração", fonts,
-        lambda p, total: _draw(p, timbre, outorgante, outorgado, generated_at, total),
+        lambda p, total: _draw(p, timbre, outorgante, secoes, generated_at, total),
     )
