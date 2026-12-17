@@ -1,4 +1,4 @@
-"""Semeia as Seções de um Escritório a partir dos textos simples de antes.
+"""Semeia as Seções de um Escritório a partir de textos simples, uma kwarg por texto.
 
 Mesmas regras da cópia da migração 0006 (spec escritorio-secoes-dos-documentos,
 seção Migration): Declaração só se preenchida, Procuração sempre "OUTORGADO",
