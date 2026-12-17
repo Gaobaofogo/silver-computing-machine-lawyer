@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { vi, beforeEach } from 'vitest';
-import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminVinculos } from './AdminVinculos';
 import { ToastProvider } from '../../ui/Toast';
@@ -71,6 +71,28 @@ const renderIt = () => render(
     </ToastProvider>
   </QueryClientProvider>
 );
+
+// Abre a lista depois de outra página, com um botão que volta no histórico.
+const renderAfterHome = (url: string) => {
+  const Back: React.FC = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Voltar</button>;
+  };
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <ToastProvider>
+        <ConfirmProvider>
+          <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+            <Routes>
+              <Route path="/inicio" element={<div>inicio-page</div>} />
+              <Route path="/admin/vinculos" element={<><AdminVinculos /><Rota /><Back /></>} />
+            </Routes>
+          </MemoryRouter>
+        </ConfirmProvider>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+};
 
 const tabela = () => screen.getByRole('table', { name: 'Vínculos' });
 const linhas = () => within(tabela()).getAllByRole('row').slice(1);
@@ -254,5 +276,43 @@ describe('AdminVinculos', () => {
 
     fireEvent.change(screen.getByLabelText('Filtrar por papel'), { target: { value: '' } });
     await waitFor(() => expect(linhas()).toHaveLength(2));
+  });
+
+  test('Limpar filtros fica visível e habilitado mesmo sem filtro', async () => {
+    renderIt();
+    await findLinha('outra.pessoa');
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeEnabled();
+  });
+
+  test('Limpar filtros volta Filtrar por papel para Todos, mostra todos os vínculos e tira role e page da URL', async () => {
+    renderAfterHome('/admin/vinculos?role=assistente&page=2');
+    await waitFor(() => expect(screen.getByText('Gestão de Vínculos')).toBeInTheDocument());
+    expect(screen.getByLabelText('Filtrar por papel')).toHaveDisplayValue('assistente');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByLabelText('Filtrar por papel')).toHaveDisplayValue('Todos');
+    await waitFor(() => expect(linhas()).toHaveLength(2));
+    expect(screen.getByRole('status', { name: 'rota' })).toHaveTextContent(/ \/admin\/vinculos$/);
+  });
+
+  test('Limpar filtros troca a entrada do histórico: Voltar sai da lista', async () => {
+    renderAfterHome('/admin/vinculos?role=assistente');
+    await findLinha('outra.pessoa');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'rota' })).toHaveTextContent(/ \/admin\/vinculos$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+  });
+
+  test('Limpar filtros mantém o que foi digitado em Vincular e não envia vínculo', async () => {
+    renderAfterHome('/admin/vinculos?role=assistente');
+    await findLinha('outra.pessoa');
+    fireEvent.change(screen.getByLabelText(/login do usuário/i), { target: { value: 'test.login' } });
+    fireEvent.change(screen.getByLabelText(/^Papel/), { target: { value: 'assistente' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await waitFor(() => expect(linhas()).toHaveLength(2));
+    expect(screen.getByLabelText(/login do usuário/i)).toHaveValue('test.login');
+    expect(screen.getByLabelText(/^Papel/)).toHaveValue('assistente');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(postVinculos()).toHaveLength(0);
   });
 });

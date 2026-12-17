@@ -8,6 +8,7 @@ import { useUsers } from './useUsers';
 import { useCurrentOffice } from '../../contexts/OfficeContext';
 import { controlClass, Field, SelectField } from '../../fields';
 import { Button } from '../../ui/Button';
+import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { useToast } from '../../ui/Toast';
@@ -194,13 +195,17 @@ export const AdminVinculos: React.FC = () => {
         </form>
       </FormProvider>
 
-      <label className="flex flex-col text-sm font-medium text-muted max-w-xs">Filtrar por papel
-        <select className={controlClass} value={list.filters.role}
-                onChange={(e) => list.setFilters({ role: e.target.value }, { replace: true })}>
-          <option value="">Todos</option>
-          {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </label>
+      {/* Fora do formulário "Vincular": limpar o filtro nunca envia nem apaga o que foi digitado ali. */}
+      <div className="flex flex-wrap gap-2 items-end">
+        <label className="flex flex-col text-sm font-medium text-muted max-w-xs">Filtrar por papel
+          <select className={controlClass} value={list.filters.role}
+                  onChange={(e) => list.setFilters({ role: e.target.value }, { replace: true })}>
+            <option value="">Todos</option>
+            {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
+        <ClearFiltersButton onClick={() => list.clearFilters({ replace: true })} />
+      </div>
 
       <DataTable
         ariaLabel="Vínculos"
