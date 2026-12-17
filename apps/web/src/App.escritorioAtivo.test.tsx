@@ -1,0 +1,353 @@
+/**
+ * Escritório ativo pelo endereço (spec unificar-paginas). Usa o App inteiro num
+ * endereço, com os providers reais; só o fetch é falso. Ana tem Vínculo em A
+ * (mais antigo, advogado) e em B (assistente), e cada Escritório tem linhas com
+ * nomes próprios, para denunciar dados do outro na tela.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
+import React from 'react';
+import App from './App';
+import { queryClient } from './lib/queryClient';
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const VINCULO_A = { vinculo_id: 'v-a', user_id: 'ana', escritorio_id: 'esc-a', role: 'advogado', created_at: '2024-01-01T00:00:00' };
+const VINCULO_B = { vinculo_id: 'v-b', user_id: 'ana', escritorio_id: 'esc-b', role: 'assistente', created_at: '2025-01-01T00:00:00' };
+const NOMES: Record<string, string> = { 'esc-a': 'Alfa', 'esc-b': 'Beta', 'esc-c': 'Gama' };
+/** Rotas pedidas antes de o Escritório ser conhecido: as únicas sem o parâmetro. */
+const SEM_ESCRITORIO = ['/auth/login', '/me', '/vinculos/me'];
+
+type Pedido = { method: string; path: string; params: URLSearchParams; escritorio: string | null };
+
+/** Quem está logado; `null` é sem sessão. */
+let usuario: string | null;
+let vinculos: Record<string, Array<Record<string, string>>>;
+let pedidos: Pedido[];
+/** Resposta de uma rota no lugar da padrão (ex.: demorada). */
+let responder: (pedido: Pedido, padrao: () => Response) => Response | Promise<Response>;
+
+const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestInit): Response => {
+  if (path === '/auth/login') {
+    usuario = (JSON.parse(String(init?.body)) as { login: string }).login;
+    return json(200, { status: 'ok' });
+  }
+  if (!usuario) return json(401, { detail: 'nao autenticado' });
+  if (path === '/me') return json(200, { sub: usuario, nome: usuario, role: 'advogado' });
+  if (path === '/vinculos/me') return json(200, { status: 'listado', vinculos: vinculos[usuario] });
+  const porId = /^\/escritorios\/([^/]+)$/.exec(path);
+  if (porId) {
+    return json(200, { status: 'ok', escritorio: { escritorio_id: porId[1], nome_fantasia: `Escritório ${NOMES[porId[1]]}`, razao_social: 'X', cnpj: '' } });
+  }
+  // Como a API: sem o parâmetro, o Vínculo mais antigo.
+  const nome = NOMES[escritorio ?? vinculos[usuario][0].escritorio_id];
+  if (path.startsWith('/reports/')) return new Response('%PDF', { status: 200, headers: { 'Content-Type': 'application/pdf' } });
+  if (method === 'POST') return json(201, { status: 'criado', processo: {} });
+  const total = 45; // três páginas
+  if (path === '/clientes') {
+    return json(200, { status: 'ok', total, clientes: [{ cliente_id: `c-${nome}`, nome_completo: `Cliente ${nome}`, cpf: '***', estado_civil: 'Solteiro', status: 'Ativo' }] });
+  }
+  if (path === '/reclamados') {
+    return json(200, { status: 'ok', total, reclamados: [{ reclamado_id: `r-${nome}`, tipo: 'pf', nome: `Reclamado ${nome}`, cpf: '***' }] });
+  }
+  if (path === '/processos') {
+    return json(200, { status: 'ok', total, processos: [{ processo_id: `p-${nome}`, numero_processo: `Processo ${nome}`, nome_cliente: `Cliente ${nome}`, nome_reclamado: `Reclamado ${nome}`, status: 'Ativo' }] });
+  }
+  if (path === '/movimentos') return json(200, { status: 'ok', total, movimentos: [] });
+  return json(404, { detail: 'não encontrado' });
+};
+
+beforeEach(() => {
+  usuario = 'ana';
+  vinculos = { ana: [VINCULO_A, VINCULO_B] };
+  pedidos = [];
+  responder = (_pedido, padrao) => padrao();
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://x');
+    const pedido: Pedido = {
+      method: init?.method ?? 'GET', path: url.pathname, params: url.searchParams,
+      escritorio: url.searchParams.get('escritorio_id'),
+    };
+    pedidos.push(pedido);
+    return responder(pedido, () => servidor(pedido, init));
+  }));
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); queryClient.clear(); });
+
+let endereco: string;
+let enderecos: string[];
+let navegar: NavigateFunction;
+const Sonda: React.FC = () => {
+  const { pathname, search } = useLocation();
+  endereco = pathname + search;
+  if (enderecos[enderecos.length - 1] !== endereco) enderecos.push(endereco);
+  navegar = useNavigate();
+  return null;
+};
+
+/** Abre o App no histórico dado (o último endereço é o atual). */
+const abrir = (...historico: string[]) => {
+  enderecos = [];
+  return render(<MemoryRouter initialEntries={historico}><App /><Sonda /></MemoryRouter>);
+};
+const voltar = () => act(() => navegar(-1));
+const seletor = () => screen.findByRole('combobox', { name: 'Selecionar escritório', hidden: true });
+const trocarPara = async (id: string) => fireEvent.change(await seletor(), { target: { value: id } });
+const pedidosDeNegocio = () => pedidos.filter((p) => !SEM_ESCRITORIO.includes(p.path));
+const escritoriosPedidos = () => [...new Set(pedidosDeNegocio().map((p) => p.escritorio))];
+
+describe('abrir um endereço sem o parâmetro', () => {
+  test('acrescenta o Escritório do Vínculo mais antigo, mantendo os outros parâmetros', async () => {
+    vinculos.ana = [VINCULO_B, VINCULO_A]; // a ordem da resposta não importa
+    abrir('/clientes?nome_completo=Ana&page=2');
+
+    expect(await screen.findByRole('cell', { name: 'Cliente Alfa' })).toBeInTheDocument();
+    expect(endereco).toBe('/clientes?nome_completo=Ana&page=2&escritorio_id=esc-a');
+    expect(await seletor()).toHaveValue('esc-a');
+    const lista = pedidos.filter((p) => p.path === '/clientes');
+    expect(lista).toHaveLength(1);
+    expect(lista[0].params.get('nome_completo')).toBe('Ana');
+    expect(lista[0].params.get('offset')).toBe('20');
+  });
+
+  test('não prende o Voltar', async () => {
+    abrir('/processos', '/clientes');
+    await screen.findByRole('cell', { name: 'Cliente Alfa' });
+
+    voltar();
+    expect(await screen.findByRole('heading', { name: 'Processos' })).toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=esc-a');
+  });
+});
+
+describe('abrir um endereço com o segundo Escritório', () => {
+  test('o seletor e o papel são os dele, e todo pedido o leva, inclusive os primeiros', async () => {
+    abrir('/clientes?escritorio_id=esc-b');
+
+    expect(await screen.findByRole('cell', { name: 'Cliente Beta' })).toBeInTheDocument();
+    expect(await seletor()).toHaveValue('esc-b');
+    expect(screen.getByText('Assistente')).toBeInTheDocument();
+    expect(screen.queryByText('Advogado')).not.toBeInTheDocument();
+    expect(enderecos).toEqual(['/clientes?escritorio_id=esc-b']);
+
+    expect(pedidosDeNegocio().map((p) => p.path)).toEqual(expect.arrayContaining(['/escritorios/esc-a', '/clientes']));
+    expect(escritoriosPedidos()).toEqual(['esc-b']);
+    const gerais = pedidos.filter((p) => SEM_ESCRITORIO.includes(p.path));
+    expect(gerais.map((p) => p.path)).toEqual(expect.arrayContaining(['/me', '/vinculos/me']));
+    expect(gerais.map((p) => p.escritorio)).toEqual(gerais.map(() => null));
+  });
+
+  test('o PDF é pedido no Escritório ativo, junto dos filtros', async () => {
+    vi.stubGlobal('URL', class extends URL { static createObjectURL = () => 'blob:x'; static revokeObjectURL = () => {}; });
+    abrir('/processos?area=Civel&escritorio_id=esc-b');
+    await screen.findByRole('cell', { name: 'Processo Beta' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+    await waitFor(() => expect(pedidos.filter((p) => p.path.startsWith('/reports/')).length).toBeGreaterThan(0));
+    const [pdf] = pedidos.filter((p) => p.path.startsWith('/reports/'));
+    expect(Object.fromEntries(pdf.params)).toEqual({ area: 'Civel', escritorio_id: 'esc-b' });
+  });
+
+  test.each(['esc-c', 'nao-e-um-id', ''])('um Escritório sem Vínculo (%j) conta como parâmetro ausente', async (id) => {
+    abrir(`/clientes?nome_completo=Ana&escritorio_id=${id}`);
+
+    expect(await screen.findByRole('cell', { name: 'Cliente Alfa' })).toBeInTheDocument();
+    expect(endereco).toBe('/clientes?nome_completo=Ana&escritorio_id=esc-a');
+    expect(pedidos.filter((p) => p.path === '/clientes').map((p) => p.escritorio)).toEqual(['esc-a']);
+    expect(pedidos.some((p) => p.escritorio === '')).toBe(false);
+  });
+});
+
+describe('trocar de Escritório no seletor', () => {
+  test('abre o mesmo caminho só com o novo Escritório, sem filtros, página nem dados do anterior', async () => {
+    abrir('/clientes?nome_completo=Ana&page=2');
+    await screen.findByRole('cell', { name: 'Cliente Alfa' });
+    // A resposta de B demora: enquanto isso, nada de A pode continuar na tela.
+    let liberar = () => {};
+    const espera = new Promise<void>((resolve) => { liberar = resolve; });
+    responder = async (pedido, padrao) => { if (pedido.path === '/clientes') await espera; return padrao(); };
+    pedidos = [];
+    await trocarPara('esc-b');
+
+    expect(endereco).toBe('/clientes?escritorio_id=esc-b');
+    expect(await seletor()).toHaveValue('esc-b');
+    expect(screen.queryByText('Cliente Alfa')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Nome/ })).toHaveValue('');
+    await act(async () => liberar());
+    expect(await screen.findByRole('cell', { name: 'Cliente Beta' })).toBeInTheDocument();
+    expect(escritoriosPedidos()).toEqual(['esc-b']);
+    expect(pedidos.filter((p) => p.path === '/clientes').map((p) => Object.fromEntries(p.params)))
+      .toEqual([{ limit: '20', offset: '0', escritorio_id: 'esc-b' }]);
+  });
+
+  test('descarta o texto que ainda não tinha virado filtro', async () => {
+    abrir('/clientes');
+    await screen.findByRole('cell', { name: 'Cliente Alfa' });
+    fireEvent.change(screen.getByRole('textbox', { name: /Nome/ }), { target: { value: 'Ana' } });
+    await trocarPara('esc-b');
+    await screen.findByRole('cell', { name: 'Cliente Beta' });
+
+    expect(screen.getByRole('textbox', { name: /Nome/ })).toHaveValue('');
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 500); }));
+    expect(endereco).toBe('/clientes?escritorio_id=esc-b');
+  });
+
+  test('fecha o diálogo aberto', async () => {
+    abrir('/processos?novo=1');
+    await screen.findByRole('dialog', { name: 'Novo Processo' });
+    await trocarPara('esc-b');
+
+    expect(await screen.findByRole('cell', { name: 'Processo Beta' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=esc-b');
+  });
+
+  test('Voltar retorna ao Escritório anterior, com endereço, seletor e dados dele', async () => {
+    abrir('/clientes?nome_completo=Ana');
+    await screen.findByRole('cell', { name: 'Cliente Alfa' });
+    await trocarPara('esc-b');
+    await screen.findByRole('cell', { name: 'Cliente Beta' });
+    pedidos = [];
+    voltar();
+
+    expect(screen.queryByText('Cliente Beta')).not.toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Cliente Alfa' })).toBeInTheDocument();
+    expect(endereco).toBe('/clientes?nome_completo=Ana&escritorio_id=esc-a');
+    expect(await seletor()).toHaveValue('esc-a');
+    expect(screen.getByText('Advogado')).toBeInTheDocument();
+    expect(escritoriosPedidos()).toEqual(['esc-a']);
+  });
+
+  test('Voltar enquanto um Processo é salvo não traz de volta o Escritório em que ele foi salvo', async () => {
+    abrir('/clientes?escritorio_id=esc-b', '/processos?novo=1&escritorio_id=esc-a');
+    const dialog = await screen.findByRole('dialog', { name: 'Novo Processo' });
+    for (const [label, opcao] of [['Cliente', /Cliente Alfa/], ['Reclamado', /Reclamado Alfa/]] as const) {
+      const campo = within(dialog).getByRole('combobox', { name: label });
+      await waitFor(() => { fireEvent.focus(campo); fireEvent.change(campo, { target: { value: 'Alfa' } }); expect(screen.getByRole('option', { name: opcao })).toBeInTheDocument(); });
+      fireEvent.click(screen.getByRole('option', { name: opcao }));
+    }
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Área' }), { target: { value: 'Trabalhista' } });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Rito' }), { target: { value: 'Ordinario' } });
+    let concluir = () => {};
+    responder = (pedido, padrao) =>
+      (pedido.method === 'POST' ? new Promise((resolve) => { concluir = () => resolve(padrao()); }) : padrao());
+    fireEvent.click(within(dialog).getByRole('button', { name: /Cadastrar|Salvar/ }));
+    await waitFor(() => expect(pedidos.filter((p) => p.method === 'POST').map((p) => p.escritorio)).toEqual(['esc-a']));
+    voltar();
+    await screen.findByRole('cell', { name: 'Cliente Beta' });
+    await act(async () => concluir());
+
+    expect(await screen.findByText('Processo cadastrado com sucesso.')).toBeInTheDocument();
+    expect(endereco).toBe('/clientes?escritorio_id=esc-b');
+    expect(await seletor()).toHaveValue('esc-b');
+  });
+});
+
+describe('navegar dentro do Escritório', () => {
+  test('abrir uma linha e clicar na sidebar mantêm o Escritório, cada um com uma entrada no histórico', async () => {
+    abrir('/processos?escritorio_id=esc-b');
+    fireEvent.click(await screen.findByRole('cell', { name: 'Processo Beta' }));
+    await waitFor(() => expect(endereco).toBe('/processos/p-Beta?escritorio_id=esc-b'));
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Clientes' }));
+    expect(await screen.findByRole('cell', { name: 'Cliente Beta' })).toBeInTheDocument();
+    expect(endereco).toBe('/clientes?escritorio_id=esc-b');
+    expect(escritoriosPedidos()).toEqual(['esc-b']);
+
+    voltar();
+    expect(endereco).toBe('/processos/p-Beta?escritorio_id=esc-b');
+    voltar();
+    expect(endereco).toBe('/processos?escritorio_id=esc-b');
+  });
+
+  test.each([
+    ['/', '/dashboard?escritorio_id=esc-b'],
+    ['/processos/novo', '/processos?escritorio_id=esc-b&novo=1'],
+    ['/relatorios', '/processos?escritorio_id=esc-b'],
+  ])('o redirecionamento de %s mantém o Escritório', async (de, para) => {
+    abrir(`${de}?escritorio_id=esc-b`);
+    await seletor();
+    await waitFor(() => expect(endereco).toBe(para));
+    expect(escritoriosPedidos()).toEqual(['esc-b']);
+  });
+});
+
+describe('/login e /welcome', () => {
+  const entrar = async (login: string) => {
+    fireEvent.change(await screen.findByLabelText(/Identificador/), { target: { value: login } });
+    fireEvent.change(screen.getByLabelText(/Senha/), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+  };
+
+  test('nunca recebem o parâmetro; depois do login vale o Vínculo mais antigo', async () => {
+    usuario = null;
+    abrir('/login');
+    await entrar('ana');
+
+    expect(await screen.findByRole('cell', { name: 'Processo Alfa' })).toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=esc-a');
+    expect(enderecos.filter((e) => e.startsWith('/login'))).toEqual(['/login']);
+    expect(escritoriosPedidos()).toEqual(['esc-a']);
+  });
+
+  test('sem nenhum Vínculo, /welcome fica sem o parâmetro', async () => {
+    vinculos.ana = [];
+    abrir('/clientes?escritorio_id=esc-a');
+
+    expect(await screen.findByText('Sem vínculo')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Bem-vindo ao Judis' })).toBeInTheDocument();
+    expect(endereco).toBe('/welcome');
+  });
+
+  test('em /welcome, o seletor leva ao Dashboard do Escritório escolhido', async () => {
+    abrir('/welcome');
+    expect(await seletor()).toHaveValue('esc-a');
+    expect(endereco).toBe('/welcome');
+    await trocarPara('esc-b');
+
+    expect(endereco).toBe('/dashboard?escritorio_id=esc-b');
+    expect(await screen.findByText('Processo Beta')).toBeInTheDocument();
+  });
+
+  test('entrar como outro usuário não usa o Escritório nem os dados do primeiro', async () => {
+    // Bia também tem Vínculo em B, mas o mais antigo dela é em A.
+    vinculos.bia = [{ ...VINCULO_A, user_id: 'bia' }, { ...VINCULO_B, user_id: 'bia' }];
+    abrir('/processos?escritorio_id=esc-b');
+    await screen.findByRole('cell', { name: 'Processo Beta' });
+    act(() => navegar('/login'));
+    expect(endereco).toBe('/login');
+    pedidos = [];
+    await entrar('bia');
+
+    expect(await screen.findByRole('cell', { name: 'Processo Alfa' })).toBeInTheDocument();
+    expect(endereco).toBe('/processos?escritorio_id=esc-a');
+    expect(await seletor()).toHaveValue('esc-a');
+    expect(escritoriosPedidos()).toEqual(['esc-a']);
+  });
+});
+
+test('com um Vínculo só, nada muda além do endereço', async () => {
+  vinculos.ana = [VINCULO_B];
+  abrir('/processos');
+  expect(await screen.findByRole('cell', { name: 'Processo Beta' })).toBeInTheDocument();
+  expect(endereco).toBe('/processos?escritorio_id=esc-b');
+  expect(within(await seletor()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Escritório Beta']);
+});
+
+test('nada do Escritório ativo é lido ou guardado no navegador', async () => {
+  document.cookie = 'active_escritorio_id=esc-b'; // sobra da versão anterior
+  const gravar = vi.spyOn(Storage.prototype, 'setItem');
+  const ler = vi.spyOn(Storage.prototype, 'getItem');
+  const cookie = vi.spyOn(document, 'cookie', 'set');
+  const lerCookie = vi.spyOn(document, 'cookie', 'get');
+  abrir('/clientes');
+  expect(await screen.findByRole('cell', { name: 'Cliente Alfa' })).toBeInTheDocument();
+  await trocarPara('esc-b');
+  expect(await screen.findByRole('cell', { name: 'Cliente Beta' })).toBeInTheDocument();
+
+  for (const acesso of [gravar, ler, cookie, lerCookie]) expect(acesso).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+  document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+});

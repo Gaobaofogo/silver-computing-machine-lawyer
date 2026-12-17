@@ -123,13 +123,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
           <OfficeLogo src={logoSrc} officeName={officeName} />
           <select
             aria-label="Selecionar escritório"
-            value={currentOffice?.escritorio_id ?? (offices.length > 0 ? offices[0].escritorio_id : '')}
+            value={currentOffice?.escritorio_id ?? ''}
             onChange={(e) => setCurrentOffice(e.target.value)}
             className={controlClass}
           >
-            {offices.length === 0 ? (
-              <option value="">Escolho o escritorio</option>
-            ) : null}
+            {currentOffice ? null : <option value="">Escolho o escritorio</option>}
             {offices.map((o) => (
               <option key={o.escritorio_id} value={o.escritorio_id}>
                 {officeDisplayName(o)}

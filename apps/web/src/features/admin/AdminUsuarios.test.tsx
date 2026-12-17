@@ -15,7 +15,7 @@ const ESCRITORIO_A: Office = {
 
 const withOffice = (office: Office | null) => vi.mocked(useCurrentOffice).mockReturnValue({
   offices: office ? [office] : [], currentOffice: office, currentVinculo: null, loading: false, error: null,
-  setCurrentOffice: async () => {}, refresh: async () => {},
+  switching: false, setCurrentOffice: () => {}, refresh: async () => {},
 });
 
 const okJson = (o: unknown, status = 200) =>

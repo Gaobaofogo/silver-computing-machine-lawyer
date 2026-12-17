@@ -27,11 +27,6 @@ const fakeBackend = async (path: string) => {
       })),
     };
   }
-  const ativar = path.match(/^\/escritorios\/([^/]+)\/ativar$/);
-  if (ativar) {
-    document.cookie = `active_escritorio_id=${ativar[1]}`;
-    return { status: 'ok' };
-  }
   const id = decodeURIComponent(path.replace('/escritorios/', ''));
   const office = backend.offices.find((o) => o.escritorio_id === id);
   return { status: 'ok', escritorio: { razao_social: 'X', cnpj: '', ...office } };
@@ -52,7 +47,6 @@ const tree = (url = '/') => (
 
 describe('Sidebar', () => {
   beforeEach(() => {
-    document.cookie = 'active_escritorio_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     backend = { offices: [ESC_1], vinculos: [{ escritorio_id: 'esc-1', role: 'advogado' }] };
     vi.mocked(apiFetch).mockImplementation(fakeBackend as any);
   });
@@ -220,6 +214,24 @@ describe('Sidebar', () => {
       expect(await screen.findByRole('img', { name: 'Logo de Filial Norte' })).toHaveAttribute(
         'src', '/escritorios/esc-3/logo?v=2024-06-01',
       );
+    });
+
+    test('se os dados do Escritório ativo não carregam, o seletor não mostra outro no lugar', async () => {
+      backend.offices = [ESC_1, { escritorio_id: 'esc-2', nome_fantasia: 'Filial Sul' }];
+      backend.vinculos = [{ escritorio_id: 'esc-1', role: 'advogado' }, { escritorio_id: 'esc-2', role: 'assistente' }];
+      vi.mocked(apiFetch).mockImplementation((async (path: string) => {
+        if (path === '/escritorios/esc-2') throw new Error('500');
+        return fakeBackend(path);
+      }) as any);
+      advogada();
+      render(tree('/clientes?escritorio_id=esc-2'));
+      const seletor = await screen.findByRole('combobox', { name: 'Selecionar escritório' });
+      expect(seletor).toHaveValue('');
+      expect(screen.getByText('Assistente')).toBeInTheDocument();
+
+      fireEvent.change(seletor, { target: { value: 'esc-1' } });
+      expect(seletor).toHaveValue('esc-1');
+      expect(screen.getByText('Advogado')).toBeInTheDocument();
     });
 
     test('Escritório sem nome fantasia usa a razão social no cartão e no seletor', async () => {

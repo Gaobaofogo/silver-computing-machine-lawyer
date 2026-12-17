@@ -111,7 +111,12 @@ const Sonda: React.FC = () => {
   navegar = useNavigate();
   return null;
 };
-const query = () => Object.fromEntries(new URLSearchParams(endereco.split('?')[1] ?? ''));
+/** Parâmetros do endereço, fora o Escritório ativo (testado em App.escritorioAtivo.test.tsx). */
+const query = () => {
+  const params = new URLSearchParams(endereco.split('?')[1] ?? '');
+  params.delete('escritorio_id');
+  return Object.fromEntries(params);
+};
 
 /** Abre o App nos endereços (o último é o atual) e espera a sessão resolver. */
 const abrir = async (...enderecos: string[]) => {
@@ -150,7 +155,7 @@ describe.each(CASOS)('$titulo', (caso) => {
     await fechado();
     expect(await screen.findByText(caso.toast)).toBeInTheDocument();
     expect(await screen.findByRole('cell', { name: caso.valor })).toBeInTheDocument();
-    expect(posts().map(([input]) => input)).toEqual([caso.path]);
+    expect(posts().map(([input]) => String(input).split('?')[0])).toEqual([caso.path]);
     expect(gets(caso.path).length).toBeGreaterThan(antes);
     expect(endereco.split('?')[0]).toBe(caso.path);
     expect(query()).toEqual({ ...Object.fromEntries(new URLSearchParams(caso.filtro)), page: '2' });
@@ -164,7 +169,7 @@ describe.each(CASOS)('$titulo', (caso) => {
     fireEvent.click(within(processo).getByRole('link', { name: caso.linkNoProcesso }));
 
     const dialog = await screen.findByRole('dialog', { name: caso.titulo });
-    expect(endereco).toBe(`${caso.path}?novo=1`);
+    expect(endereco).toBe(`${caso.path}?novo=1&escritorio_id=e1`);
     preencherTudo(dialog);
     cadastrar(dialog);
     await fechado();
@@ -234,7 +239,7 @@ describe.each(CASOS)('$titulo', (caso) => {
     act(() => navegar('/processos')); // ex.: o botão Voltar do navegador
     act(() => concluir());
     expect(await screen.findByText(caso.toast)).toBeInTheDocument();
-    expect(endereco).toBe('/processos');
+    expect(endereco).toBe('/processos?escritorio_id=e1');
   });
 
   test.each([
@@ -272,7 +277,8 @@ describe.each(CASOS)('$titulo', (caso) => {
     await abrir('/dashboard', `${caso.path}/novo?${caso.filtro}&escritorio_id=e1`);
     expect(await screen.findByRole('dialog', { name: caso.titulo })).toBeInTheDocument();
     expect(endereco.split('?')[0]).toBe(caso.path);
-    expect(query()).toEqual({ ...Object.fromEntries(new URLSearchParams(caso.filtro)), escritorio_id: 'e1', novo: '1' });
+    expect(query()).toEqual({ ...Object.fromEntries(new URLSearchParams(caso.filtro)), novo: '1' });
+    expect(endereco).toContain('escritorio_id=e1');
 
     // replace: Voltar não passa de novo pelo endereço antigo.
     act(() => navegar(-1));

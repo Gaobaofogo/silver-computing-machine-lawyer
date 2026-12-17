@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import { Field, SelectField } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { useNovoParam } from '../../hooks/useNovoParam';
@@ -45,7 +44,6 @@ const selectProcessos = (body: ProcessosListResponse) => body.processos;
 
 export const ProcessoList: React.FC = () => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const toast = useToast();
   const list = useEntityList({ endpoint: ENDPOINT, filters: FILTERS, selectRows: selectProcessos });
   const { filters, setFilters } = list;
@@ -80,13 +78,6 @@ export const ProcessoList: React.FC = () => {
 
   // The "Novo Processo" modal lives in the URL (?novo=1) so /processos/novo keeps working.
   const [isCreateOpen, setCreateOpen] = useNovoParam();
-
-  const handleCreated = () => {
-    setCreateOpen(false);
-    // The paginated list lives under ['entity-list', '/processos'] (useEntityList).
-    queryClient.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
-    toast.success('Processo cadastrado com sucesso.');
-  };
 
   // One PDF at a time on the page: the list's "Gerar PDF" or one row's "Exportar PDF".
   const { downloading, error: downloadError, download } = useReportDownload<DownloadKey>();
@@ -202,7 +193,7 @@ export const ProcessoList: React.FC = () => {
       />
 
       {isCreateOpen && (
-        <NovoProcessoModal onCancel={() => setCreateOpen(false)} onSuccess={handleCreated} />
+        <NovoProcessoModal onCancel={() => setCreateOpen(false)} onSuccess={() => setCreateOpen(false)} />
       )}
     </section>
   );

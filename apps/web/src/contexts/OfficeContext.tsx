@@ -1,18 +1,20 @@
 /**
- * OfficeContext — contexto de escritório ativo (tenant) do frontend.
+ * OfficeContext — contexto de escritório ativo (tenant) do frontend (ADR-0008).
  *
- * Responsabilidade:
- *   - Carrega a lista de vínculos do usuário via GET /vinculos/me.
- *   - Resolve o escritório ativo: cookie `active_escritorio_id` (set pelo
- *     POST /escritorios/{id}/ativar) ou, na ausência, o primeiro vínculo
- *     (created_at mais antigo) do usuário.
- *   - Expose setCurrentOffice(id) que dispara /ativar e persiste o cookie.
+ * É o único lugar que decide o Escritório ativo, nesta ordem:
+ *   1. `escritorio_id` do endereço, se o usuário tem Vínculo nele;
+ *   2. o que já estava ativo nesta aba do navegador;
+ *   3. o do Vínculo mais antigo.
+ * Nada é guardado no navegador (cookie, localStorage, sessionStorage). Um endereço
+ * sem o parâmetro o recebe com replace; `navigate('/processos/123')` continua no
+ * mesmo Escritório. Trocar de Escritório é trocar o endereço (`setCurrentOffice`).
  *
- * Testid: o contexto emite `data-testid="office-context"` enquanto carrega
- * os vínculos, para permitir testes de loading state.
+ * As funções de `lib/api` enviam o Escritório decidido aqui em cada requisição, e
+ * `layout/ActiveOfficeScreen` monta a tela da rota de novo a cada troca.
  */
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { apiFetch, ApiError } from '../lib/api';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { apiFetch, ApiError, setRequestEscritorio } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { useAuth } from '../features/auth/useAuth';
 
@@ -44,8 +46,14 @@ interface OfficeContextValue {
   currentOffice: Office | null;
   currentVinculo: Vinculo | null;
   loading: boolean;
+  /**
+   * O Escritório ativo acabou de mudar e os dados do anterior ainda não foram
+   * descartados: nenhuma tela pode estar montada (ver `ActiveOfficeScreen`).
+   */
+  switching: boolean;
   error: string | null;
-  setCurrentOffice: (id: string) => Promise<void>;
+  /** Troca de Escritório: mesmo endereço, só com o novo `escritorio_id`. */
+  setCurrentOffice: (id: string) => void;
   refresh: () => Promise<void>;
 }
 
@@ -54,104 +62,145 @@ const OfficeContext = createContext<OfficeContextValue>({
   currentOffice: null,
   currentVinculo: null,
   loading: true,
+  switching: false,
   error: null,
-  setCurrentOffice: async () => {},
+  setCurrentOffice: () => {},
   refresh: async () => {},
 });
 
-function readActiveCookie(): string | null {
-  if (typeof document === 'undefined') return null;
-  const match = document.cookie.match(/(?:^|;\s*)active_escritorio_id=([^;]*)/);
-  return match ? decodeURIComponent(match[1]) : null;
-}
+const PARAM = 'escritorio_id';
+const NO_OFFICES: Office[] = [];
+
+/** Telas fora de um Escritório: nunca recebem o parâmetro, e um que venha nelas é ignorado. */
+const OFFICELESS_PATHS = ['/login', '/welcome'];
+export const isOfficelessPath = (pathname: string): boolean => OFFICELESS_PATHS.includes(pathname);
+
+/** A regra do topo do arquivo. `addressId` sem Vínculo conta como ausente. */
+const resolveActive = (vinculos: Vinculo[], addressId: string | null, activeId: string | null): Vinculo | null => {
+  const byId = (id: string | null) => vinculos.find((v) => v.escritorio_id === id);
+  // Mesma ordem da API (`resolve_escritorio_ativo`).
+  const oldest = () => [...vinculos].sort((a, b) =>
+    (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.vinculo_id.localeCompare(b.vinculo_id)
+  )[0];
+  return byId(addressId) ?? byId(activeId) ?? oldest() ?? null;
+};
 
 export const OfficeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [offices, setOffices] = useState<Office[]>([]);
-  const [vinculos, setVinculos] = useState<Vinculo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  // Vínculos pertencem a um usuário: recarrega quando a identidade autenticada muda
-  // (login sem refresh, logout, troca de usuário). Enquanto os dados carregados são
-  // de outro usuário, `loading` fica true já no render — senão o NoVinculoRedirect
-  // veria "autenticado sem vínculo" e mandaria para /welcome antes do refetch.
+  // Vínculos pertencem a um usuário e são guardados com a identidade dele: os de outro
+  // usuário (login sem refresh, logout, troca de usuário) nunca valem para o atual.
   const { user } = useAuth();
   const userKey = user?.user_id ?? null;
-  const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ userKey: string; vinculos: Vinculo[] } | null>(null);
+  const vinculos = loaded && loaded.userKey === userKey ? loaded.vinculos : null;
+  const [loadedOffices, setLoadedOffices] = useState<Office[]>([]);
+  const offices = vinculos ? loadedOffices : NO_OFFICES;
+  const [error, setError] = useState<string | null>(null);
+  // `loading` fica true já no render em que o usuário muda — senão o NoVinculoRedirect
+  // veria "autenticado sem vínculo" e mandaria para /welcome antes do fetch.
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  const loading = readyFor !== userKey;
+
+  const location = useLocation();
+  const navigate = useNavigate();
+  const officeless = isOfficelessPath(location.pathname);
+  const addressIds = new URLSearchParams(location.search).getAll(PARAM);
+  const addressId = officeless ? null : addressIds[0] || null;
+
+  // Escritório ativo até o último commit; `null` depois do logout ou da troca de usuário.
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const currentVinculo = useMemo(
+    () => (vinculos ? resolveActive(vinculos, addressId, activeId) : null),
+    [vinculos, addressId, activeId],
+  );
+  const nextId = currentVinculo?.escritorio_id ?? null;
+  const switching = nextId !== activeId;
+
+  // Layout effects rodam antes dos effects das telas, que é onde elas buscam dados:
+  // a primeira requisição depois de uma troca já leva o novo Escritório. Enquanto os
+  // Vínculos carregam, vale o do endereço.
+  const requestId = vinculos ? nextId : addressId;
+  useLayoutEffect(() => {
+    setRequestEscritorio(requestId);
+    return () => setRequestEscritorio(null);
+  }, [requestId]);
+  useLayoutEffect(() => {
+    if (!switching) return;
+    // Neste commit as telas já foram desmontadas; as próximas começam sem dados do anterior.
+    if (activeId) queryClient.clear();
+    setActiveId(nextId);
+  }, [switching, activeId, nextId]);
+
+  const needsParam = nextId !== null && !officeless && (addressIds.length !== 1 || addressIds[0] !== nextId);
+  useLayoutEffect(() => {
+    if (!needsParam || !nextId) return;
+    const params = new URLSearchParams(location.search);
+    params.set(PARAM, nextId);
+    navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true, state: location.state });
+  }, [needsParam, nextId, location, navigate]);
+
+  const latest = useRef({ userKey, addressId, activeId });
+  useLayoutEffect(() => { latest.current = { userKey, addressId, activeId }; });
   const requestSeq = useRef(0);
 
   const refresh = useCallback(async () => {
     const seq = ++requestSeq.current;
     const isStale = () => seq !== requestSeq.current;
+    const requestedBy = latest.current.userKey;
+    if (requestedBy === null) return;
     try {
       const body = await apiFetch<{ status: string; vinculos: Vinculo[] }>('/vinculos/me', { redirectOn401: false });
       if (isStale()) return;
       const vins = body?.vinculos ?? [];
-      setVinculos(vins);
-      const ids = vins.map((v) => v.escritorio_id);
-      const loadedOffices: Office[] = [];
-      for (const id of ids) {
+      setLoaded({ userKey: requestedBy, vinculos: vins });
+      // Os pedidos abaixo saem antes do próximo render: já levam o Escritório decidido.
+      setRequestEscritorio(
+        resolveActive(vins, latest.current.addressId, latest.current.activeId)?.escritorio_id ?? null,
+      );
+      const fetched: Office[] = [];
+      for (const { escritorio_id: id } of vins) {
         try {
           const esc = await apiFetch<{ status: string; escritorio: Office }>(`/escritorios/${encodeURIComponent(id)}`);
-          if (esc?.escritorio) loadedOffices.push(esc.escritorio);
+          if (esc?.escritorio) fetched.push(esc.escritorio);
         } catch {
           // silencioso: vínculo sem escritório legado
         }
       }
       if (isStale()) return;
-      setOffices(loadedOffices);
+      setLoadedOffices(fetched);
       setError(null);
     } catch (e) {
       if (isStale()) return;
       if (e instanceof ApiError && e.status === 401) {
-        setVinculos([]);
-        setOffices([]);
+        setLoaded(null);
+        setLoadedOffices([]);
         return;
       }
       setError(e instanceof Error ? e.message : 'Erro ao carregar escritórios');
-    } finally {
-      if (!isStale()) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    void refresh().then(() => { if (active) setLoadedFor(userKey); });
-    return () => { active = false; };
+    void refresh().then(() => { if (active) setReadyFor(userKey); });
+    return () => { active = false; requestSeq.current++; };
   }, [refresh, userKey]);
 
-  const setCurrentOffice = useCallback(async (id: string) => {
-    try {
-      await apiFetch(`/escritorios/${encodeURIComponent(id)}/ativar`, { method: 'POST' });
-      await refresh();
-      // Invalidate queries so client filters re-scope to the new office.
-      queryClient.invalidateQueries({ queryKey: ['processos'] });
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro ao ativar escritório');
-    }
-  }, [refresh, queryClient]);
+  const setCurrentOffice = useCallback((id: string) => {
+    if (!id || id === nextId) return;
+    navigate({
+      pathname: officeless ? '/dashboard' : location.pathname,
+      search: new URLSearchParams({ [PARAM]: id }).toString(),
+    });
+  }, [nextId, officeless, location.pathname, navigate]);
 
-  const { currentOffice, currentVinculo } = useMemo(() => {
-    const cookieId = readActiveCookie();
-    let target: Vinculo | null = null;
-    if (cookieId) {
-      target = vinculos.find((v) => v.escritorio_id === cookieId) ?? null;
-    }
-    if (!target && vinculos.length > 0) {
-      target = [...vinculos].sort((a, b) =>
-        (a.created_at ?? '').localeCompare(b.created_at ?? '')
-      )[0];
-    }
-    const office = target ? offices.find((o) => o.escritorio_id === target!.escritorio_id) ?? null : null;
-    return { currentOffice: office, currentVinculo: target };
-  }, [offices, vinculos]);
-
-  const effectiveLoading = loading || loadedFor !== userKey;
+  const currentOffice = useMemo(
+    () => (nextId ? offices.find((o) => o.escritorio_id === nextId) ?? null : null),
+    [offices, nextId],
+  );
 
   const value = useMemo(() => ({
-    offices, currentOffice, currentVinculo, loading: effectiveLoading, error, setCurrentOffice, refresh,
-  }), [offices, currentOffice, currentVinculo, effectiveLoading, error, setCurrentOffice, refresh]);
+    offices, currentOffice, currentVinculo, loading, switching, error, setCurrentOffice, refresh,
+  }), [offices, currentOffice, currentVinculo, loading, switching, error, setCurrentOffice, refresh]);
 
   return (
     <OfficeContext.Provider value={value}>

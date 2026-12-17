@@ -21,6 +21,7 @@ import { AdminVinculos } from './features/admin/AdminVinculos';
 import { ClienteList } from './features/clientes/ClienteList';
 import { ReclamadoList } from './features/reclamados/ReclamadoList';
 import { WelcomePage } from './layout/WelcomePage';
+import { ActiveOfficeScreen } from './layout/ActiveOfficeScreen';
 import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
 import { RouteErrorBoundary } from './layout/RouteErrorBoundary';
 import Dashboard from './features/dashboard/Dashboard';
@@ -75,13 +76,14 @@ function App() {
       <AuthProvider>
         <OfficeProvider>
           <AppLayout>
+            <ActiveOfficeScreen>
             <NoVinculoRedirect>
               <RouteErrorBoundary>
               <Routes>
                 <Route path="/login" element={<LoginForm />} />
                 <Route path="/welcome" element={<WelcomePage />} />
                 <Route path="/processos" element={<ProcessoList />} />
-                <Route path="/processos/novo" element={<Navigate to="/processos?novo=1" replace />} />
+                <Route path="/processos/novo" element={<NovoRedirect to="/processos" />} />
                 <Route path="/processos/:id" element={<ProcessoDetalhePage />} />
                 <Route path="/movimentacoes" element={<MovimentacaoList />} />
                 <Route path="/clientes" element={<ClienteList />} />
@@ -103,6 +105,7 @@ function App() {
               </Routes>
               </RouteErrorBoundary>
             </NoVinculoRedirect>
+            </ActiveOfficeScreen>
           </AppLayout>
         </OfficeProvider>
       </AuthProvider>
