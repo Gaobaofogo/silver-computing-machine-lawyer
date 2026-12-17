@@ -521,6 +521,67 @@ describe('RichTextField — texto formatado ligado ao formulário', () => {
       });
     });
 
+    describe('quebra de página', () => {
+      const quebra = { type: 'pageBreak' };
+      const comQuebra = { type: 'doc', content: [paragrafo(texto()), quebra, paragrafo(texto())] };
+      const botaoDeQuebra = () => screen.getByRole('button', { name: 'Quebra de página' });
+
+      it('o botão insere uma quebra de página depois do parágrafo do cursor', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario inicial={comTexto} onSubmit={onSubmit} />);
+        act(() => {
+          richTextEditorOf(campo()).commands.setTextSelection(9);
+        });
+
+        fireEvent.click(botaoDeQuebra());
+
+        const corpo = await enviar(onSubmit);
+        expect(corpo?.content?.slice(0, 2)).toEqual([paragrafo(texto()), quebra]);
+      });
+
+      it('o editor mostra a quebra como um marcador visível', () => {
+        render(<Formulario inicial={comQuebra} onSubmit={vi.fn()} />);
+
+        expect(campo()).toHaveTextContent('Quebra de página');
+      });
+
+      it('o valor com quebra de página vai e volta pelo formulário sem mudar', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario inicial={comQuebra} onSubmit={onSubmit} />);
+
+        expect(await enviar(onSubmit)).toEqual(comQuebra);
+      });
+
+      it('uma quebra sem texto já é conteúdo (como no backend)', async () => {
+        const onSubmit = vi.fn();
+        render(<Formulario onSubmit={onSubmit} />);
+
+        fireEvent.click(botaoDeQuebra());
+
+        const corpo = await enviar(onSubmit);
+        expect(corpo?.content).toContainEqual(quebra);
+      });
+
+      it('só fica disponível fora de listas e tabelas (quebra só no topo do documento)', async () => {
+        const naLista = {
+          type: 'doc',
+          content: [{ type: 'bulletList', content: [{ type: 'listItem', content: [paragrafo(texto())] }] }],
+        };
+        const onSubmit = vi.fn();
+        render(<Formulario inicial={naLista} onSubmit={onSubmit} />);
+        act(() => {
+          richTextEditorOf(campo()).commands.setTextSelection(4);
+        });
+
+        await waitFor(() => expect(botaoDeQuebra()).toBeDisabled());
+        act(() => {
+          richTextEditorOf(campo()).commands.insertContent(quebra);
+        });
+
+        expect(await enviar(onSubmit)).toEqual(naLista);
+      });
+    });
+
     it('fica num grupo de ferramentas com o nome do campo', () => {
       render(<Formulario onSubmit={vi.fn()} />);
       expect(screen.getByRole('toolbar', { name: 'Formatação de Corpo' })).toBeInTheDocument();

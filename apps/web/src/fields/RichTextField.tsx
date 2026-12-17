@@ -12,7 +12,7 @@ export type RichTextFieldProps = Omit<BaseFieldProps, 'required' | 'rules'> & {
 };
 
 /** Nós que são conteúdo mesmo sem texto (espelho de `_VISIBLE_NODES` no backend). */
-const NOS_VISIVEIS = new Set(['table']);
+const NOS_VISIVEIS = new Set(['table', 'pageBreak']);
 
 const semConteudo = (editor: Editor) => {
   if (!editor.isEmpty) return false;
@@ -24,7 +24,7 @@ const semConteudo = (editor: Editor) => {
   return !visivel;
 };
 
-/** Valor do campo: o documento do editor, ou null quando não há conteúdo (texto, tabela). */
+/** Valor do campo: o documento do editor, ou null quando não há conteúdo (texto, tabela, quebra de página). */
 const valorDo = (editor: Editor): TextoFormatado | null => (semConteudo(editor) ? null : editor.getJSON());
 
 const mesmoConteudo = (editor: Editor, valor: TextoFormatado | null | undefined) =>
