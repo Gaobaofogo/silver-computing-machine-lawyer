@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { CadastroCliente } from './CadastroCliente';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NovoClienteModal } from './NovoClienteModal';
 import { ToastProvider } from '../../ui/Toast';
 
 const UF_VALIDAS = [
@@ -7,9 +8,15 @@ const UF_VALIDAS = [
   'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
 ];
 
-describe('CadastroCliente — PF (ADR-0001)', () => {
+const renderModal = () => render(
+  <QueryClientProvider client={new QueryClient()}>
+    <ToastProvider><NovoClienteModal onSuccess={() => {}} onCancel={() => {}} /></ToastProvider>
+  </QueryClientProvider>,
+);
+
+describe('NovoClienteModal — PF (ADR-0001)', () => {
   it('renderiza campos obrigatórios completos', () => {
-    render(<CadastroCliente />, { wrapper: ToastProvider });
+    renderModal();
     expect(screen.getByLabelText(/nome/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/cpf/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/telefone/i)).toBeInTheDocument();
@@ -24,7 +31,7 @@ describe('CadastroCliente — PF (ADR-0001)', () => {
   });
 
   it('UF select contém as 27 UFs brasileiras', () => {
-    render(<CadastroCliente />, { wrapper: ToastProvider });
+    renderModal();
     const select = screen.getByLabelText(/^uf/i) as HTMLSelectElement;
     expect(select.tagName).toBe('SELECT');
     for (const uf of UF_VALIDAS) {
@@ -33,7 +40,7 @@ describe('CadastroCliente — PF (ADR-0001)', () => {
   });
 
   it('EstadoCivil aceito com as 5 opções', () => {
-    render(<CadastroCliente />, { wrapper: ToastProvider });
+    renderModal();
     const select = screen.getByLabelText(/estado civil/i) as HTMLSelectElement;
     for (const v of ['Solteiro','Casado','Divorciado','Viúvo','Separado Judicialmente']) {
       expect(select.innerHTML).toContain(v);
@@ -48,7 +55,7 @@ describe('CadastroCliente — PF (ADR-0001)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<CadastroCliente />, { wrapper: ToastProvider });
+    renderModal();
     fireEvent.change(screen.getByLabelText(/nome/i), { target: { value: 'Maria Souza' } });
     fireEvent.change(screen.getByLabelText(/cpf/i), { target: { value: '411.133.456-32' } });
     fireEvent.change(screen.getByLabelText(/telefone/i), { target: { value: '(85) 98765-4321' } });
@@ -61,7 +68,7 @@ describe('CadastroCliente — PF (ADR-0001)', () => {
     fireEvent.change(screen.getByLabelText(/cep/i), { target: { value: '60010-000' } });
     fireEvent.change(screen.getByLabelText(/estado civil/i), { target: { value: 'Casado' } });
 
-    fireEvent.submit(screen.getByRole('form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -85,13 +92,13 @@ describe('CadastroCliente — PF (ADR-0001)', () => {
   it('submit rejeita nome_completo vazio sem chamar fetch', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    render(<CadastroCliente />, { wrapper: ToastProvider });
-    fireEvent.submit(screen.getByRole('form'));
+    renderModal();
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar' }));
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
   });
 
   it('renderiza legenda LGPD para CPF', () => {
-    render(<CadastroCliente />, { wrapper: ToastProvider });
+    renderModal();
     expect(screen.getByText(/CPF registrado sob LGPD/i)).toBeInTheDocument();
   });
 });

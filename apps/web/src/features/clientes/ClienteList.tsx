@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
+import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
 import { useReportDownload } from '../../hooks/useReportDownload';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
 import type { ClienteRef } from './ClienteReportDialog';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
+import { NovoClienteModal } from './NovoClienteModal';
 import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -65,6 +68,9 @@ type DialogKind = 'contrato' | 'processos';
 export const ClienteList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/clientes', filters: FILTERS, selectRows: selectClientes });
+  const { user } = useAuth();
+  const podeCadastrar = user?.role === 'admin' || user?.role === 'advogado';
+  const [novoAberto, setNovoAberto] = useNovoParam();
   // Texto aplica após a pausa de digitação; seleções aplicam na hora (levando o texto pendente).
   const form = list.filterInputs;
 
@@ -185,6 +191,12 @@ export const ClienteList: React.FC = () => {
         <ClearFiltersButton onClick={list.clearFilters} />
       </form>
 
+      {podeCadastrar && (
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Cliente</Button>
+        </div>
+      )}
+
       {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
 
       <DataTable
@@ -213,6 +225,10 @@ export const ClienteList: React.FC = () => {
           onClose={() => setDialog(null)}
           onGeneratingChange={setDialogGerando}
         />
+      )}
+
+      {podeCadastrar && novoAberto && (
+        <NovoClienteModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />
       )}
     </section>
   );

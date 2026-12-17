@@ -148,7 +148,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome do cliente" />
             )}
           />
-          <Link to="/clientes/novo" className="text-xs underline">Cadastrar novo cliente</Link>
+          <Link to="/clientes?novo=1" className="text-xs underline">Cadastrar novo cliente</Link>
         </div>
         <div>
           <Controller
@@ -163,7 +163,7 @@ export const NovoProcessoModal: React.FC<NovoProcessoModalProps> = ({ onSuccess,
                         placeholder="Digite o nome ou a razão social" />
             )}
           />
-          <Link to="/reclamados/novo" className="text-xs underline">Cadastrar novo reclamado</Link>
+          <Link to="/reclamados?novo=1" className="text-xs underline">Cadastrar novo reclamado</Link>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
