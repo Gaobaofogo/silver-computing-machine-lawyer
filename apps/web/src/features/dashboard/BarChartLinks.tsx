@@ -18,7 +18,7 @@ const INITIAL_WIDTH = 480;
 /**
  * Barra que é um link de verdade (`<a>` do SVG): navega pelo router, abre em
  * nova aba e funciona por teclado e leitor de tela. A área clicável é a faixa
- * inteira da linha, então barras com zero também são alcançáveis.
+ * inteira da linha (ou da coluna), então barras com zero também são alcançáveis.
  */
 const BarLink: React.FC<{ item: BarLinkItem; bar: BarShapeProps }> = ({ item, bar }) => {
   const href = useHref(item.to);
@@ -35,15 +35,33 @@ const BarLink: React.FC<{ item: BarLinkItem; bar: BarShapeProps }> = ({ item, ba
 // O Recharts pinta eixos e rótulos com cores fixas (estilo inline); estes
 // desenham o texto com as cores do tema.
 type Num = number | string | undefined;
+type TickProps = { x?: Num; y?: Num; payload?: { value?: unknown } };
+type ValueLabelProps = { x?: Num; y?: Num; width?: Num; height?: Num; value?: unknown };
 
-const AxisLabel = ({ x, y, payload }: { x?: Num; y?: Num; payload?: { value?: unknown } }) => (
+/** Rótulo da categoria à esquerda da barra (barras horizontais). */
+const AxisLabel = ({ x, y, payload }: TickProps) => (
   <text x={x} y={y} dx={-8} dy="0.35em" textAnchor="end" className="fill-text text-sm">
     {String(payload?.value ?? '')}
   </text>
 );
 
-const ValueLabel = ({ x, y, width, height, value }: { x?: Num; y?: Num; width?: Num; height?: Num; value?: unknown }) => (
+/** Rótulo da categoria embaixo da coluna (colunas). */
+const ColumnAxisLabel = ({ x, y, payload }: TickProps) => (
+  <text x={x} y={y} dy="1em" textAnchor="middle" className="fill-text text-xs">
+    {String(payload?.value ?? '')}
+  </text>
+);
+
+/** Valor ao lado da barra. */
+const ValueLabel = ({ x, y, width, height, value }: ValueLabelProps) => (
   <text x={Number(x) + Number(width) + 6} y={Number(y) + Number(height) / 2} dy="0.35em" className="fill-text text-sm font-semibold">
+    {String(value ?? '')}
+  </text>
+);
+
+/** Valor acima da coluna. */
+const ColumnValueLabel = ({ x, y, width, value }: ValueLabelProps) => (
+  <text x={Number(x) + Number(width) / 2} y={Number(y) - 6} textAnchor="middle" className="fill-text text-sm font-semibold">
     {String(value ?? '')}
   </text>
 );
@@ -51,34 +69,55 @@ const ValueLabel = ({ x, y, width, height, value }: { x?: Num; y?: Num; width?: 
 /** A faixa da linha (área clicável) é desenhada pelo `BarLink`, não pelo Recharts. */
 const NoBackground = () => null;
 
+const COLUMN_CHART_HEIGHT = 220;
+
 /**
- * Gráfico de barras horizontais do Dashboard: uma cor só (a primária do tema),
- * o valor escrito ao lado de cada barra e cada barra um link para a lista
- * filtrada. Só cores do tema, por classes do Tailwind.
+ * Gráfico de barras do Dashboard, horizontais (padrão) ou em colunas
+ * (`columns`): uma cor só (a primária do tema), o valor escrito junto de cada
+ * barra e cada barra um link para a lista filtrada. Só cores do tema, por
+ * classes do Tailwind.
  */
-export const BarChartLinks: React.FC<{ items: BarLinkItem[] }> = ({ items }) => {
-  const height = items.length * ROW_HEIGHT + 8;
+export const BarChartLinks: React.FC<{ items: BarLinkItem[]; columns?: boolean }> = ({ items, columns = false }) => {
+  const height = columns ? COLUMN_CHART_HEIGHT : items.length * ROW_HEIGHT + 8;
+  const bar = (
+    <Bar
+      dataKey="value"
+      isAnimationActive={false}
+      background={NoBackground}
+      shape={(shape: BarShapeProps) => <BarLink item={items[shape.index]} bar={shape} />}
+    >
+      <LabelList dataKey="value" content={columns ? ColumnValueLabel : ValueLabel} />
+    </Bar>
+  );
   return (
     <ResponsiveContainer width="100%" height={height} initialDimension={{ width: INITIAL_WIDTH, height }}>
-      <BarChart data={items} layout="vertical" margin={{ top: 4, right: 32, bottom: 4, left: 0 }} barCategoryGap={6}>
-        <XAxis type="number" dataKey="value" hide allowDecimals={false} />
-        <YAxis
-          type="category"
-          dataKey="label"
-          width={LABEL_WIDTH}
-          axisLine={false}
-          tickLine={false}
-          tick={AxisLabel}
-        />
-        <Bar
-          dataKey="value"
-          isAnimationActive={false}
-          background={NoBackground}
-          shape={(bar: BarShapeProps) => <BarLink item={items[bar.index]} bar={bar} />}
-        >
-          <LabelList dataKey="value" content={ValueLabel} />
-        </Bar>
-      </BarChart>
+      {columns ? (
+        <BarChart data={items} margin={{ top: 24, right: 8, bottom: 4, left: 8 }} barCategoryGap={4}>
+          <XAxis
+            type="category"
+            dataKey="label"
+            axisLine={false}
+            tickLine={false}
+            tick={ColumnAxisLabel}
+            minTickGap={4}
+          />
+          <YAxis type="number" dataKey="value" hide allowDecimals={false} />
+          {bar}
+        </BarChart>
+      ) : (
+        <BarChart data={items} layout="vertical" margin={{ top: 4, right: 32, bottom: 4, left: 0 }} barCategoryGap={6}>
+          <XAxis type="number" dataKey="value" hide allowDecimals={false} />
+          <YAxis
+            type="category"
+            dataKey="label"
+            width={LABEL_WIDTH}
+            axisLine={false}
+            tickLine={false}
+            tick={AxisLabel}
+          />
+          {bar}
+        </BarChart>
+      )}
     </ResponsiveContainer>
   );
 };
