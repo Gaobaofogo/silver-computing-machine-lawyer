@@ -61,6 +61,7 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
       por_status: { Cadastrado: 1, 'Em Andamento': 0, Concluido: 0, Arquivado: 0 },
       sem_numero: 0,
       parados: { dias: 30, total: 0, processos: [] },
+      ultimas_movimentacoes: [],
     });
   }
   const total = 45; // três páginas
