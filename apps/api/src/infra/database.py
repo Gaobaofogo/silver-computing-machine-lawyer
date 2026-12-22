@@ -237,7 +237,24 @@ def get_painel(session, escritorio_id, hoje):
         "parados": _painel_parados(session, tenant, hoje),
         "ultimas_movimentacoes": _painel_ultimas_movimentacoes(session, tenant),
         "valor_ativo": _painel_valor_ativo(session, tenant),
+        "por_area": _painel_por_area(session, tenant),
     }
+
+
+def _painel_por_area(session, tenant):
+    """Processos ativos por Área: sempre as cinco, na ordem do enum, zero incluído."""
+    from sqlalchemy import func
+    from apps.api.src.models.processo import Area, Processo, STATUS_ATIVOS
+    contagem = {
+        Area(area).value: n
+        for area, n in session.exec(
+            select(Processo.id_area, func.count())
+            .where(Processo.id_escritorio == tenant)
+            .where(Processo.status.in_(STATUS_ATIVOS))
+            .group_by(Processo.id_area)
+        )
+    }
+    return [{"area": a.value, "total": contagem.get(a.value, 0)} for a in Area]
 
 
 def _painel_valor_ativo(session, tenant):
