@@ -224,15 +224,73 @@ def nomes_das_partes(session, escritorio_id, processos):
     }
 
 
-def get_painel(session, escritorio_id):
+def get_painel(session, escritorio_id, hoje):
     """Números do Dashboard do escritório (`GET /painel`), só com consultas de
     agregação: nada de carregar listas. Um bloco por chave; cada bloco é uma
-    função `_painel_*` que recebe `(session, tenant)`. Sem Dados Sensíveis."""
+    função `_painel_*` que recebe `(session, tenant)` (e `hoje`, a data do
+    escritório, quando depende do dia). Sem Dados Sensíveis."""
     tenant = _as_uuid(escritorio_id)
     return {
         "totais": _painel_totais(session, tenant),
         "por_status": _painel_por_status(session, tenant),
         "sem_numero": _painel_sem_numero(session, tenant),
+        "parados": _painel_parados(session, tenant, hoje),
+    }
+
+
+DIAS_PARADO = 30
+LIMITE_PARADOS = 10
+
+
+def _painel_parados(session, tenant, hoje):
+    """Processos parados: ativos cuja referência (última `data_movimento` ou,
+    sem Movimentação, a data de `created_at`) é de `DIAS_PARADO` dias ou mais
+    antes de `hoje`. `total` conta todos; `processos` traz até
+    `LIMITE_PARADOS`, os mais antigos primeiro, `processo_id` como desempate."""
+    from datetime import timedelta
+    from sqlalchemy import Date, func
+    from apps.api.src.models.processo import (
+        MovimentoProcessual, Processo, STATUS_ATIVOS, StatusProcesso,
+    )
+
+    ultima = (
+        select(
+            MovimentoProcessual.processo_id,
+            func.max(MovimentoProcessual.data_movimento).label("ultima"),
+        )
+        .group_by(MovimentoProcessual.processo_id)
+        .subquery()
+    )
+    referencia = func.coalesce(
+        ultima.c.ultima, func.date(Processo.created_at), type_=Date,
+    ).label("referencia")
+    parados = (
+        select(Processo, ultima.c.ultima, referencia)
+        .join(ultima, ultima.c.processo_id == Processo.processo_id, isouter=True)
+        .where(Processo.id_escritorio == tenant)
+        .where(Processo.status.in_(STATUS_ATIVOS))
+        .where(referencia <= hoje - timedelta(days=DIAS_PARADO))
+    )
+    total = session.exec(select(func.count()).select_from(parados.subquery())).one()
+    rows = session.exec(
+        parados.order_by(referencia, Processo.processo_id).limit(LIMITE_PARADOS)
+    ).all()
+    nomes = nomes_das_partes(session, tenant, [p for p, _, _ in rows])
+    return {
+        "dias": DIAS_PARADO,
+        "total": total,
+        "processos": [
+            {
+                "processo_id": str(p.processo_id),
+                "numero_processo": p.numero_processo,
+                "status": StatusProcesso(p.status).value,
+                **nomes[p.processo_id],
+                "ultima_movimentacao": ultima_mov.isoformat() if ultima_mov else None,
+                "referencia": ref.isoformat(),
+                "dias_parado": (hoje - ref).days,
+            }
+            for p, ultima_mov, ref in rows
+        ],
     }
 
 

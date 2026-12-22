@@ -5,7 +5,7 @@ Seam: o endpoint HTTP `GET /painel`, com o usuário simulado pelo override de
 `current_user` e os dados semeados direto no banco.
 """
 import json
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 import pytest
@@ -13,10 +13,11 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from apps.api.src.auth.dependencies import current_user
+from apps.api.src.domain import calendario
 from apps.api.src.infra import database
 from apps.api.src.main import app
 from apps.api.src.models.audit import LogsAcesso
-from apps.api.src.models.processo import MovimentoProcessual
+from apps.api.src.models.processo import MovimentoProcessual, Processo
 from apps.api.tests.test_api_processos_filtro_nome import (
     ADVOGADO_A,
     ESCRITORIO_A,
@@ -30,6 +31,14 @@ from apps.api.tests.test_api_processos_filtro_nome import (
 from apps.api.tests.test_api_processos_filtro_status_e_sem_numero import _seed_processo
 
 ZEROS_POR_STATUS = {"Cadastrado": 0, "Em Andamento": 0, "Concluido": 0, "Arquivado": 0}
+
+HOJE = date(2026, 12, 22)
+
+
+@pytest.fixture(autouse=True)
+def hoje_fixo(monkeypatch):
+    """"Hoje" (America/Sao_Paulo) congelado para as fronteiras serem determinísticas."""
+    monkeypatch.setattr(calendario, "hoje", lambda: HOJE)
 
 
 @pytest.fixture
@@ -144,3 +153,114 @@ def test_resposta_nao_traz_cpf_cnpj_nem_observacao(client, partes):
     for proibido in ("52998224725", "529.982.247-25", "83693366001273",
                      "83.693.366/0001-73", "cpf", "cnpj", "observacao"):
         assert proibido not in dump
+
+
+# --- Processos parados (ticket 03) -------------------------------------------
+
+def _dias_atras(n):
+    return HOJE - timedelta(days=n)
+
+
+def _seed_processo_criado_em(cliente_id, reclamado_id, dia, **kwargs):
+    """Processo cadastrado (`created_at`) ao meio-dia UTC de `dia`."""
+    pid = _seed_processo(cliente_id, reclamado_id, **kwargs)
+    with Session(database.engine) as s:
+        row = s.get(Processo, UUID(pid))
+        row.created_at = datetime(dia.year, dia.month, dia.day, 12, tzinfo=timezone.utc)
+        s.add(row)
+        s.commit()
+    return pid
+
+
+def _parados(client):
+    return _painel(client)["parados"]
+
+
+def test_parado_a_partir_de_30_dias_desde_a_ultima_movimentacao(client, partes):
+    cid, rid = partes
+    p29 = _seed_processo_criado_em(cid, rid, _dias_atras(400))
+    _seed_movimento(p29, _dias_atras(29))
+    p30 = _seed_processo_criado_em(cid, rid, _dias_atras(400), numero=None,
+                                   status="Em Andamento")
+    _seed_movimento(p30, _dias_atras(100))
+    _seed_movimento(p30, _dias_atras(30))
+
+    parados = _parados(client)
+
+    assert parados["dias"] == 30
+    assert parados["total"] == 1
+    assert parados["processos"] == [{
+        "processo_id": p30, "numero_processo": None, "status": "Em Andamento",
+        "nome_cliente": "Maria da Silva", "nome_reclamado": "ALFA LTDA",
+        "ultima_movimentacao": "2026-11-22", "referencia": "2026-11-22",
+        "dias_parado": 30,
+    }]
+
+
+def test_sem_movimentacao_conta_desde_o_cadastro(client, partes):
+    cid, rid = partes
+    _seed_processo_criado_em(cid, rid, _dias_atras(29))
+    p30 = _seed_processo_criado_em(cid, rid, _dias_atras(30))
+
+    parados = _parados(client)
+
+    assert parados["total"] == 1
+    [linha] = parados["processos"]
+    assert linha["processo_id"] == p30
+    assert linha["ultima_movimentacao"] is None
+    assert linha["referencia"] == "2026-11-22"
+    assert linha["dias_parado"] == 30
+
+
+def test_movimentacao_recente_tira_processo_antigo_da_lista(client, partes):
+    cid, rid = partes
+    pid = _seed_processo_criado_em(cid, rid, _dias_atras(400))
+    _seed_movimento(pid, _dias_atras(5))
+
+    assert _parados(client) == {"dias": 30, "total": 0, "processos": []}
+
+
+@pytest.mark.parametrize("status", ["Concluido", "Arquivado"])
+def test_concluidos_e_arquivados_nunca_estao_parados(client, partes, status):
+    cid, rid = partes
+    _seed_processo_criado_em(cid, rid, _dias_atras(400), status=status)
+
+    assert _parados(client)["total"] == 0
+
+
+def test_ordem_do_mais_parado_e_no_maximo_10_linhas_com_total_completo(client, partes):
+    cid, rid = partes
+    dias = [45, 300, 31, 120, 60, 90, 200, 35, 150, 40, 100, 250]
+    for n in dias:
+        _seed_processo_criado_em(cid, rid, _dias_atras(n))
+
+    parados = _parados(client)
+
+    assert parados["total"] == 12
+    assert [p["dias_parado"] for p in parados["processos"]] == [
+        300, 250, 200, 150, 120, 100, 90, 60, 45, 40,
+    ]
+
+
+def test_empate_na_referencia_desempata_por_processo_id(client, partes):
+    cid, rid = partes
+    ids = [_seed_processo_criado_em(cid, rid, _dias_atras(50)) for _ in range(3)]
+
+    assert [p["processo_id"] for p in _parados(client)["processos"]] == sorted(ids)
+
+
+def test_parados_ignora_processos_e_movimentacoes_de_outro_escritorio(client, partes):
+    cid_b = _seed_cliente("Fulano", ESCRITORIO_B)
+    rid_b = _seed_reclamado(ESCRITORIO_B, razao="BETA SA")
+    _seed_processo_criado_em(cid_b, rid_b, _dias_atras(400), escritorio_id=ESCRITORIO_B)
+
+    assert _parados(client)["total"] == 0
+
+
+def test_parte_de_outro_escritorio_aparece_sem_nome(client, partes):
+    cid, _ = partes
+    rid_b = _seed_reclamado(ESCRITORIO_B, razao="BETA SA")
+    _seed_processo_criado_em(cid, rid_b, _dias_atras(40))
+
+    [linha] = _parados(client)["processos"]
+    assert (linha["nome_cliente"], linha["nome_reclamado"]) == ("Maria da Silva", "")
