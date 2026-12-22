@@ -3,7 +3,8 @@
  * O Tipo é escolhido entre os permitidos pela máquina de estados a partir do
  * status atual, e o POST leva `status_anterior`/`status_novo` (GLOSSARY 6.2.2).
  * Ao salvar, invalida as consultas de `['movimentos']` (linha do tempo e lista)
- * e a do Processo aberto (badge de Status).
+ * e a do Processo aberto (badge de Status), além do painel do Dashboard
+ * (Processos parados).
  */
 import React from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
@@ -59,6 +60,8 @@ export const RegistrarMovimentoModal: React.FC<{
         // Um movimento pode mudar o status do Processo (status_novo).
         qc.invalidateQueries({ queryKey: ['entity-list', '/processos'] }),
         qc.invalidateQueries({ queryKey: ['processo', processoId] }),
+        // Dashboard: o Processo deixa de estar parado.
+        qc.invalidateQueries({ queryKey: ['painel'] }),
       ]);
       toast.success('Movimento registrado.');
       onClose();

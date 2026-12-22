@@ -5,6 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import Dashboard from './Dashboard';
 import { useCurrentOffice } from '../../contexts/OfficeContext';
+import { useAuth } from '../auth/useAuth';
+import { ToastProvider } from '../../ui/Toast';
+
+vi.mock('../auth/useAuth', () => ({ useAuth: vi.fn() }));
 
 vi.mock('../../contexts/OfficeContext', () => ({
   useCurrentOffice: vi.fn(),
@@ -21,13 +25,32 @@ const PAINEL = {
   totais: { processos: 12, clientes: 7, reclamados: 3, movimentos: 41 },
   por_status: { Cadastrado: 4, 'Em Andamento': 5, Concluido: 2, Arquivado: 1 },
   sem_numero: 3,
+  parados: {
+    dias: 30,
+    total: 12,
+    processos: [
+      {
+        processo_id: 'p1', numero_processo: '0001234-64.2026.8.06.0001', status: 'Em Andamento',
+        nome_cliente: 'Maria da Silva', nome_reclamado: 'ALFA LTDA',
+        ultima_movimentacao: '2026-08-14', referencia: '2026-08-14', dias_parado: 130,
+      },
+      {
+        processo_id: 'p2', numero_processo: null, status: 'Cadastrado',
+        nome_cliente: 'João Souza', nome_reclamado: 'BETA SA',
+        ultima_movimentacao: null, referencia: '2026-10-01', dias_parado: 82,
+      },
+    ],
+  },
 };
+
+const SEM_PARADOS = { dias: 30, total: 0, processos: [] };
 
 const PAINEL_VAZIO = {
   status: 'ok',
   totais: { processos: 0, clientes: 0, reclamados: 0, movimentos: 0 },
   por_status: { Cadastrado: 0, 'Em Andamento': 0, Concluido: 0, Arquivado: 0 },
   sem_numero: 0,
+  parados: SEM_PARADOS,
 };
 
 const mockApi = (...responses: Array<() => Promise<Response>>) => {
@@ -39,6 +62,7 @@ const requestedPaths = (): string[] =>
   vi.mocked(global.fetch).mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname);
 
 beforeEach(() => {
+  vi.mocked(useAuth).mockReturnValue({ user: { user_id: 'u1', nome: 'Ana', role: 'advogado' } } as any);
   vi.mocked(useCurrentOffice).mockReturnValue({
     offices: [],
     currentOffice: { escritorio_id: 'o1', razao_social: 'Escritório 1', nome_fantasia: 'Escritório A', cnpj: '12.345.678/0001-12', endereco: 'Av. 1', telefone: '(11) 1111-1111', email: 'contato@escritorioa.com', responsavel_id: 'u1' },
@@ -59,9 +83,11 @@ const renderDash = () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/dashboard']}>
-        <Dashboard />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <Dashboard />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 };
@@ -141,7 +167,7 @@ describe('Dashboard', () => {
     mockApi(() => new Promise<Response>(() => {}));
     renderDash();
 
-    expect(screen.getAllByTestId('skeleton')).toHaveLength(3);
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(4);
   });
 
   test('com erro mostra uma mensagem e "Tentar novamente" refaz a requisição', async () => {
@@ -166,5 +192,76 @@ describe('Dashboard', () => {
     expect(screen.getAllByRole('link', { name: 'Novo Processo' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Novo Cliente' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Novo Reclamado' }).length).toBeGreaterThan(0);
+  });
+
+  describe('Processos parados', () => {
+    const linhaDe = async (link: string) => (await screen.findByRole('link', { name: link })).closest('li')!;
+
+    test('mostra o total e cada linha com número, partes, status, última movimentação e dias parado', async () => {
+      renderDash();
+
+      const bloco = (await screen.findByRole('heading', { level: 3, name: 'Processos parados' })).parentElement!;
+      expect(bloco).toHaveTextContent('12 processos parados há 30 dias ou mais');
+      const p1 = await linhaDe('0001234-64.2026.8.06.0001');
+      expect(p1).toHaveTextContent('Maria da Silva × ALFA LTDA');
+      expect(within(p1).getByText('Em Andamento')).toHaveAttribute('data-tone', 'warning');
+      expect(p1).toHaveTextContent('Última movimentação: 14/08/2026');
+      expect(p1).toHaveTextContent('há 130 dias');
+
+      const p2 = await linhaDe('Sem número');
+      expect(p2).toHaveTextContent('João Souza × BETA SA');
+      expect(p2).toHaveTextContent('Nenhuma movimentação');
+      expect(p2).toHaveTextContent('há 82 dias');
+    });
+
+    test('cada linha leva ao Processo', async () => {
+      renderDash();
+
+      expect(await hrefOf('0001234-64.2026.8.06.0001')).toBe('/processos/p1?escritorio_id=o1');
+      expect(await hrefOf('Sem número')).toBe('/processos/p2?escritorio_id=o1');
+    });
+
+    test('sem processos parados mostra a mensagem', async () => {
+      mockApi(() => Promise.resolve(okJson({ ...PAINEL, parados: SEM_PARADOS })));
+      renderDash();
+
+      expect(await screen.findByText('Nenhum processo parado há 30 dias ou mais.')).toBeInTheDocument();
+    });
+
+    test('"Registrar movimentação" abre o modal do Processo da linha e, ao salvar, recarrega o painel', async () => {
+      mockApi(
+        () => Promise.resolve(okJson(PAINEL)),
+        () => Promise.resolve(okJson({ status: 'registrado' }, 201)),
+        () => Promise.resolve(okJson({ ...PAINEL, parados: SEM_PARADOS })),
+      );
+      renderDash();
+      const p2 = await linhaDe('Sem número');
+
+      fireEvent.click(within(p2).getByRole('button', { name: 'Registrar movimentação' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
+      expect(within(dialog).getByLabelText('Status atual')).toHaveTextContent('Cadastrado');
+      fireEvent.change(within(dialog).getByLabelText(/^Tipo/), { target: { value: 'Primeira petição' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+      expect(await screen.findByText('Nenhum processo parado há 30 dias ou mais.')).toBeInTheDocument();
+      expect(requestedPaths()).toEqual(['/painel', '/movimentos', '/painel']);
+      const [, init] = vi.mocked(global.fetch).mock.calls[1];
+      expect(JSON.parse(String(init?.body))).toMatchObject({ processo_id: 'p2', status_anterior: 'Cadastrado' });
+    });
+
+    test('assistente não vê o Tipo de arquivamento no modal', async () => {
+      vi.mocked(useAuth).mockReturnValue({ user: { user_id: 'u2', nome: 'Bia', role: 'assistente' } } as any);
+      mockApi(() => Promise.resolve(okJson({
+        ...PAINEL,
+        parados: { ...PAINEL.parados, processos: [{ ...PAINEL.parados.processos[0], status: 'Concluido' }] },
+      })));
+      renderDash();
+      const p1 = await linhaDe('0001234-64.2026.8.06.0001');
+
+      fireEvent.click(within(p1).getByRole('button', { name: 'Registrar movimentação' }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
+      expect(within(dialog).getByText('Somente advogado ou admin pode arquivar o processo.')).toBeInTheDocument();
+    });
   });
 });

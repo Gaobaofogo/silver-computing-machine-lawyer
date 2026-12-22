@@ -4,6 +4,7 @@ import { useOfficeLink } from '../../contexts/OfficeContext';
 import { Button, buttonClassName, Card, Skeleton } from '../../ui';
 import { painelVazio, usePainel, type Painel } from './painel';
 import { SemNumeroCnjBlock } from './SemNumeroCnjBlock';
+import { ProcessosParadosBlock } from './ProcessosParadosBlock';
 import { TotaisBlock } from './TotaisBlock';
 import { ProcessosPorStatusBlock } from './ProcessosPorStatusBlock';
 
@@ -15,7 +16,7 @@ type DashboardBlockComponent = React.FC<{ painel: Painel }>;
  * resposta de `/painel`; seção sem blocos não aparece.
  */
 const SECTIONS: { title: string; blocks: DashboardBlockComponent[] }[] = [
-  { title: 'Precisa de atenção', blocks: [SemNumeroCnjBlock] },
+  { title: 'Precisa de atenção', blocks: [ProcessosParadosBlock, SemNumeroCnjBlock] },
   { title: 'Atividade recente', blocks: [] },
   { title: 'Visão geral', blocks: [TotaisBlock, ProcessosPorStatusBlock] },
 ];
