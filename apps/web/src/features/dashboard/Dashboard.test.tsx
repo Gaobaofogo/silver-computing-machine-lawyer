@@ -172,11 +172,11 @@ describe('Dashboard', () => {
     renderDash();
     await screen.findByRole('link', { name: 'Processos: 12' });
 
-    expect(await hrefOf('Cadastrado: 4')).toBe('/processos?status=Cadastrado&escritorio_id=o1');
-    expect(await hrefOf('Em Andamento: 5')).toBe('/processos?status=Em+Andamento&escritorio_id=o1');
-    expect(await hrefOf('Concluído: 2')).toBe('/processos?status=Concluido&escritorio_id=o1');
-    expect(await hrefOf('Arquivado: 1')).toBe('/processos?status=Arquivado&escritorio_id=o1');
-    expect(within(screen.getByRole('link', { name: 'Concluído: 2' })).getByText('Concluído')).toHaveAttribute('data-tone', 'success');
+    expect(await hrefOf('Cadastrado: 4 processos')).toBe('/processos?status=Cadastrado&escritorio_id=o1');
+    expect(await hrefOf('Em Andamento: 5 processos')).toBe('/processos?status=Em+Andamento&escritorio_id=o1');
+    expect(await hrefOf('Concluído: 2 processos')).toBe('/processos?status=Concluido&escritorio_id=o1');
+    expect(await hrefOf('Arquivado: 1 processo')).toBe('/processos?status=Arquivado&escritorio_id=o1');
+    expect(within(screen.getByRole('link', { name: 'Concluído: 2 processos' })).getByText('Concluído')).toHaveAttribute('data-tone', 'success');
   });
 
   test('Processos sem número CNJ mostra a contagem e leva à lista filtrada', async () => {
@@ -295,9 +295,10 @@ describe('Dashboard', () => {
 
     expect(await screen.findByText('Ainda não há registros neste escritório.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Novo Processo' }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: 'Novo Cliente' }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: 'Novo Reclamado' }).length).toBeGreaterThan(0);
+    // Uma vez só: no estado vazio, não também no cabeçalho.
+    expect(screen.getAllByRole('link', { name: 'Novo Processo' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Novo Cliente' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Novo Reclamado' })).toHaveLength(1);
   });
 
   describe('Processos parados', () => {

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useOfficeLink } from '../../contexts/OfficeContext';
 import { COUNT_LINK_CLASS, DashboardBlock } from './DashboardBlock';
 import type { Painel } from './painel';
+import { processosCount, processosWord } from './texts';
 
 /** Precisa de atenção → Processos sem número CNJ (todos os status). */
 export const SemNumeroCnjBlock: React.FC<{ painel: Painel }> = ({ painel }) => {
@@ -16,10 +17,10 @@ export const SemNumeroCnjBlock: React.FC<{ painel: Painel }> = ({ painel }) => {
         <Link
           to={officeLink('/processos?sem_numero=true')}
           className={COUNT_LINK_CLASS}
-          aria-label={`${total} ${total === 1 ? 'processo' : 'processos'} sem número CNJ`}
+          aria-label={`${processosCount(total)} sem número CNJ`}
         >
           <span className="text-3xl font-bold text-primary">{total}</span>{' '}
-          <span className="text-sm text-muted">{total === 1 ? 'processo' : 'processos'} sem número CNJ</span>
+          <span className="text-sm text-muted">{processosWord(total)} sem número CNJ</span>
         </Link>
       )}
     </DashboardBlock>

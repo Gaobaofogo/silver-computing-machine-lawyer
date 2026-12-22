@@ -17,7 +17,7 @@ type DashboardBlockComponent = React.FC<{ painel: Painel }>;
 /**
  * Seções na ordem final (spec dashboard-visao-do-escritorio): o que pede ação
  * primeiro, depois a visão geral. Cada bloco é um componente que recebe a
- * resposta de `/painel`; seção sem blocos não aparece.
+ * resposta de `/painel`.
  */
 const SECTIONS: { title: string; blocks: DashboardBlockComponent[] }[] = [
   { title: 'Precisa de atenção', blocks: [ProcessosParadosBlock, SemNumeroCnjBlock] },
@@ -46,7 +46,7 @@ const Shortcuts: React.FC = () => {
 
 const Sections: React.FC<{ painel?: Painel }> = ({ painel }) => (
   <>
-    {SECTIONS.filter((s) => s.blocks.length > 0).map(({ title, blocks }) => (
+    {SECTIONS.map(({ title, blocks }) => (
       <section key={title} className="space-y-4">
         <h2 className="text-xl font-semibold text-primary">{title}</h2>
         {blocks.map((Block, i) =>
@@ -60,6 +60,7 @@ const Sections: React.FC<{ painel?: Painel }> = ({ painel }) => (
 export const Dashboard: React.FC = () => {
   const { data, isLoading, isError, refetch } = usePainel();
 
+  const vazio = !isLoading && !!data && painelVazio(data);
   let body: React.ReactNode;
   if (isError) {
     body = (
@@ -70,7 +71,7 @@ export const Dashboard: React.FC = () => {
         </Button>
       </Card>
     );
-  } else if (!isLoading && data && painelVazio(data)) {
+  } else if (vazio) {
     body = (
       <Card className="p-8 flex flex-col items-center gap-4 text-center">
         <p className="text-muted">Ainda não há registros neste escritório.</p>
@@ -85,7 +86,8 @@ export const Dashboard: React.FC = () => {
     <div className="p-6 max-w-6xl mx-auto space-y-8">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold text-primary">Dashboard</h1>
-        <Shortcuts />
+        {/* No estado vazio os atalhos ficam só no cartão, uma vez. */}
+        {!vazio && <Shortcuts />}
       </header>
       {body}
     </div>
