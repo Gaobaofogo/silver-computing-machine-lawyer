@@ -16,6 +16,15 @@ export const processoStatusTone = (status: string): BadgeTone => STATUS[status]?
 
 export const processoStatusLabel = (status: string): string => STATUS[status]?.label ?? status;
 
+/** Valor do filtro `status` para os Processos ativos (Cadastrado ou Em Andamento; glossário). */
+export const STATUS_ATIVOS = 'ativos';
+
+/** Opções do filtro Status da lista (fora "Todos"): Ativos e cada StatusProcesso. */
+export const STATUS_FILTER_OPTIONS = [
+  { value: STATUS_ATIVOS, label: 'Ativos' },
+  ...Object.values(StatusProcesso).map((status) => ({ value: status, label: processoStatusLabel(status) })),
+];
+
 /** Tipo de Movimentação oferecido no modal e o StatusProcesso para onde ele leva o Processo. */
 export interface TipoMovimento {
   tipo: string;

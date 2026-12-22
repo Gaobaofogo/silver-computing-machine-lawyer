@@ -28,6 +28,10 @@ class StatusProcesso(str, enum.Enum):
     ARQUIVADO = "Arquivado"
 
 
+STATUS_ATIVOS = frozenset({StatusProcesso.CADASTRADO, StatusProcesso.EM_ANDAMENTO})
+"""Status de um Processo ativo (glossário)."""
+
+
 class MovimentoProcessual(SQLModel, table=True):
     """Movimento processual — entidade interna ao agregado Processo."""
 

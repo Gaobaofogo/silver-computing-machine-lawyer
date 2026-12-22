@@ -111,12 +111,13 @@ def _seed_reclamado(escritorio_id=ESCRITORIO_A, *, tipo="pj", nome=None,
 
 def _seed_processo(cliente_id, reclamado_id, escritorio_id=ESCRITORIO_A, *, numero=None,
                    data_autua=None, area="Trabalhista", rito="Ordinario", created_at=None,
-                   valor=Decimal("100000.00"), observacao=None):
+                   valor=Decimal("100000.00"), observacao=None, status="Cadastrado"):
     with Session(database.engine) as s:
         row = Processo(
             id_cliente=UUID(cliente_id), id_escritorio=UUID(escritorio_id),
             id_reclamado=UUID(reclamado_id), numero_processo=numero, data_autua=data_autua,
             valor_causa=valor, id_area=area, id_rito=rito, observacao=observacao,
+            status=status,
         )
         if created_at is not None:
             row.created_at = created_at

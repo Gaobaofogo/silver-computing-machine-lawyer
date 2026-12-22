@@ -91,7 +91,8 @@ def gerar_relatorio_processos(
     """Processos filtrados (com as partes do tenant) → PDF e nome do arquivo.
 
     A variante (título, arquivo, agrupamento) sai das partes presentes em
-    `filtros`; Área, Rito e período viram a linha de filtros sob o título.
+    `filtros`; Área, Rito, Status, Sem número CNJ e período viram a linha de
+    filtros sob o título.
     Levanta `UnreadablePartyError` se um documento não decifra.
     """
     variante = _VARIANTES[(bool(filtros.id_cliente), bool(filtros.id_reclamado))]

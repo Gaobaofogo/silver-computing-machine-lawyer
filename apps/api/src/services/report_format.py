@@ -154,8 +154,18 @@ def format_data_extenso(data: date) -> str:
             f"{_MESES[data.month - 1]} de {data.year}")
 
 
+_STATUS_FILTRO_LABELS = {
+    "ativos": "Ativos",
+    "Cadastrado": "Cadastrado",
+    "Em Andamento": "Em Andamento",
+    "Concluido": "Concluído",
+    "Arquivado": "Arquivado",
+}
+
+
 def format_filtros_processos(filtros: FiltrosProcessos) -> str:
-    """Área, Rito e período de `filtros` → "Área: … · Rito: … · Autuação de DD/MM/AAAA até DD/MM/AAAA".
+    """Área, Rito, Status, Sem número CNJ e período de `filtros` →
+    "Área: … · Rito: … · Status: … · Sem número CNJ · Autuação de DD/MM/AAAA até DD/MM/AAAA".
 
     Só as partes informadas (as partes do Processo não entram); nenhum desses
     filtros → vazio (sem linha no relatório).
@@ -166,6 +176,10 @@ def format_filtros_processos(filtros: FiltrosProcessos) -> str:
         partes.append(f"Área: {format_area(filtros.area)}")
     if filtros.rito is not None:
         partes.append(f"Rito: {format_rito(filtros.rito)}")
+    if filtros.status is not None:
+        partes.append(f"Status: {_lookup_label(_STATUS_FILTRO_LABELS, filtros.status)}")
+    if filtros.sem_numero:
+        partes.append("Sem número CNJ")
     if de and ate:
         partes.append(f"Autuação de {format_data(de)} até {format_data(ate)}")
     elif de:
