@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
@@ -8,32 +8,35 @@ import { useCurrentOffice } from '../../contexts/OfficeContext';
 
 vi.mock('../../contexts/OfficeContext', () => ({
   useCurrentOffice: vi.fn(),
-  useOfficeLink: () => (to: string) => to,
+  // Marca os links que passaram por useOfficeLink.
+  useOfficeLink: () => (to: string) => `${to}${to.includes('?') ? '&' : '?'}escritorio_id=o1`,
   OfficeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
-const PROCESSOS = [
-  { processo_id: 'p1', numero_processo: '0001234-56.2026.8.06.0001', data_autua: '2026-01-10', valor_causa: '15000.50', id_area: 'Trabalhista', id_rito: 'Ordinario', status: 'Em Andamento' },
-];
-
-const TOTALS: Record<string, number> = { '/clientes': 7, '/reclamados': 3, '/processos': 12, '/movimentos': 41 };
-const ENVELOPE: Record<string, string> = { '/clientes': 'clientes', '/reclamados': 'reclamados', '/processos': 'processos', '/movimentos': 'movimentos' };
-
-const requestedUrls = (): URL[] =>
-  vi.mocked(global.fetch).mock.calls.map(([input]) => new URL(String(input), 'http://localhost'));
-
-const mockApi = (totals: Record<string, number>, recentes: unknown[]) => {
-  global.fetch = vi.fn((input: RequestInfo | URL) => {
-    const url = new URL(String(input), 'http://localhost');
-    const key = ENVELOPE[url.pathname];
-    if (!key) return Promise.resolve(okJson({ status: 'error' }, 404));
-    const rows = url.searchParams.get('limit') === '0' ? [] : key === 'processos' ? recentes : [];
-    return Promise.resolve(okJson({ status: 'listado', [key]: rows, total: totals[url.pathname] }));
-  }) as any;
+const PAINEL = {
+  status: 'ok',
+  totais: { processos: 12, clientes: 7, reclamados: 3, movimentos: 41 },
+  por_status: { Cadastrado: 4, 'Em Andamento': 5, Concluido: 2, Arquivado: 1 },
+  sem_numero: 3,
 };
+
+const PAINEL_VAZIO = {
+  status: 'ok',
+  totais: { processos: 0, clientes: 0, reclamados: 0, movimentos: 0 },
+  por_status: { Cadastrado: 0, 'Em Andamento': 0, Concluido: 0, Arquivado: 0 },
+  sem_numero: 0,
+};
+
+const mockApi = (...responses: Array<() => Promise<Response>>) => {
+  let call = 0;
+  global.fetch = vi.fn(() => responses[Math.min(call++, responses.length - 1)]()) as any;
+};
+
+const requestedPaths = (): string[] =>
+  vi.mocked(global.fetch).mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname);
 
 beforeEach(() => {
   vi.mocked(useCurrentOffice).mockReturnValue({
@@ -45,7 +48,7 @@ beforeEach(() => {
     setCurrentOffice: async () => {},
     refresh: async () => {},
   } as any);
-  mockApi(TOTALS, PROCESSOS);
+  mockApi(() => Promise.resolve(okJson(PAINEL)));
 });
 
 afterEach(() => {
@@ -63,39 +66,105 @@ const renderDash = () => {
   );
 };
 
+const hrefOf = async (name: string | RegExp) => (await screen.findByRole('link', { name })).getAttribute('href');
+
 describe('Dashboard', () => {
-  test('mostra o total de cada entidade lido de requisições limit=0', async () => {
+  test('faz uma única requisição, a /painel', async () => {
     renderDash();
-    const card = async (label: string) => (await screen.findByText(label)).closest('[data-testid="summary-card"]')!;
-    await waitFor(() => expect(within(screen.getByText('Total de Processos').closest('[data-testid="summary-card"]') as HTMLElement).getByText('12')).toBeInTheDocument());
-    expect(within((await card('Clientes')) as HTMLElement).getByText('7')).toBeInTheDocument();
-    expect(within((await card('Reclamados')) as HTMLElement).getByText('3')).toBeInTheDocument();
-    expect(within((await card('Movimentações')) as HTMLElement).getByText('41')).toBeInTheDocument();
+    await screen.findByRole('link', { name: 'Processos: 12' });
 
-    const countRequests = requestedUrls().filter((u) => u.searchParams.get('limit') === '0').map((u) => u.pathname).sort();
-    expect(countRequests).toEqual(['/clientes', '/movimentos', '/processos', '/reclamados']);
+    expect(requestedPaths()).toEqual(['/painel']);
   });
 
-  test('nunca baixa uma lista completa', async () => {
+  test('mostra o título e os atalhos de criação', async () => {
     renderDash();
-    await screen.findByText('0001234-56.2026.8.06.0001');
-    for (const url of requestedUrls()) {
-      expect(url.searchParams.get('limit')).not.toBeNull();
-    }
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+    expect(await hrefOf('Novo Processo')).toBe('/processos/novo?escritorio_id=o1');
+    expect(await hrefOf('Novo Cliente')).toBe('/clientes/novo?escritorio_id=o1');
+    expect(await hrefOf('Novo Reclamado')).toBe('/reclamados/novo?escritorio_id=o1');
   });
 
-  test('lista processos recentes (limit=5) com link para o detalhe', async () => {
+  test('mostra as seções com blocos na ordem final, sem as vazias', async () => {
     renderDash();
-    const processoEl = await screen.findByText('0001234-56.2026.8.06.0001');
-    const link = processoEl.closest('li')!.querySelector('a')!;
-    expect(link).toHaveAttribute('href', '/processos/p1');
-    expect(requestedUrls().some((u) => u.pathname === '/processos' && u.searchParams.get('limit') === '5')).toBe(true);
+    await screen.findByRole('link', { name: 'Processos: 12' });
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Precisa de atenção',
+      'Visão geral',
+    ]);
   });
 
-  test('exibe EmptyState sem botão de ação quando não há dados', async () => {
-    mockApi({ '/clientes': 0, '/reclamados': 0, '/processos': 0, '/movimentos': 0 }, []);
+  test('os quatro totais levam às listas', async () => {
     renderDash();
-    await waitFor(() => expect(screen.getByText(/Nenhum/)).toBeInTheDocument());
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: 'Processos: 12' });
+
+    expect(await hrefOf('Processos: 12')).toBe('/processos?escritorio_id=o1');
+    expect(await hrefOf('Clientes: 7')).toBe('/clientes?escritorio_id=o1');
+    expect(await hrefOf('Reclamados: 3')).toBe('/reclamados?escritorio_id=o1');
+    expect(await hrefOf('Movimentações: 41')).toBe('/movimentacoes?escritorio_id=o1');
+  });
+
+  test('Processos por status: uma contagem por status com o rótulo do badge, ligando à lista filtrada', async () => {
+    renderDash();
+    await screen.findByRole('link', { name: 'Processos: 12' });
+
+    expect(await hrefOf('Cadastrado: 4')).toBe('/processos?status=Cadastrado&escritorio_id=o1');
+    expect(await hrefOf('Em Andamento: 5')).toBe('/processos?status=Em+Andamento&escritorio_id=o1');
+    expect(await hrefOf('Concluído: 2')).toBe('/processos?status=Concluido&escritorio_id=o1');
+    expect(await hrefOf('Arquivado: 1')).toBe('/processos?status=Arquivado&escritorio_id=o1');
+    expect(within(screen.getByRole('link', { name: 'Concluído: 2' })).getByText('Concluído')).toHaveAttribute('data-tone', 'success');
+  });
+
+  test('Processos sem número CNJ mostra a contagem e leva à lista filtrada', async () => {
+    renderDash();
+    
+    expect(await hrefOf(/3 processos sem número CNJ/)).toBe('/processos?sem_numero=true&escritorio_id=o1');
+  });
+
+  test('Processos sem número CNJ em zero diz que todos têm número', async () => {
+    mockApi(() => Promise.resolve(okJson({ ...PAINEL, sem_numero: 0 })));
+    renderDash();
+
+    expect(await screen.findByText('Todos os processos têm número CNJ.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /sem número CNJ/ })).not.toBeInTheDocument();
+  });
+
+  test('"Processos Recentes" não existe mais', async () => {
+    renderDash();
+    await screen.findByRole('link', { name: 'Processos: 12' });
+
+    expect(screen.queryByText('Processos Recentes')).not.toBeInTheDocument();
+  });
+
+  test('mostra um esqueleto por bloco enquanto carrega', () => {
+    mockApi(() => new Promise<Response>(() => {}));
+    renderDash();
+
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(3);
+  });
+
+  test('com erro mostra uma mensagem e "Tentar novamente" refaz a requisição', async () => {
+    mockApi(
+      () => Promise.resolve(okJson({ detail: 'falhou' }, 500)),
+      () => Promise.resolve(okJson(PAINEL)),
+    );
+    renderDash();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }));
+
+    expect(await screen.findByRole('link', { name: 'Processos: 12' })).toBeInTheDocument();
+    expect(requestedPaths()).toEqual(['/painel', '/painel']);
+  });
+
+  test('escritório sem registros mostra o estado vazio com os três atalhos', async () => {
+    mockApi(() => Promise.resolve(okJson(PAINEL_VAZIO)));
+    renderDash();
+
+    expect(await screen.findByText('Ainda não há registros neste escritório.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Novo Processo' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Novo Cliente' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Novo Reclamado' }).length).toBeGreaterThan(0);
   });
 });
