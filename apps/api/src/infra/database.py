@@ -16,6 +16,43 @@ def _nome_exibido_reclamado():
     )
 
 
+from sqlalchemy import Date as _Date
+from sqlalchemy.ext.compiler import compiles as _compiles
+from sqlalchemy.sql.functions import FunctionElement as _FunctionElement
+
+
+class _DataEmSaoPaulo(_FunctionElement):
+    """Data, em America/Sao_Paulo, de um instante gravado em UTC sem fuso
+    (ex.: `created_at`)."""
+    type = _Date()
+    inherit_cache = True
+    name = "data_em_sao_paulo"
+
+
+@_compiles(_DataEmSaoPaulo)
+def _data_em_sao_paulo_sqlite(element, compiler, **kw):
+    # SQLite (testes) não tem base de fusos: deslocamento fixo de -3h,
+    # o de São Paulo desde o fim do horário de verão (2019).
+    return "date(%s, '-3 hours')" % compiler.process(element.clauses, **kw)
+
+
+@_compiles(_DataEmSaoPaulo, "postgresql")
+def _data_em_sao_paulo_postgres(element, compiler, **kw):
+    return (
+        "CAST(timezone('America/Sao_Paulo', timezone('UTC', %s)) AS DATE)"
+        % compiler.process(element.clauses, **kw)
+    )
+
+
+def _numero_cnj_em_branco():
+    """Processo sem número CNJ: `numero_processo` nulo, vazio ou só espaços."""
+    from sqlalchemy import func, or_
+    from apps.api.src.models.processo import Processo
+    return or_(
+        Processo.numero_processo.is_(None), func.trim(Processo.numero_processo) == "",
+    )
+
+
 def _as_uuid(value):
     """Converte str/UUID para UUID (tenant ids chegam como str do request)."""
     from uuid import UUID
@@ -159,10 +196,7 @@ def list_processos(
     elif status is not None:
         stmt = stmt.where(Processo.status == status)
     if sem_numero:
-        from sqlalchemy import func, or_
-        stmt = stmt.where(or_(
-            Processo.numero_processo.is_(None), func.trim(Processo.numero_processo) == "",
-        ))
+        stmt = stmt.where(_numero_cnj_em_branco())
     if data_autuacao_de is not None:
         stmt = stmt.where(Processo.data_autua >= data_autuacao_de)
     if data_autuacao_ate is not None:
@@ -355,7 +389,7 @@ LIMITE_PARADOS = 10
 
 def _painel_parados(session, tenant, hoje):
     """Processos parados: ativos cuja referência (última `data_movimento` ou,
-    sem Movimentação, a data de `created_at`) é de `DIAS_PARADO` dias ou mais
+    sem Movimentação, a data de `created_at` em São Paulo) é de `DIAS_PARADO` dias ou mais
     antes de `hoje`. `total` conta todos; `processos` traz até
     `LIMITE_PARADOS`, os mais antigos primeiro, `processo_id` como desempate."""
     from datetime import timedelta
@@ -373,7 +407,7 @@ def _painel_parados(session, tenant, hoje):
         .subquery()
     )
     referencia = func.coalesce(
-        ultima.c.ultima, func.date(Processo.created_at), type_=Date,
+        ultima.c.ultima, _DataEmSaoPaulo(Processo.created_at), type_=Date,
     ).label("referencia")
     parados = (
         select(Processo, ultima.c.ultima, referencia)
@@ -446,14 +480,12 @@ def _painel_por_status(session, tenant):
 
 def _painel_sem_numero(session, tenant):
     """Processos (todos os status) com número CNJ nulo, vazio ou em branco."""
-    from sqlalchemy import func, or_
+    from sqlalchemy import func
     from apps.api.src.models.processo import Processo
     return session.exec(
         select(func.count()).select_from(Processo)
         .where(Processo.id_escritorio == tenant)
-        .where(or_(
-            Processo.numero_processo.is_(None), func.trim(Processo.numero_processo) == "",
-        ))
+        .where(_numero_cnj_em_branco())
     ).one()
 
 

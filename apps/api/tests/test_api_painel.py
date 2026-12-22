@@ -213,6 +213,41 @@ def test_sem_movimentacao_conta_desde_o_cadastro(client, partes):
     assert linha["dias_parado"] == 30
 
 
+def test_cadastro_a_noite_conta_pelo_dia_em_sao_paulo(client, partes):
+    """23:30 em São Paulo já é o dia seguinte em UTC: a referência é o dia local."""
+    cid, rid = partes
+    pid = _seed_processo(cid, rid)
+    dia = _dias_atras(30)
+    with Session(database.engine) as s:
+        row = s.get(Processo, UUID(pid))
+        row.created_at = datetime(
+            dia.year, dia.month, dia.day, 23, 30, tzinfo=calendario.FUSO,
+        ).astimezone(timezone.utc)
+        s.add(row)
+        s.commit()
+
+    parados = _parados(client)
+
+    assert parados["total"] == 1
+    [linha] = parados["processos"]
+    assert linha["referencia"] == dia.isoformat()
+    assert linha["dias_parado"] == 30
+
+
+def test_cadastro_as_23h30_utc_e_do_mesmo_dia_em_sao_paulo(client, partes):
+    cid, rid = partes
+    pid = _seed_processo(cid, rid)
+    dia = _dias_atras(30)
+    with Session(database.engine) as s:
+        row = s.get(Processo, UUID(pid))
+        row.created_at = datetime(dia.year, dia.month, dia.day, 23, 30, tzinfo=timezone.utc)
+        s.add(row)
+        s.commit()
+
+    [linha] = _parados(client)["processos"]
+    assert linha["referencia"] == dia.isoformat()
+
+
 def test_movimentacao_recente_tira_processo_antigo_da_lista(client, partes):
     cid, rid = partes
     pid = _seed_processo_criado_em(cid, rid, _dias_atras(400))
