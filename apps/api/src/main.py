@@ -260,6 +260,7 @@ def listar_clientes(
     cpf: str | None = None,
     estado_civil: str | None = None,
     status: str | None = None,
+    sem_numero: bool = False,
     page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
@@ -366,7 +367,8 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
 def _filtros_de_processos(
-    area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado, status=None,
+    area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+    status=None, sem_numero=False,
 ):
     """Valida os filtros de Processos; 400 com mensagem em português se algum for inválido."""
     from apps.api.src.domain.filtros_processos import ATIVOS
@@ -406,7 +408,8 @@ def _filtros_de_processos(
         except ValueError:
             raise HTTPException(status_code=400, detail="status invalido")
     return FiltrosProcessos(
-        area_enum, rito_enum, de, ate, id_cliente, id_reclamado, status=status_filtro,
+        area_enum, rito_enum, de, ate, id_cliente, id_reclamado,
+        status=status_filtro, sem_numero=sem_numero,
     )
 
 
@@ -421,6 +424,7 @@ def listar_processos(
     cliente: str | None = None,
     reclamado: str | None = None,
     status: str | None = None,
+    sem_numero: bool = False,
     page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
@@ -428,7 +432,7 @@ def listar_processos(
     """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
     primeiro e paginados (`pagination`)."""
     filtros = _filtros_de_processos(
-        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado, status,
+        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado, status, sem_numero,
     )
     rows, total = list_processos(
         db, user["escritorio_id"], **filtros.como_kwargs(),

@@ -20,6 +20,7 @@ class FiltrosProcessos:
     id_cliente: str | None = None
     id_reclamado: str | None = None
     status: StatusProcesso | Literal["ativos"] | None = None
+    sem_numero: bool = False
 
     def como_kwargs(self) -> dict:
         """Argumentos nomeados de `list_processos`."""
@@ -28,4 +29,5 @@ class FiltrosProcessos:
             "data_autuacao_ate": self.ate, "id_cliente": self.id_cliente,
             "id_reclamado": self.id_reclamado,
             "status": STATUS_ATIVOS if self.status == ATIVOS else self.status,
+            "sem_numero": self.sem_numero,
         }

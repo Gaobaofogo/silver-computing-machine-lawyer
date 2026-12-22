@@ -115,3 +115,53 @@ def test_status_combina_com_area_e_respeita_o_escritorio(client, partes):
 
     assert _ids(r) == [trab_ativo]
     assert r.json()["total"] == 1
+
+
+def test_sem_numero_lista_so_os_sem_numero_cnj_nulo_vazio_ou_em_branco(client, partes):
+    cid, rid = partes
+    nulo = _seed_processo(cid, rid, numero=None)
+    _seed_processo(cid, rid, numero="0000123-45.2025.5.21.0001")
+    vazio = _seed_processo(cid, rid, numero="")
+    branco = _seed_processo(cid, rid, numero="   ")
+
+    r = _lista(client, sem_numero="true")
+
+    assert _ids(r) == [branco, vazio, nulo]
+    assert r.json()["total"] == 3
+
+
+def test_sem_numero_falso_nao_filtra(client, partes):
+    cid, rid = partes
+    _seed_processo(cid, rid, numero=None)
+    _seed_processo(cid, rid)
+
+    assert _lista(client, sem_numero="false").json()["total"] == 2
+
+
+def test_sem_numero_combina_com_status_e_respeita_o_escritorio(client, partes):
+    cid, rid = partes
+    alvo = _seed_processo(cid, rid, numero=None, status="Em Andamento")
+    _seed_processo(cid, rid, numero=None, status="Concluido")
+    _seed_processo(cid, rid, status="Em Andamento")
+    cid_b = _seed_cliente("Fulano", ESCRITORIO_B)
+    rid_b = _seed_reclamado(ESCRITORIO_B, razao="BETA SA")
+    _seed_processo(cid_b, rid_b, ESCRITORIO_B, numero=None, status="Em Andamento")
+
+    r = _lista(client, sem_numero="true", status="ativos")
+
+    assert _ids(r) == [alvo]
+    assert r.json()["total"] == 1
+
+
+def test_sem_numero_combina_com_periodo_e_partes(client, partes):
+    cid, rid = partes
+    outro_cliente = _seed_cliente("José Pereira")
+    alvo = _seed_processo(cid, rid, numero=None, data_autua=date(2025, 6, 1))
+    _seed_processo(cid, rid, numero=None, data_autua=date(2024, 6, 1))
+    _seed_processo(outro_cliente, rid, numero=None, data_autua=date(2025, 6, 1))
+
+    r = _lista(client, sem_numero="true", id_cliente=cid, id_reclamado=rid,
+               data_autuacao_de="2025-01-01", data_autuacao_ate="2025-12-31")
+
+    assert _ids(r) == [alvo]
+    assert r.json()["total"] == 1
