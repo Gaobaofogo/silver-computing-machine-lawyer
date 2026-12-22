@@ -41,7 +41,7 @@ quem não tem Vínculo vai para `/welcome`.
 
 ## Escritório ativo (todas as rotas de negócio)
 
-Vale para `/clientes`, `/reclamados`, `/processos`, `/movimentos` e `/reports`.
+Vale para `/clientes`, `/reclamados`, `/processos`, `/movimentos`, `/painel` e `/reports`.
 O Escritório ativo vem do parâmetro de query `escritorio_id`; sem ele, é o do
 Vínculo mais antigo (ADR-0008, emenda de 2026-12-17). As tabelas por rota abaixo
 repetem este 403 com o mesmo significado.
@@ -231,6 +231,32 @@ semanticamente inválida — `422`. A mesma mensagem cobre "inexistente" e "de
 outro escritório", para não revelar dados de outros tenants (ADR-0008). As
 checagens rodam depois da checagem de permissão do valor da causa, então o 403
 da assistente continua tendo precedência.
+
+## Processos (filtros da lista e do relatório)
+
+Rotas `GET /processos` e `GET /reports/processos` (mesmos filtros; spec
+`docs/specs/dashboard-visao-do-escritorio.md`). Valor vazio de `area`, `rito`
+ou `status` também é inválido.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 400 | `data_autuacao_de invalida (YYYY-MM-DD)` / `data_autuacao_ate invalida (YYYY-MM-DD)` | Data fora do formato ISO | Requisição malformada |
+| 400 | `data_autuacao_de nao pode ser maior que data_autuacao_ate` | Período invertido | Requisição malformada |
+| 400 | `area invalida` | `area` fora do enum Área | Requisição malformada |
+| 400 | `rito invalida` | `rito` fora do enum Rito | Requisição malformada |
+| 400 | `status invalido` | `status` que não é um StatusProcesso nem `ativos` | Requisição malformada |
+| 400 | `id_cliente em formato inválido` / `id_reclamado em formato inválido` | Id de parte fora do formato UUID | Requisição malformada |
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+
+## Dashboard (painel)
+
+Rota `GET /painel` (spec `docs/specs/dashboard-visao-do-escritorio.md`). Sem
+parâmetros além do `escritorio_id`; para assistentes a resposta só não traz
+`valor_ativo` (não é erro).
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
 
 ## Documentos do Escritório (Seções)
 
