@@ -150,7 +150,7 @@ The page loads with **one request** (`GET /painel`) instead of five.
 ### Backend — Processos filters
 
 - The shared, already-validated Processos filters (used by `GET /processos` and `GET /reports/processos`) gain:
-  - `status`: one of the four StatusProcesso values or `ativos` (Cadastrado + Em Andamento). Any other value is rejected with 422 and a Portuguese message, as invalid Área/Rito values already are.
+  - `status`: one of the four StatusProcesso values or `ativos` (Cadastrado + Em Andamento). Any other value is rejected with 400 ("status invalido"), as invalid Área/Rito values already are.
   - `sem_numero`: boolean. When true, only Processos whose `numero_processo` is null, empty or blank.
 - `list_processos` already accepts a `status` argument. It is extended to accept the "ativos" set and the "sem número" condition, so the list, the total and the PDF all use the same filter.
 - The filtered PDF's filter line ("linha de filtros") names the new filters, e.g. "Status: Ativos" and "Sem número CNJ", in the same format as Área/Rito/período.
@@ -199,7 +199,7 @@ The page loads with **one request** (`GET /painel`) instead of five.
      - one `logs_acesso` row per request;
      - no CPF/CNPJ anywhere in the body.
      "Today" must be controllable in the tests (inject or freeze the date) so the boundaries are deterministic.
-  2. **`GET /processos` and `GET /reports/processos` over HTTP** for the new filters: each StatusProcesso, `ativos`, an invalid status (422), `sem_numero=true`, combinations with existing filters, correct `total`, and the PDF filter line. Prior art: `test_api_processos_filtro_id_cliente.py`, `test_api_processos_filtro_nome.py`, `test_api_relatorio_processos.py`.
+  2. **`GET /processos` and `GET /reports/processos` over HTTP** for the new filters: each StatusProcesso, `ativos`, an invalid status (400), `sem_numero=true`, combinations with existing filters, correct `total`, and the PDF filter line. Prior art: `test_api_processos_filtro_id_cliente.py`, `test_api_processos_filtro_nome.py`, `test_api_relatorio_processos.py`.
   3. **Dashboard screen** with a mocked `fetch` (prior art: the current Dashboard test). Cover:
      - exactly one request, to `/painel`;
      - each block rendering its data;
