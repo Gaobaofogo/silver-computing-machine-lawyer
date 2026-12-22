@@ -235,7 +235,46 @@ def get_painel(session, escritorio_id, hoje):
         "por_status": _painel_por_status(session, tenant),
         "sem_numero": _painel_sem_numero(session, tenant),
         "parados": _painel_parados(session, tenant, hoje),
+        "ultimas_movimentacoes": _painel_ultimas_movimentacoes(session, tenant),
     }
+
+
+LIMITE_ULTIMAS_MOVIMENTACOES = 10
+
+
+def _painel_ultimas_movimentacoes(session, tenant):
+    """Até `LIMITE_ULTIMAS_MOVIMENTACOES` Movimentações do escritório, as de
+    `data_movimento` mais recente primeiro e, na mesma data, as cadastradas
+    por último (`created_at`)."""
+    from apps.api.src.models.processo import (
+        MovimentoProcessual, Processo, StatusProcesso,
+    )
+
+    def _status(valor):
+        return StatusProcesso(valor).value if valor else None
+
+    rows = session.exec(
+        select(MovimentoProcessual, Processo.numero_processo)
+        .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+        .where(Processo.id_escritorio == tenant)
+        .order_by(
+            MovimentoProcessual.data_movimento.desc(),
+            MovimentoProcessual.created_at.desc(),
+        )
+        .limit(LIMITE_ULTIMAS_MOVIMENTACOES)
+    ).all()
+    return [
+        {
+            "movimento_id": str(m.movimento_id),
+            "processo_id": str(m.processo_id),
+            "numero_processo": numero,
+            "data_movimento": m.data_movimento.isoformat(),
+            "tipo": m.tipo,
+            "status_anterior": _status(m.status_anterior),
+            "status_novo": _status(m.status_novo),
+        }
+        for m, numero in rows
+    ]
 
 
 DIAS_PARADO = 30
