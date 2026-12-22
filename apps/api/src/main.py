@@ -365,9 +365,12 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
-def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado):
+def _filtros_de_processos(
+    area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado, status=None,
+):
     """Valida os filtros de Processos; 400 com mensagem em português se algum for inválido."""
-    from apps.api.src.models.processo import Area, Rito
+    from apps.api.src.domain.filtros_processos import ATIVOS
+    from apps.api.src.models.processo import Area, Rito, StatusProcesso
     de = ate = None
     for nome, valor in (("de", data_autuacao_de), ("ate", data_autuacao_ate)):
         if valor:
@@ -396,7 +399,15 @@ def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cl
     for nome, valor in (("id_cliente", id_cliente), ("id_reclamado", id_reclamado)):
         if valor is not None:
             _parse_uuid(valor, nome, status_code=400)
-    return FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente, id_reclamado)
+    status_filtro = None
+    if status is not None:
+        try:
+            status_filtro = ATIVOS if status == ATIVOS else StatusProcesso(status)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="status invalido")
+    return FiltrosProcessos(
+        area_enum, rito_enum, de, ate, id_cliente, id_reclamado, status=status_filtro,
+    )
 
 
 @app.get("/processos", dependencies=[Depends(require_vinculo())])
@@ -409,6 +420,7 @@ def listar_processos(
     id_cliente: str | None = None,
     cliente: str | None = None,
     reclamado: str | None = None,
+    status: str | None = None,
     page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
@@ -416,7 +428,7 @@ def listar_processos(
     """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
     primeiro e paginados (`pagination`)."""
     filtros = _filtros_de_processos(
-        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado, status,
     )
     rows, total = list_processos(
         db, user["escritorio_id"], **filtros.como_kwargs(),

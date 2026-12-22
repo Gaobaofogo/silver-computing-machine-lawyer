@@ -119,6 +119,8 @@ def list_processos(
     Processos sem essa parte ficam de fora só quando o filtro é dado. Espaços
     nas pontas são ignorados; valor vazio ou só espaços não filtra.
 
+    `status`: um StatusProcesso ou um conjunto deles (ex.: `STATUS_ATIVOS`).
+
     Ordem: mais recentes primeiro (`created_at` desc), `processo_id` como
     desempate (ADR-0012). Sem `limit` devolve tudo; `limit=0` só o total.
     """
@@ -150,7 +152,9 @@ def list_processos(
         stmt = stmt.where(Processo.id_area == area)
     if rito is not None:
         stmt = stmt.where(Processo.id_rito == rito)
-    if status is not None:
+    if isinstance(status, (set, frozenset)):
+        stmt = stmt.where(Processo.status.in_(status))
+    elif status is not None:
         stmt = stmt.where(Processo.status == status)
     if data_autuacao_de is not None:
         stmt = stmt.where(Processo.data_autua >= data_autuacao_de)
