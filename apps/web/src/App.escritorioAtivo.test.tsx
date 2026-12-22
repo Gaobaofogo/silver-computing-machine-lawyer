@@ -64,6 +64,7 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
       ultimas_movimentacoes: [],
       valor_ativo: '0.00',
       por_area: ['Trabalhista', 'Civel', 'Previdenciario', 'Tributario', 'Penal'].map((area) => ({ area, total: 0 })),
+      novos_por_mes: Array.from({ length: 12 }, (_, i) => ({ mes: `2026-${String(i + 1).padStart(2, '0')}`, total: 0 })),
     });
   }
   const total = 45; // três páginas

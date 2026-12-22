@@ -238,7 +238,46 @@ def get_painel(session, escritorio_id, hoje):
         "ultimas_movimentacoes": _painel_ultimas_movimentacoes(session, tenant),
         "valor_ativo": _painel_valor_ativo(session, tenant),
         "por_area": _painel_por_area(session, tenant),
+        "novos_por_mes": _painel_novos_por_mes(session, tenant, hoje),
     }
+
+
+MESES_NOVOS_POR_MES = 12
+
+
+def _painel_novos_por_mes(session, tenant, hoje):
+    """Processos por mês de `data_autua` nos últimos `MESES_NOVOS_POR_MES`
+    meses (o atual e os anteriores), do mais antigo ao atual, zero incluído.
+    Sem data de autuação ou fora da janela não conta."""
+    from datetime import date
+    from sqlalchemy import extract, func
+    from apps.api.src.models.processo import Processo
+
+    indice_atual = hoje.year * 12 + hoje.month - 1
+    meses = [
+        divmod(i, 12)
+        for i in range(indice_atual - MESES_NOVOS_POR_MES + 1, indice_atual + 1)
+    ]
+    inicio = date(meses[0][0], meses[0][1] + 1, 1)
+    ano_fim, mes_fim = divmod(indice_atual + 1, 12)
+    fim = date(ano_fim, mes_fim + 1, 1)
+
+    ano = extract("year", Processo.data_autua)
+    mes = extract("month", Processo.data_autua)
+    contagem = {
+        (int(a), int(m)): n
+        for a, m, n in session.exec(
+            select(ano, mes, func.count())
+            .where(Processo.id_escritorio == tenant)
+            .where(Processo.data_autua >= inicio)
+            .where(Processo.data_autua < fim)
+            .group_by(ano, mes)
+        )
+    }
+    return [
+        {"mes": f"{a:04d}-{m + 1:02d}", "total": contagem.get((a, m + 1), 0)}
+        for a, m in meses
+    ]
 
 
 def _painel_por_area(session, tenant):

@@ -61,6 +61,10 @@ const PAINEL = {
     { area: 'Tributario', total: 0 },
     { area: 'Penal', total: 0 },
   ],
+  novos_por_mes: [
+    '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
+    '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12',
+  ].map((mes) => ({ mes, total: { '2026-02': 1, '2026-04': 5, '2026-12': 3 }[mes] ?? 0 })),
 };
 
 const SEM_PARADOS = { dias: 30, total: 0, processos: [] };
@@ -79,6 +83,10 @@ const PAINEL_VAZIO = {
     { area: 'Tributario', total: 0 },
     { area: 'Penal', total: 0 },
   ],
+  novos_por_mes: [
+    '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
+    '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12',
+  ].map((mes) => ({ mes, total: 0 })),
 };
 
 const mockApi = (...responses: Array<() => Promise<Response>>) => {
@@ -219,6 +227,41 @@ describe('Dashboard', () => {
     expect(within(bloco).getByText('6')).toBeInTheDocument();
   });
 
+  test('Novos processos por mês: uma coluna por mês, ligando à lista pela data de autuação do mês', async () => {
+    renderDash();
+    const bloco = (await screen.findByRole('heading', { level: 3, name: 'Novos processos por mês' })).parentElement!;
+
+    const colunas = within(bloco).getAllByRole('link');
+    expect(colunas).toHaveLength(12);
+    const porNome = Object.fromEntries(colunas.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')]));
+    expect(porNome).toMatchObject({
+      'janeiro de 2026: 0 processos': '/processos?data_autuacao_de=2026-01-01&data_autuacao_ate=2026-01-31&escritorio_id=o1',
+      'fevereiro de 2026: 1 processo': '/processos?data_autuacao_de=2026-02-01&data_autuacao_ate=2026-02-28&escritorio_id=o1',
+      'abril de 2026: 5 processos': '/processos?data_autuacao_de=2026-04-01&data_autuacao_ate=2026-04-30&escritorio_id=o1',
+      'dezembro de 2026: 3 processos': '/processos?data_autuacao_de=2026-12-01&data_autuacao_ate=2026-12-31&escritorio_id=o1',
+    });
+    expect(colunas[11]).toHaveAccessibleName('dezembro de 2026: 3 processos');
+    expect(within(bloco).getByText('dez/2026')).toBeInTheDocument();
+    expect(within(bloco).getByText('5')).toBeInTheDocument();
+    expect(within(bloco).getByText(/sem data de autuação não entram/i)).toBeInTheDocument();
+  });
+
+  test('Novos processos por mês: fevereiro de ano bissexto vai até o dia 29', async () => {
+    const meses = [
+      '2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08',
+      '2027-09', '2027-10', '2027-11', '2027-12', '2028-01', '2028-02',
+    ];
+    mockApi(() => Promise.resolve(okJson({ ...PAINEL, novos_por_mes: meses.map((mes) => ({ mes, total: 2 })) })));
+    renderDash();
+
+    expect(await hrefOf('fevereiro de 2028: 2 processos')).toBe(
+      '/processos?data_autuacao_de=2028-02-01&data_autuacao_ate=2028-02-29&escritorio_id=o1',
+    );
+    expect(await hrefOf('setembro de 2027: 2 processos')).toBe(
+      '/processos?data_autuacao_de=2027-09-01&data_autuacao_ate=2027-09-30&escritorio_id=o1',
+    );
+  });
+
   test('"Processos Recentes" não existe mais', async () => {
     renderDash();
     await screen.findByRole('link', { name: 'Processos: 12' });
@@ -230,7 +273,7 @@ describe('Dashboard', () => {
     mockApi(() => new Promise<Response>(() => {}));
     renderDash();
 
-    expect(screen.getAllByTestId('skeleton')).toHaveLength(7);
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(8);
   });
 
   test('com erro mostra uma mensagem e "Tentar novamente" refaz a requisição', async () => {

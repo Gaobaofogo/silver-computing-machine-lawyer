@@ -426,3 +426,56 @@ def test_por_area_conta_so_processos_ativos_do_escritorio(client, partes):
         {"area": "Tributario", "total": 0},
         {"area": "Penal", "total": 1},
     ]
+
+
+MESES_ATE_DEZ_2026 = [
+    "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+    "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12",
+]
+
+
+def test_novos_por_mes_traz_12_meses_terminando_no_atual_com_zeros(client):
+    assert _painel(client)["novos_por_mes"] == [
+        {"mes": mes, "total": 0} for mes in MESES_ATE_DEZ_2026
+    ]
+
+
+def test_novos_por_mes_conta_pela_data_de_autuacao_so_na_janela_e_no_escritorio(
+    client, partes,
+):
+    cid, rid = partes
+    _seed_processo(cid, rid, data_autua=date(2026, 1, 1))     # primeiro dia da janela
+    _seed_processo(cid, rid, data_autua=date(2026, 3, 31))
+    _seed_processo(cid, rid, data_autua=date(2026, 3, 1), status="Arquivado")
+    _seed_processo(cid, rid, data_autua=date(2026, 12, 22))   # hoje
+    _seed_processo(cid, rid, data_autua=date(2026, 12, 31))   # ainda no mês atual
+    _seed_processo(cid, rid, data_autua=date(2025, 12, 31))   # fora da janela
+    _seed_processo(cid, rid, data_autua=date(2027, 1, 1))     # fora da janela
+    _seed_processo(cid, rid, data_autua=None)                 # sem data de autuação
+    cid_b = _seed_cliente("Fulano", ESCRITORIO_B)
+    rid_b = _seed_reclamado(ESCRITORIO_B, razao="BETA SA")
+    _seed_processo(cid_b, rid_b, ESCRITORIO_B, data_autua=date(2026, 12, 1))
+
+    totais = {m["mes"]: m["total"] for m in _painel(client)["novos_por_mes"]}
+
+    assert list(totais) == MESES_ATE_DEZ_2026
+    assert totais["2026-01"] == 1
+    assert totais["2026-03"] == 2
+    assert totais["2026-12"] == 2
+    assert sum(totais.values()) == 5
+
+
+def test_novos_por_mes_janela_atravessa_o_ano(client, partes, monkeypatch):
+    monkeypatch.setattr(calendario, "hoje", lambda: date(2027, 2, 28))
+    cid, rid = partes
+    _seed_processo(cid, rid, data_autua=date(2026, 3, 1))
+    _seed_processo(cid, rid, data_autua=date(2026, 2, 28))   # fora da janela
+
+    meses = _painel(client)["novos_por_mes"]
+
+    assert [m["mes"] for m in meses] == [
+        "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08",
+        "2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02",
+    ]
+    assert meses[0]["total"] == 1
+    assert sum(m["total"] for m in meses) == 1

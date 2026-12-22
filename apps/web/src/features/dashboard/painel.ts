@@ -22,6 +22,8 @@ export interface Painel {
   valor_ativo?: string;
   /** Processos ativos por Área: sempre as cinco, na ordem do enum, zero incluído. */
   por_area: { area: string; total: number }[];
+  /** Processos por mês de data de autuação: 12 meses ("AAAA-MM"), do mais antigo ao atual, zero incluído. */
+  novos_por_mes: { mes: string; total: number }[];
 }
 
 export interface MovimentacaoRecente {

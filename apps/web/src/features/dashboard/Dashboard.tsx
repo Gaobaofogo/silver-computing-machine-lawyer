@@ -10,6 +10,7 @@ import { UltimasMovimentacoesBlock } from './UltimasMovimentacoesBlock';
 import { ProcessosPorStatusBlock } from './ProcessosPorStatusBlock';
 import { ValorTotalEmCausaBlock } from './ValorTotalEmCausaBlock';
 import { ProcessosPorAreaBlock } from './ProcessosPorAreaBlock';
+import { NovosPorMesBlock } from './NovosPorMesBlock';
 
 type DashboardBlockComponent = React.FC<{ painel: Painel }>;
 
@@ -21,7 +22,7 @@ type DashboardBlockComponent = React.FC<{ painel: Painel }>;
 const SECTIONS: { title: string; blocks: DashboardBlockComponent[] }[] = [
   { title: 'Precisa de atenção', blocks: [ProcessosParadosBlock, SemNumeroCnjBlock] },
   { title: 'Atividade recente', blocks: [UltimasMovimentacoesBlock] },
-  { title: 'Visão geral', blocks: [TotaisBlock, ProcessosPorStatusBlock, ValorTotalEmCausaBlock, ProcessosPorAreaBlock] },
+  { title: 'Visão geral', blocks: [TotaisBlock, ProcessosPorStatusBlock, ValorTotalEmCausaBlock, ProcessosPorAreaBlock, NovosPorMesBlock] },
 ];
 
 const SHORTCUTS = [
