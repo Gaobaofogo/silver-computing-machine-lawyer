@@ -1,5 +1,5 @@
 """`GET /painel`: os números do Dashboard do Escritório ativo
-(spec dashboard-visao-do-escritorio, ticket 02).
+(spec dashboard-visao-do-escritorio, tickets 02 a 04).
 
 Seam: o endpoint HTTP `GET /painel`, com o usuário simulado pelo override de
 `current_user` e os dados semeados direto no banco.
@@ -264,3 +264,91 @@ def test_parte_de_outro_escritorio_aparece_sem_nome(client, partes):
 
     [linha] = _parados(client)["processos"]
     assert (linha["nome_cliente"], linha["nome_reclamado"]) == ("Maria da Silva", "")
+
+
+# --- Últimas movimentações (ticket 04) ---------------------------------------
+
+def _seed_movimento_completo(processo_id, dia, tipo="Despacho", criado_em=None,
+                             status_anterior=None, status_novo=None):
+    with Session(database.engine) as s:
+        mov = MovimentoProcessual(
+            processo_id=UUID(processo_id), data_movimento=dia, tipo=tipo,
+            status_anterior=status_anterior, status_novo=status_novo,
+        )
+        if criado_em is not None:
+            mov.created_at = criado_em
+        s.add(mov)
+        s.commit()
+        return str(mov.movimento_id)
+
+
+def test_ultimas_movimentacoes_vazia_sem_movimentacoes(client):
+    assert _painel(client)["ultimas_movimentacoes"] == []
+
+
+def test_ultima_movimentacao_traz_os_campos_do_contrato(client, partes):
+    cid, rid = partes
+    pid = _seed_processo(cid, rid, numero="0000001-23.2026.5.21.0001")
+    mid = _seed_movimento_completo(
+        pid, date(2026, 12, 20), tipo="Audiência",
+        status_anterior="Cadastrado", status_novo="Em Andamento",
+    )
+
+    assert _painel(client)["ultimas_movimentacoes"] == [{
+        "movimento_id": mid,
+        "processo_id": pid,
+        "numero_processo": "0000001-23.2026.5.21.0001",
+        "data_movimento": "2026-12-20",
+        "tipo": "Audiência",
+        "status_anterior": "Cadastrado",
+        "status_novo": "Em Andamento",
+    }]
+
+
+def test_ultimas_movimentacoes_sem_numero_e_sem_mudanca_de_status(client, partes):
+    cid, rid = partes
+    pid = _seed_processo(cid, rid, numero=None)
+    _seed_movimento_completo(pid, date(2026, 12, 20))
+
+    [item] = _painel(client)["ultimas_movimentacoes"]
+    assert (item["numero_processo"], item["status_anterior"], item["status_novo"]) == (
+        None, None, None,
+    )
+
+
+def test_ultimas_movimentacoes_mais_recentes_primeiro_no_maximo_10(client, partes):
+    cid, rid = partes
+    pid = _seed_processo(cid, rid)
+    for dia in range(1, 13):
+        _seed_movimento_completo(pid, date(2026, 12, dia), tipo=f"Dia {dia}")
+
+    tipos = [m["tipo"] for m in _painel(client)["ultimas_movimentacoes"]]
+    assert tipos == [f"Dia {dia}" for dia in range(12, 2, -1)]
+
+
+def test_mesma_data_desempata_pelo_cadastro_mais_recente(client, partes):
+    cid, rid = partes
+    pid = _seed_processo(cid, rid)
+    dia = date(2026, 12, 20)
+    _seed_movimento_completo(pid, dia, tipo="Primeiro",
+                             criado_em=datetime(2026, 12, 20, 9, tzinfo=timezone.utc))
+    _seed_movimento_completo(pid, dia, tipo="Terceiro",
+                             criado_em=datetime(2026, 12, 20, 15, tzinfo=timezone.utc))
+    _seed_movimento_completo(pid, dia, tipo="Segundo",
+                             criado_em=datetime(2026, 12, 20, 12, tzinfo=timezone.utc))
+
+    tipos = [m["tipo"] for m in _painel(client)["ultimas_movimentacoes"]]
+    assert tipos == ["Terceiro", "Segundo", "Primeiro"]
+
+
+def test_ultimas_movimentacoes_ignora_outro_escritorio(client, partes):
+    cid, rid = partes
+    pid = _seed_processo(cid, rid)
+    _seed_movimento_completo(pid, date(2026, 12, 1), tipo="Nosso")
+    cid_b = _seed_cliente("Fulano", ESCRITORIO_B)
+    rid_b = _seed_reclamado(ESCRITORIO_B, razao="BETA SA")
+    pid_b = _seed_processo(cid_b, rid_b, ESCRITORIO_B)
+    _seed_movimento_completo(pid_b, date(2026, 12, 20), tipo="Deles")
+
+    tipos = [m["tipo"] for m in _painel(client)["ultimas_movimentacoes"]]
+    assert tipos == ["Nosso"]

@@ -16,6 +16,19 @@ export interface Painel {
     total: number;
     processos: ProcessoParado[];
   };
+  /** No máximo 10, `data_movimento` e depois `created_at` decrescentes. */
+  ultimas_movimentacoes: MovimentacaoRecente[];
+}
+
+export interface MovimentacaoRecente {
+  movimento_id: string;
+  processo_id: string;
+  numero_processo: string | null;
+  data_movimento: string;
+  tipo: string;
+  /** StatusProcesso antes e depois; null quando a Movimentação não mudou o status. */
+  status_anterior: string | null;
+  status_novo: string | null;
 }
 
 export interface ProcessoParado {

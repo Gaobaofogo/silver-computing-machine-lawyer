@@ -20,6 +20,17 @@ vi.mock('../../contexts/OfficeContext', () => ({
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
+const ULTIMAS_MOVIMENTACOES = [
+  {
+    movimento_id: 'm1', processo_id: 'p1', numero_processo: '0001234-64.2026.8.06.0001',
+    data_movimento: '2026-12-20', tipo: 'Audiência', status_anterior: 'Cadastrado', status_novo: 'Em Andamento',
+  },
+  {
+    movimento_id: 'm2', processo_id: 'p2', numero_processo: null,
+    data_movimento: '2026-12-05', tipo: 'Juntada', status_anterior: null, status_novo: null,
+  },
+];
+
 const PAINEL = {
   status: 'ok',
   totais: { processos: 12, clientes: 7, reclamados: 3, movimentos: 41 },
@@ -41,6 +52,7 @@ const PAINEL = {
       },
     ],
   },
+  ultimas_movimentacoes: ULTIMAS_MOVIMENTACOES,
 };
 
 const SEM_PARADOS = { dias: 30, total: 0, processos: [] };
@@ -51,6 +63,7 @@ const PAINEL_VAZIO = {
   por_status: { Cadastrado: 0, 'Em Andamento': 0, Concluido: 0, Arquivado: 0 },
   sem_numero: 0,
   parados: SEM_PARADOS,
+  ultimas_movimentacoes: [],
 };
 
 const mockApi = (...responses: Array<() => Promise<Response>>) => {
@@ -117,6 +130,7 @@ describe('Dashboard', () => {
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Precisa de atenção',
+      'Atividade recente',
       'Visão geral',
     ]);
   });
@@ -167,7 +181,7 @@ describe('Dashboard', () => {
     mockApi(() => new Promise<Response>(() => {}));
     renderDash();
 
-    expect(screen.getAllByTestId('skeleton')).toHaveLength(4);
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(5);
   });
 
   test('com erro mostra uma mensagem e "Tentar novamente" refaz a requisição', async () => {
@@ -262,6 +276,47 @@ describe('Dashboard', () => {
 
       const dialog = await screen.findByRole('dialog', { name: 'Registrar movimento' });
       expect(within(dialog).getByText('Somente advogado ou admin pode arquivar o processo.')).toBeInTheDocument();
+    });
+  });
+
+  describe('Últimas movimentações', () => {
+    test('cada movimentação mostra data, Tipo, número CNJ e a mudança de status quando há', async () => {
+      renderDash();
+
+      const m1 = await screen.findByRole('link', { name: /Audiência/ });
+      expect(m1).toHaveTextContent('20/12/2026');
+      expect(m1).toHaveTextContent('0001234-64.2026.8.06.0001');
+      expect(m1).toHaveTextContent('Cadastrado → Em Andamento');
+
+      const m2 = screen.getByRole('link', { name: /Juntada/ });
+      expect(m2).toHaveTextContent('05/12/2026');
+      expect(m2).toHaveTextContent('Sem número');
+      expect(m2).not.toHaveTextContent('→');
+    });
+
+    test('usa o rótulo do status (Concluído com acento)', async () => {
+      mockApi(() => Promise.resolve(okJson({
+        ...PAINEL,
+        ultimas_movimentacoes: [{ ...ULTIMAS_MOVIMENTACOES[0], status_anterior: 'Em Andamento', status_novo: 'Concluido' }],
+      })));
+      renderDash();
+
+      expect(await screen.findByRole('link', { name: /Audiência/ })).toHaveTextContent('Em Andamento → Concluído');
+    });
+
+    test('cada movimentação leva ao seu Processo e "Ver todas" às Movimentações', async () => {
+      renderDash();
+
+      expect(await hrefOf(/Audiência/)).toBe('/processos/p1?escritorio_id=o1');
+      expect(await hrefOf(/Juntada/)).toBe('/processos/p2?escritorio_id=o1');
+      expect(await hrefOf('Ver todas')).toBe('/movimentacoes?escritorio_id=o1');
+    });
+
+    test('sem movimentações diz que não há nenhuma', async () => {
+      mockApi(() => Promise.resolve(okJson({ ...PAINEL, ultimas_movimentacoes: [] })));
+      renderDash();
+
+      expect(await screen.findByText('Nenhuma movimentação registrada.')).toBeInTheDocument();
     });
   });
 });
