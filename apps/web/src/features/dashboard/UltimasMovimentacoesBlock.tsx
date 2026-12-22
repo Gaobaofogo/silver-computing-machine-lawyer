@@ -5,6 +5,7 @@ import { formatDate } from '../../lib/format';
 import { processoStatusLabel } from '../processos/processoStatus';
 import { DashboardBlock } from './DashboardBlock';
 import type { MovimentacaoRecente, Painel } from './painel';
+import { numeroOuSemNumero } from './texts';
 
 const mudancaDeStatus = ({ status_anterior: anterior, status_novo: novo }: MovimentacaoRecente): string | null => {
   if (!novo) return null;
@@ -23,7 +24,7 @@ const Item: React.FC<{ movimentacao: MovimentacaoRecente }> = ({ movimentacao: m
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="text-sm text-muted">{formatDate(m.data_movimento)}</span>
           <span className="font-medium text-text">{m.tipo}</span>
-          <span className="text-sm text-primary">{m.numero_processo?.trim() ? m.numero_processo : 'Sem número'}</span>
+          <span className="text-sm text-primary">{numeroOuSemNumero(m.numero_processo)}</span>
         </div>
         {mudanca && <p className="text-sm text-muted">{mudanca}</p>}
       </Link>

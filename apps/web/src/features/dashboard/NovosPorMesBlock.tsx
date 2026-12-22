@@ -3,13 +3,12 @@ import { useOfficeLink } from '../../contexts/OfficeContext';
 import { BarChartLinks } from './BarChartLinks';
 import { DashboardBlock } from './DashboardBlock';
 import type { Painel } from './painel';
+import { processosCount } from './texts';
 
 const MESES = [
   'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
 ];
-
-const processos = (total: number) => `${total} ${total === 1 ? 'processo' : 'processos'}`;
 
 /** "AAAA-MM" → rótulos do mês e o primeiro e o último dia (AAAA-MM-DD). */
 const mes = (aaaaMm: string) => {
@@ -36,7 +35,7 @@ export const NovosPorMesBlock: React.FC<{ painel: Painel }> = ({ painel }) => {
       label: curto,
       value: total,
       to: officeLink(`/processos?${new URLSearchParams({ data_autuacao_de: de, data_autuacao_ate: ate })}`),
-      ariaLabel: `${longo}: ${processos(total)}`,
+      ariaLabel: `${longo}: ${processosCount(total)}`,
     };
   });
   return (

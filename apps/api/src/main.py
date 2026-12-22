@@ -262,7 +262,6 @@ def listar_clientes(
     cpf: str | None = None,
     estado_civil: str | None = None,
     status: str | None = None,
-    sem_numero: bool = False,
     page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),

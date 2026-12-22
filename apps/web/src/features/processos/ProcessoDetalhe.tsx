@@ -19,7 +19,7 @@ import { useAuth } from '../auth/useAuth';
 import { apiErrorMessage, apiFetch, ApiError } from '../../lib/api';
 import { formatBRL } from '../../lib/format';
 import { areaLabel, ritoLabel } from './processoOptions';
-import { processoStatusLabel, processoStatusTone } from './processoStatus';
+import { podeArquivarProcesso, processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { DescriptionList, DetailView } from '../../ui/DescriptionList';
@@ -49,7 +49,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const { user } = useAuth();
   const role = user?.role ?? '';
   const podeValorCausa = role === 'advogado' || role === 'admin';
-  const podeArquivarExcluir = podeValorCausa;
+  const podeArquivarExcluir = podeArquivarProcesso(role);
   const podeGerenciarUsuarios = role === 'admin';
 
   const navigate = useNavigate();

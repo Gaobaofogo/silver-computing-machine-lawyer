@@ -4,10 +4,11 @@ import { useOfficeLink } from '../../contexts/OfficeContext';
 import { formatDate } from '../../lib/format';
 import { Badge, Button } from '../../ui';
 import { useAuth } from '../auth/useAuth';
-import { processoStatusLabel, processoStatusTone } from '../processos/processoStatus';
+import { podeArquivarProcesso, processoStatusLabel, processoStatusTone } from '../processos/processoStatus';
 import { RegistrarMovimentoModal } from '../processos/RegistrarMovimentoModal';
 import { DashboardBlock } from './DashboardBlock';
 import type { Painel, ProcessoParado } from './painel';
+import { numeroOuSemNumero, processosWord } from './texts';
 
 const Linha: React.FC<{ processo: ProcessoParado; onRegistrar: () => void }> = ({ processo, onRegistrar }) => {
   const officeLink = useOfficeLink();
@@ -20,7 +21,7 @@ const Linha: React.FC<{ processo: ProcessoParado; onRegistrar: () => void }> = (
             to={officeLink(`/processos/${processo.processo_id}`)}
             className="font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
           >
-            {numero?.trim() ? numero : 'Sem número'}
+            {numeroOuSemNumero(numero)}
           </Link>
           <Badge tone={processoStatusTone(processo.status)}>{processoStatusLabel(processo.status)}</Badge>
         </div>
@@ -44,8 +45,7 @@ const Linha: React.FC<{ processo: ProcessoParado; onRegistrar: () => void }> = (
 export const ProcessosParadosBlock: React.FC<{ painel: Painel }> = ({ painel }) => {
   const { dias, total, processos } = painel.parados;
   const { user } = useAuth();
-  // Mesma regra da página do Processo: só advogado ou admin arquiva.
-  const podeArquivar = user?.role === 'advogado' || user?.role === 'admin';
+  const podeArquivar = podeArquivarProcesso(user?.role);
   const [registrando, setRegistrando] = React.useState<ProcessoParado | null>(null);
 
   return (
@@ -56,7 +56,7 @@ export const ProcessosParadosBlock: React.FC<{ painel: Painel }> = ({ painel }) 
         <>
           <p className="text-sm text-muted">
             <span className="text-3xl font-bold text-primary">{total}</span>{' '}
-            {total === 1 ? 'processo parado' : 'processos parados'} há {dias} dias ou mais
+            {processosWord(total, 'parado')} há {dias} dias ou mais
           </p>
           <ul className="divide-y divide-border">
             {processos.map((p) => (

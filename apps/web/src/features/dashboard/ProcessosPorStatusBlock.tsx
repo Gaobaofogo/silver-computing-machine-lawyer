@@ -6,6 +6,7 @@ import { StatusProcesso } from '../../types/api';
 import { processoStatusLabel, processoStatusTone } from '../processos/processoStatus';
 import { COUNT_LINK_CLASS, DashboardBlock } from './DashboardBlock';
 import type { Painel } from './painel';
+import { processosCount } from './texts';
 
 /** Visão geral → uma contagem por StatusProcesso, com o badge da lista; cada uma abre a lista filtrada. */
 export const ProcessosPorStatusBlock: React.FC<{ painel: Painel }> = ({ painel }) => {
@@ -21,7 +22,7 @@ export const ProcessosPorStatusBlock: React.FC<{ painel: Painel }> = ({ painel }
               <Link
                 to={officeLink(`/processos?${new URLSearchParams({ status })}`)}
                 className={`${COUNT_LINK_CLASS} flex items-center justify-between`}
-                aria-label={`${label}: ${total}`}
+                aria-label={`${label}: ${processosCount(total)}`}
               >
                 <Badge tone={processoStatusTone(status)}>{label}</Badge>
                 <span className="text-xl font-bold text-primary">{total}</span>
