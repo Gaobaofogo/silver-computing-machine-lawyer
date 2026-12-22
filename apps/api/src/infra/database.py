@@ -236,7 +236,23 @@ def get_painel(session, escritorio_id, hoje):
         "sem_numero": _painel_sem_numero(session, tenant),
         "parados": _painel_parados(session, tenant, hoje),
         "ultimas_movimentacoes": _painel_ultimas_movimentacoes(session, tenant),
+        "valor_ativo": _painel_valor_ativo(session, tenant),
     }
+
+
+def _painel_valor_ativo(session, tenant):
+    """Soma de `valor_causa` dos Processos ativos, como string decimal com
+    duas casas ("0.00" sem nenhum). Quem esconde do `assistente` é a rota."""
+    from decimal import Decimal
+    from sqlalchemy import func
+    from apps.api.src.models.processo import Processo, STATUS_ATIVOS
+
+    soma = session.exec(
+        select(func.coalesce(func.sum(Processo.valor_causa), 0))
+        .where(Processo.id_escritorio == tenant)
+        .where(Processo.status.in_(STATUS_ATIVOS))
+    ).one()
+    return str(Decimal(str(soma)).quantize(Decimal("0.01")))
 
 
 LIMITE_ULTIMAS_MOVIMENTACOES = 10

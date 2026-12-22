@@ -563,7 +563,10 @@ def painel(user=Depends(current_user), db: Session = Depends(get_db)):
     """Números do Dashboard do Escritório ativo (spec dashboard-visao-do-escritorio).
 
     Uma requisição só, com agregações no banco; nunca devolve Dados Sensíveis."""
-    return {"status": "ok", **get_painel(db, user["escritorio_id"], calendario.hoje())}
+    numeros = get_painel(db, user["escritorio_id"], calendario.hoje())
+    if user["role"] == "assistente":
+        numeros.pop("valor_ativo", None)
+    return {"status": "ok", **numeros}
 
 # Rotas Escritório/Vínculo (ADR-0008) — admin global OU membro do escritório
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])

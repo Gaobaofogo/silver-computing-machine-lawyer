@@ -53,6 +53,7 @@ const PAINEL = {
     ],
   },
   ultimas_movimentacoes: ULTIMAS_MOVIMENTACOES,
+  valor_ativo: '1234567.5',
 };
 
 const SEM_PARADOS = { dias: 30, total: 0, processos: [] };
@@ -170,6 +171,23 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('link', { name: /sem número CNJ/ })).not.toBeInTheDocument();
   });
 
+  test('Valor total em causa mostra o valor_ativo em reais', async () => {
+    renderDash();
+
+    const bloco = (await screen.findByRole('heading', { level: 3, name: 'Valor total em causa' })).parentElement!;
+    expect(within(bloco).getByText(/^R\$\s1\.234\.567,50$/)).toBeInTheDocument();
+  });
+
+  test('sem valor_ativo na resposta (assistente) o bloco Valor total em causa não aparece', async () => {
+    const { valor_ativo: _omitido, ...semValor } = PAINEL;
+    mockApi(() => Promise.resolve(okJson(semValor)));
+    renderDash();
+    await screen.findByRole('link', { name: 'Processos: 12' });
+
+    expect(screen.queryByText('Valor total em causa')).not.toBeInTheDocument();
+    expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
+  });
+
   test('"Processos Recentes" não existe mais', async () => {
     renderDash();
     await screen.findByRole('link', { name: 'Processos: 12' });
@@ -181,7 +199,7 @@ describe('Dashboard', () => {
     mockApi(() => new Promise<Response>(() => {}));
     renderDash();
 
-    expect(screen.getAllByTestId('skeleton')).toHaveLength(5);
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(6);
   });
 
   test('com erro mostra uma mensagem e "Tentar novamente" refaz a requisição', async () => {
