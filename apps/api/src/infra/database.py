@@ -287,14 +287,17 @@ def _painel_novos_por_mes(session, tenant, hoje):
     from sqlalchemy import extract, func
     from apps.api.src.models.processo import Processo
 
+    def primeiro_dia(indice):
+        """Dia 1 do mês de índice `ano * 12 + mês - 1`."""
+        ano, mes = divmod(indice, 12)
+        return date(ano, mes + 1, 1)
+
     indice_atual = hoje.year * 12 + hoje.month - 1
     meses = [
-        divmod(i, 12)
+        primeiro_dia(i)
         for i in range(indice_atual - MESES_NOVOS_POR_MES + 1, indice_atual + 1)
     ]
-    inicio = date(meses[0][0], meses[0][1] + 1, 1)
-    ano_fim, mes_fim = divmod(indice_atual + 1, 12)
-    fim = date(ano_fim, mes_fim + 1, 1)
+    inicio, fim = meses[0], primeiro_dia(indice_atual + 1)
 
     ano = extract("year", Processo.data_autua)
     mes = extract("month", Processo.data_autua)
@@ -309,8 +312,8 @@ def _painel_novos_por_mes(session, tenant, hoje):
         )
     }
     return [
-        {"mes": f"{a:04d}-{m + 1:02d}", "total": contagem.get((a, m + 1), 0)}
-        for a, m in meses
+        {"mes": f"{m.year:04d}-{m.month:02d}", "total": contagem.get((m.year, m.month), 0)}
+        for m in meses
     ]
 
 
