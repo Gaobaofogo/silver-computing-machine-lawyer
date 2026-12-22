@@ -18,6 +18,8 @@ export interface Painel {
   };
   /** No máximo 10, `data_movimento` e depois `created_at` decrescentes. */
   ultimas_movimentacoes: MovimentacaoRecente[];
+  /** Soma de `valor_causa` dos Processos ativos, string decimal ("0.00"). Ausente para assistente. */
+  valor_ativo?: string;
 }
 
 export interface MovimentacaoRecente {
