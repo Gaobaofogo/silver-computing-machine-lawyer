@@ -410,6 +410,8 @@ stateDiagram-v2
     end note
 ```
 
+**Processo ativo**: Processo cujo `StatusProcesso` é **Cadastrado** ou **Em Andamento**. Processos Concluídos e Arquivados não são ativos. Na lista de Processos e em `GET /processos`/`GET /reports/processos`, o filtro `status=ativos` seleciona exatamente esses.
+
 #### 6.2.3 Descrição dos atributos — `MovimentoProcessual`
 
 | Atributo | Tipo | Mult. | Range | Descrição |
