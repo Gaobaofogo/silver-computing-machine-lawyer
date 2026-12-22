@@ -17,13 +17,17 @@ export const processoStatusTone = (status: string): BadgeTone => STATUS[status]?
 export const processoStatusLabel = (status: string): string => STATUS[status]?.label ?? status;
 
 /** Valor do filtro `status` para os Processos ativos (Cadastrado ou Em Andamento; glossário). */
-export const STATUS_ATIVOS = 'ativos';
+export const STATUS_FILTER_ATIVOS = 'ativos';
 
 /** Opções do filtro Status da lista (fora "Todos"): Ativos e cada StatusProcesso. */
 export const STATUS_FILTER_OPTIONS = [
-  { value: STATUS_ATIVOS, label: 'Ativos' },
+  { value: STATUS_FILTER_ATIVOS, label: 'Ativos' },
   ...Object.values(StatusProcesso).map((status) => ({ value: status, label: processoStatusLabel(status) })),
 ];
+
+/** Só advogado ou admin arquiva (e exclui) um Processo (ADR-0007). */
+export const podeArquivarProcesso = (role: string | undefined): boolean =>
+  role === 'advogado' || role === 'admin';
 
 /** Tipo de Movimentação oferecido no modal e o StatusProcesso para onde ele leva o Processo. */
 export interface TipoMovimento {
