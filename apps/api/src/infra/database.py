@@ -224,6 +224,70 @@ def nomes_das_partes(session, escritorio_id, processos):
     }
 
 
+def get_painel(session, escritorio_id):
+    """Números do Dashboard do escritório (`GET /painel`), só com consultas de
+    agregação: nada de carregar listas. Um bloco por chave; cada bloco é uma
+    função `_painel_*` que recebe `(session, tenant)`. Sem Dados Sensíveis."""
+    tenant = _as_uuid(escritorio_id)
+    return {
+        "totais": _painel_totais(session, tenant),
+        "por_status": _painel_por_status(session, tenant),
+        "sem_numero": _painel_sem_numero(session, tenant),
+    }
+
+
+def _painel_totais(session, tenant):
+    from sqlalchemy import func
+    from apps.api.src.models.cliente import Cliente
+    from apps.api.src.models.processo import MovimentoProcessual, Processo
+    from apps.api.src.models.reclamado import Reclamado
+
+    def total(stmt):
+        return session.exec(stmt).one()
+
+    return {
+        "processos": total(select(func.count()).select_from(Processo)
+                           .where(Processo.id_escritorio == tenant)),
+        "clientes": total(select(func.count()).select_from(Cliente)
+                          .where(Cliente.escritorio_id == tenant)),
+        "reclamados": total(select(func.count()).select_from(Reclamado)
+                            .where(Reclamado.escritorio_id == tenant)),
+        "movimentos": total(
+            select(func.count()).select_from(MovimentoProcessual)
+            .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+            .where(Processo.id_escritorio == tenant)
+        ),
+    }
+
+
+def _painel_por_status(session, tenant):
+    """Processos por StatusProcesso: sempre as quatro chaves, zero incluído."""
+    from sqlalchemy import func
+    from apps.api.src.models.processo import Processo, StatusProcesso
+    contagem = {
+        StatusProcesso(status).value: n
+        for status, n in session.exec(
+            select(Processo.status, func.count())
+            .where(Processo.id_escritorio == tenant)
+            .group_by(Processo.status)
+        )
+    }
+    return {s.value: contagem.get(s.value, 0) for s in StatusProcesso}
+
+
+def _painel_sem_numero(session, tenant):
+    """Processos (todos os status) com número CNJ nulo, vazio ou em branco."""
+    from sqlalchemy import func, or_
+    from apps.api.src.models.processo import Processo
+    return session.exec(
+        select(func.count()).select_from(Processo)
+        .where(Processo.id_escritorio == tenant)
+        .where(or_(
+            Processo.numero_processo.is_(None), func.trim(Processo.numero_processo) == "",
+        ))
+    ).one()
+
+
 def list_processos_do_cliente(session, escritorio_id, cliente_id):
     """Processos de um Cliente no tenant, com o Reclamado de cada um (ou None).
 
