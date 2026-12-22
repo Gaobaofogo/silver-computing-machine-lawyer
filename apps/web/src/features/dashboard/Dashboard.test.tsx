@@ -54,6 +54,13 @@ const PAINEL = {
   },
   ultimas_movimentacoes: ULTIMAS_MOVIMENTACOES,
   valor_ativo: '1234567.5',
+  por_area: [
+    { area: 'Trabalhista', total: 6 },
+    { area: 'Civel', total: 2 },
+    { area: 'Previdenciario', total: 1 },
+    { area: 'Tributario', total: 0 },
+    { area: 'Penal', total: 0 },
+  ],
 };
 
 const SEM_PARADOS = { dias: 30, total: 0, processos: [] };
@@ -65,6 +72,13 @@ const PAINEL_VAZIO = {
   sem_numero: 0,
   parados: SEM_PARADOS,
   ultimas_movimentacoes: [],
+  por_area: [
+    { area: 'Trabalhista', total: 0 },
+    { area: 'Civel', total: 0 },
+    { area: 'Previdenciario', total: 0 },
+    { area: 'Tributario', total: 0 },
+    { area: 'Penal', total: 0 },
+  ],
 };
 
 const mockApi = (...responses: Array<() => Promise<Response>>) => {
@@ -188,6 +202,23 @@ describe('Dashboard', () => {
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
   });
 
+  test('Processos ativos por Área: uma barra por Área, com o total, ligando à lista de ativos da Área', async () => {
+    renderDash();
+    const bloco = (await screen.findByRole('heading', { level: 3, name: 'Processos ativos por Área' })).parentElement!;
+
+    const barras = within(bloco).getAllByRole('link');
+    expect(barras.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
+      ['Trabalhista: 6 processos ativos', '/processos?area=Trabalhista&status=ativos&escritorio_id=o1'],
+      ['Cível: 2 processos ativos', '/processos?area=Civel&status=ativos&escritorio_id=o1'],
+      ['Previdenciário: 1 processo ativo', '/processos?area=Previdenciario&status=ativos&escritorio_id=o1'],
+      ['Tributário: 0 processos ativos', '/processos?area=Tributario&status=ativos&escritorio_id=o1'],
+      ['Penal: 0 processos ativos', '/processos?area=Penal&status=ativos&escritorio_id=o1'],
+    ]);
+    expect(await hrefOf('Trabalhista: 6 processos ativos')).toBe('/processos?area=Trabalhista&status=ativos&escritorio_id=o1');
+    expect(within(bloco).getByText('Cível')).toBeInTheDocument();
+    expect(within(bloco).getByText('6')).toBeInTheDocument();
+  });
+
   test('"Processos Recentes" não existe mais', async () => {
     renderDash();
     await screen.findByRole('link', { name: 'Processos: 12' });
@@ -199,7 +230,7 @@ describe('Dashboard', () => {
     mockApi(() => new Promise<Response>(() => {}));
     renderDash();
 
-    expect(screen.getAllByTestId('skeleton')).toHaveLength(6);
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(7);
   });
 
   test('com erro mostra uma mensagem e "Tentar novamente" refaz a requisição', async () => {

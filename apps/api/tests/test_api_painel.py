@@ -395,3 +395,34 @@ def test_assistente_nao_recebe_valor_ativo(client, partes):
 
     assert "valor_ativo" not in body
     assert "1500.50" not in json.dumps(body)
+
+
+# --- Processos ativos por Área (ticket 06) ------------------------------------
+
+AREAS_EM_ORDEM = ["Trabalhista", "Civel", "Previdenciario", "Tributario", "Penal"]
+
+
+def test_por_area_traz_as_cinco_areas_em_ordem_com_zeros(client):
+    assert _painel(client)["por_area"] == [
+        {"area": area, "total": 0} for area in AREAS_EM_ORDEM
+    ]
+
+
+def test_por_area_conta_so_processos_ativos_do_escritorio(client, partes):
+    cid, rid = partes
+    _seed_processo(cid, rid, area="Trabalhista", status="Cadastrado")
+    _seed_processo(cid, rid, area="Trabalhista", status="Em Andamento")
+    _seed_processo(cid, rid, area="Trabalhista", status="Concluido")
+    _seed_processo(cid, rid, area="Penal", status="Em Andamento")
+    _seed_processo(cid, rid, area="Civel", status="Arquivado")
+    cid_b = _seed_cliente("Fulano", ESCRITORIO_B)
+    rid_b = _seed_reclamado(ESCRITORIO_B, razao="BETA SA")
+    _seed_processo(cid_b, rid_b, ESCRITORIO_B, area="Previdenciario")
+
+    assert _painel(client)["por_area"] == [
+        {"area": "Trabalhista", "total": 2},
+        {"area": "Civel", "total": 0},
+        {"area": "Previdenciario", "total": 0},
+        {"area": "Tributario", "total": 0},
+        {"area": "Penal", "total": 1},
+    ]

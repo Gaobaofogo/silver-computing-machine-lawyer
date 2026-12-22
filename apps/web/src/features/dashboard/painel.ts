@@ -20,6 +20,8 @@ export interface Painel {
   ultimas_movimentacoes: MovimentacaoRecente[];
   /** Soma de `valor_causa` dos Processos ativos, string decimal ("0.00"). Ausente para assistente. */
   valor_ativo?: string;
+  /** Processos ativos por Área: sempre as cinco, na ordem do enum, zero incluído. */
+  por_area: { area: string; total: number }[];
 }
 
 export interface MovimentacaoRecente {
