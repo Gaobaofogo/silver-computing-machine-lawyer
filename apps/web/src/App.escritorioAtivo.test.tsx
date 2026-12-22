@@ -62,6 +62,8 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
       sem_numero: 0,
       parados: { dias: 30, total: 0, processos: [] },
       ultimas_movimentacoes: [],
+      valor_ativo: '0.00',
+      por_area: ['Trabalhista', 'Civel', 'Previdenciario', 'Tributario', 'Penal'].map((area) => ({ area, total: 0 })),
     });
   }
   const total = 45; // três páginas
