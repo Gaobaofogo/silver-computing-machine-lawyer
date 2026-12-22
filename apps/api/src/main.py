@@ -1180,6 +1180,8 @@ def relatorio_processos(
     rito: str | None = None,
     data_autuacao_de: str | None = None,
     data_autuacao_ate: str | None = None,
+    status: str | None = None,
+    sem_numero: bool = False,
     user=Depends(current_user),
     db: Session = Depends(get_db),
     store: ObjectStore = Depends(get_object_store),
@@ -1188,10 +1190,12 @@ def relatorio_processos(
 
     Mesmos filtros e mesma consulta de `GET /processos` (sem paginação), para a
     tabela de /relatorios e o PDF nunca divergirem. Título e nome do arquivo
-    dependem das partes filtradas; Área, Rito e período saem numa linha sob o título.
+    dependem das partes filtradas; Área, Rito, Status, Sem número CNJ e período
+    saem numa linha sob o título.
     """
     filtros = _filtros_de_processos(
         area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+        status, sem_numero,
     )
     if id_reclamado is not None:
         _get_reclamado_do_escritorio(db, UUID(id_reclamado), user)
