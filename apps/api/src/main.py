@@ -44,6 +44,7 @@ from apps.api.src.infra.database import (
     create_vinculo, delete_vinculo, get_vinculo, get_user,
     list_secoes_documento, update_secoes_documento, documento_escritorio_to_dict,
     list_logs_acesso, log_acesso_to_dict,
+    get_painel,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
@@ -555,6 +556,13 @@ def listar_movimentos(
     )
     movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
     return {"status": "listado", "movimentos": movimentos, "total": total}
+
+@app.get("/painel", dependencies=[Depends(require_vinculo())])
+def painel(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Números do Dashboard do Escritório ativo (spec dashboard-visao-do-escritorio).
+
+    Uma requisição só, com agregações no banco; nunca devolve Dados Sensíveis."""
+    return {"status": "ok", **get_painel(db, user["escritorio_id"])}
 
 # Rotas Escritório/Vínculo (ADR-0008) — admin global OU membro do escritório
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])

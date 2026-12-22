@@ -17,6 +17,10 @@ const json = (status: number, body: unknown) =>
 const VINCULO_A = { vinculo_id: 'v-a', user_id: 'ana', escritorio_id: 'esc-a', role: 'advogado', created_at: '2024-01-01T00:00:00' };
 const VINCULO_B = { vinculo_id: 'v-b', user_id: 'ana', escritorio_id: 'esc-b', role: 'assistente', created_at: '2025-01-01T00:00:00' };
 const NOMES: Record<string, string> = { 'esc-a': 'Alfa', 'esc-b': 'Beta', 'esc-c': 'Gama' };
+/** Total de Processos que o Dashboard de cada Escritório mostra: diz de qual Escritório ele é. */
+const TOTAL_PROCESSOS: Record<string, number> = { Alfa: 11, Beta: 22, Gama: 33 };
+const DASHBOARD_ALFA = 'Processos: 11';
+const DASHBOARD_BETA = 'Processos: 22';
 /** Rotas pedidas antes de o Escritório ser conhecido: as únicas sem o parâmetro. */
 const SEM_ESCRITORIO = ['/auth/login', '/me', '/vinculos/me'];
 const SEM_VINCULO = 'Você não tem vínculo com o escritório deste link.';
@@ -50,6 +54,14 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
   const nome = NOMES[escritorio ?? vinculos[usuario][0].escritorio_id];
   if (path.startsWith('/reports/')) return new Response('%PDF', { status: 200, headers: { 'Content-Type': 'application/pdf' } });
   if (method === 'POST') return json(201, { status: 'criado', processo: {} });
+  if (path === '/painel') {
+    return json(200, {
+      status: 'ok',
+      totais: { processos: TOTAL_PROCESSOS[nome], clientes: 1, reclamados: 1, movimentos: 0 },
+      por_status: { Cadastrado: 1, 'Em Andamento': 0, Concluido: 0, Arquivado: 0 },
+      sem_numero: 0,
+    });
+  }
   const total = 45; // três páginas
   if (path === '/clientes') {
     return json(200, { status: 'ok', total, clientes: [{ cliente_id: `c-${nome}`, nome_completo: `Cliente ${nome}`, cpf: '***', estado_civil: 'Solteiro', status: 'Ativo' }] });
@@ -176,7 +188,7 @@ describe('abrir um endereço com um Escritório em que o usuário não tem Vínc
     vinculos.ana = [VINCULO_B, VINCULO_A];
     abrir('/processos?escritorio_id=esc-b', `/clientes?nome_completo=Ana&escritorio_id=${id}`);
 
-    expect(await screen.findByText('Processo Alfa')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: DASHBOARD_ALFA })).toBeInTheDocument();
     expect(endereco).toBe('/dashboard?escritorio_id=esc-a');
     expect(await seletor()).toHaveValue('esc-a');
     expect(screen.getAllByText(SEM_VINCULO)).toHaveLength(1);
@@ -196,7 +208,7 @@ describe('abrir um endereço com um Escritório em que o usuário não tem Vínc
     pedidos = [];
     act(() => navegar('/clientes?escritorio_id=esc-c'));
 
-    expect(await screen.findByText('Processo Alfa')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: DASHBOARD_ALFA })).toBeInTheDocument();
     expect(endereco).toBe('/dashboard?escritorio_id=esc-a');
     expect(screen.getAllByText(SEM_VINCULO)).toHaveLength(1);
     expect(escritoriosPedidos()).toEqual(['esc-a']);
@@ -349,7 +361,7 @@ describe('links levam o Escritório ativo, para abrir em outra aba do navegador'
   const sem = (id: string) => destinos().filter((h) => new URL(h, 'http://x').searchParams.get('escritorio_id') !== id);
 
   test.each([
-    ['/dashboard', 'Ver detalhes', '/processos/p-Beta?escritorio_id=esc-b'],
+    ['/dashboard', DASHBOARD_BETA, '/processos?escritorio_id=esc-b'],
     ['/processos?novo=1', 'Cadastrar novo cliente', '/clientes?novo=1&escritorio_id=esc-b'],
     ['/processos?novo=1', 'Cadastrar novo reclamado', '/reclamados?novo=1&escritorio_id=esc-b'],
     ['/processos/p-Beta', 'Gerenciar usuários', '/admin/usuarios?escritorio_id=esc-b'],
@@ -370,11 +382,11 @@ describe('links levam o Escritório ativo, para abrir em outra aba do navegador'
 
   test('os endereços dos links acompanham a troca', async () => {
     abrir('/dashboard');
-    expect(await screen.findByRole('link', { name: 'Ver detalhes' })).toHaveAttribute('href', '/processos/p-Alfa?escritorio_id=esc-a');
+    expect(await screen.findByRole('link', { name: DASHBOARD_ALFA })).toHaveAttribute('href', '/processos?escritorio_id=esc-a');
     expect(sem('esc-a')).toEqual([]);
     await trocarPara('esc-b');
 
-    expect(await screen.findByRole('link', { name: 'Ver detalhes' })).toHaveAttribute('href', '/processos/p-Beta?escritorio_id=esc-b');
+    expect(await screen.findByRole('link', { name: DASHBOARD_BETA })).toHaveAttribute('href', '/processos?escritorio_id=esc-b');
     expect(sem('esc-b')).toEqual([]);
   });
 
@@ -423,7 +435,7 @@ describe('/login e /welcome', () => {
     await trocarPara('esc-b');
 
     expect(endereco).toBe('/dashboard?escritorio_id=esc-b');
-    expect(await screen.findByText('Processo Beta')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: DASHBOARD_BETA })).toBeInTheDocument();
   });
 
   test('entrar como outro usuário não usa o Escritório nem os dados do primeiro', async () => {

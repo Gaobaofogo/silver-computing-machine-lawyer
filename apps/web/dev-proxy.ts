@@ -23,6 +23,7 @@ export const apiProxy = (target: string): Record<string, ProxyOptions> => {
     '/me': toApi,
     '/processos': toApi,
     '/movimentos': toApi,
+    '/painel': toApi,
     '/clientes': toApi,
     '/reclamados': toApi,
     '/escritorios': toApi,
