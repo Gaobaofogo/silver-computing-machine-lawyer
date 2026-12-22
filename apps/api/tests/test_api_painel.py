@@ -1,11 +1,12 @@
 """`GET /painel`: os números do Dashboard do Escritório ativo
-(spec dashboard-visao-do-escritorio, tickets 02 a 04).
+(spec dashboard-visao-do-escritorio, tickets 02 a 05).
 
 Seam: o endpoint HTTP `GET /painel`, com o usuário simulado pelo override de
 `current_user` e os dados semeados direto no banco.
 """
 import json
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -352,3 +353,45 @@ def test_ultimas_movimentacoes_ignora_outro_escritorio(client, partes):
 
     tipos = [m["tipo"] for m in _painel(client)["ultimas_movimentacoes"]]
     assert tipos == ["Nosso"]
+
+
+# --- Valor total em causa (ticket 05) ----------------------------------------
+
+def _seed_processo_valendo(cliente_id, reclamado_id, valor, **kwargs):
+    pid = _seed_processo(cliente_id, reclamado_id, **kwargs)
+    with Session(database.engine) as s:
+        row = s.get(Processo, UUID(pid))
+        row.valor_causa = Decimal(valor)
+        s.add(row)
+        s.commit()
+    return pid
+
+
+def test_valor_ativo_zero_sem_processos_ativos(client):
+    assert _painel(client)["valor_ativo"] == "0.00"
+
+
+@pytest.mark.parametrize("role", ["advogado", "admin"])
+def test_valor_ativo_soma_so_os_ativos_do_escritorio(client, partes, role):
+    _login_como(ADVOGADO_A, ESCRITORIO_A, role=role)
+    cid, rid = partes
+    _seed_processo_valendo(cid, rid, "1500.50", status="Cadastrado")
+    _seed_processo_valendo(cid, rid, "2499.75", status="Em Andamento")
+    _seed_processo_valendo(cid, rid, "9000.00", status="Concluido")
+    _seed_processo_valendo(cid, rid, "8000.00", status="Arquivado")
+    cid_b = _seed_cliente("Fulano", ESCRITORIO_B)
+    rid_b = _seed_reclamado(ESCRITORIO_B, razao="BETA SA")
+    _seed_processo_valendo(cid_b, rid_b, "7000.00", escritorio_id=ESCRITORIO_B)
+
+    assert _painel(client)["valor_ativo"] == "4000.25"
+
+
+def test_assistente_nao_recebe_valor_ativo(client, partes):
+    _login_como(ADVOGADO_A, ESCRITORIO_A, role="assistente")
+    cid, rid = partes
+    _seed_processo_valendo(cid, rid, "1500.50")
+
+    body = _painel(client)
+
+    assert "valor_ativo" not in body
+    assert "1500.50" not in json.dumps(body)
