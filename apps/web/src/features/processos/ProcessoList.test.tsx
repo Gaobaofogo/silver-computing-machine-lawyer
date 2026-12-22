@@ -643,6 +643,106 @@ describe('ProcessoList', () => {
     expect(download).toHaveBeenCalledTimes(1);
   });
 
+  describe('Status e Sem número CNJ', () => {
+    test('Status oferece Todos, Ativos e cada StatusProcesso', async () => {
+      renderList();
+      await screen.findByText('0001234-56.2026.8.06.0001');
+      const status = screen.getByLabelText('Status');
+      expect(within(status).getAllByRole('option').map((o) => [o.textContent, (o as HTMLOptionElement).value]))
+        .toEqual([
+          ['Todos', ''],
+          ['Ativos', 'ativos'],
+          ['Cadastrado', 'Cadastrado'],
+          ['Em Andamento', 'Em Andamento'],
+          ['Concluído', 'Concluido'],
+          ['Arquivado', 'Arquivado'],
+        ]);
+      expect(status).toHaveDisplayValue('Todos');
+    });
+
+    test('escolher o Status aplica na hora: grava na URL, volta à página 1 e refaz a consulta', async () => {
+      renderList('/processos?page=3');
+      await screen.findByText('0001234-56.2026.8.06.0001');
+
+      fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'Em Andamento' } });
+
+      await waitFor(() => expect(location()).toBe('/processos?status=Em+Andamento'));
+      await waitFor(() => expect(processosRequests()).toContain('/processos?status=Em+Andamento&limit=20&offset=0'));
+
+      fireEvent.change(screen.getByLabelText('Status'), { target: { value: '' } });
+      await waitFor(() => expect(location()).toBe('/processos'));
+    });
+
+    test('marcar Sem número CNJ aplica na hora e desmarcar tira o filtro', async () => {
+      renderList('/processos?area=Civel&page=2');
+      await screen.findByText('0001234-56.2026.8.06.0001');
+      const semNumero = screen.getByRole('checkbox', { name: 'Sem número CNJ' });
+      expect(semNumero).not.toBeChecked();
+
+      fireEvent.click(semNumero);
+
+      await waitFor(() => expect(location()).toBe('/processos?area=Civel&sem_numero=true'));
+      await waitFor(() => expect(processosRequests()).toContain('/processos?area=Civel&sem_numero=true&limit=20&offset=0'));
+
+      fireEvent.click(semNumero);
+      await waitFor(() => expect(location()).toBe('/processos?area=Civel'));
+    });
+
+    test('mudar o filtro troca a entrada do histórico: Voltar sai da lista', async () => {
+      renderListAfterHome('/processos');
+      await screen.findByText('0001234-56.2026.8.06.0001');
+
+      fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'ativos' } });
+      await waitFor(() => expect(location()).toBe('/processos?status=ativos'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Sem número CNJ' }));
+      await waitFor(() => expect(location()).toBe('/processos?status=ativos&sem_numero=true'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+      expect(await screen.findByText('inicio-page')).toBeInTheDocument();
+    });
+
+    test('a URL com status=ativos e área preenche os campos e consulta com os dois filtros', async () => {
+      renderList('/processos?status=ativos&area=Trabalhista');
+      await screen.findByText('0001234-56.2026.8.06.0001');
+
+      expect(screen.getByLabelText('Status')).toHaveDisplayValue('Ativos');
+      expect(screen.getByLabelText('Área')).toHaveValue('Trabalhista');
+      expect(processosRequests()).toEqual(['/processos?area=Trabalhista&status=ativos&limit=20&offset=0']);
+    });
+
+    test('a URL com sem_numero=true marca a caixa', async () => {
+      renderList('/processos?sem_numero=true');
+      await screen.findByText('0001234-56.2026.8.06.0001');
+
+      expect(screen.getByRole('checkbox', { name: 'Sem número CNJ' })).toBeChecked();
+      expect(processosRequests()).toEqual(['/processos?sem_numero=true&limit=20&offset=0']);
+    });
+
+    test('Limpar filtros volta o Status para Todos e desmarca Sem número CNJ', async () => {
+      renderList('/processos?status=Concluido&sem_numero=true&page=2');
+      await screen.findByText('0001234-56.2026.8.06.0001');
+      (global.fetch as any).mockClear();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+
+      await waitFor(() => expect(location()).toBe('/processos'));
+      await waitFor(() => expect(processosRequests()).toEqual(['/processos?limit=20&offset=0']));
+      expect(screen.getByLabelText('Status')).toHaveDisplayValue('Todos');
+      expect(screen.getByRole('checkbox', { name: 'Sem número CNJ' })).not.toBeChecked();
+    });
+
+    test('Gerar PDF leva o Status e o Sem número CNJ', async () => {
+      download.mockResolvedValue(undefined);
+      renderList('/processos?status=ativos&sem_numero=true&rito=Sumario');
+      await screen.findByText('0001234-56.2026.8.06.0001');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Gerar PDF' }));
+
+      await waitFor(() => expect(download).toHaveBeenCalledWith(
+        '/reports/processos?rito=Sumario&status=ativos&sem_numero=true', 'relatorio_processos.pdf'));
+    });
+  });
+
   test('clique na linha navega para /processos/:id', async () => {
     renderList();
     const cell = await screen.findByText('0001234-56.2026.8.06.0001');
