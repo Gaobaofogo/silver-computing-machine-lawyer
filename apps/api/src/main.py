@@ -75,6 +75,7 @@ from apps.api.src.services.object_storage import (
 )
 from apps.api.src.services.escritorio_logo import LogoNotImage, LogoTooLarge, read_logo
 from zoneinfo import ZoneInfo
+from apps.api.src.domain import calendario
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
     UnreadablePartyError,
@@ -562,7 +563,7 @@ def painel(user=Depends(current_user), db: Session = Depends(get_db)):
     """Números do Dashboard do Escritório ativo (spec dashboard-visao-do-escritorio).
 
     Uma requisição só, com agregações no banco; nunca devolve Dados Sensíveis."""
-    return {"status": "ok", **get_painel(db, user["escritorio_id"])}
+    return {"status": "ok", **get_painel(db, user["escritorio_id"], calendario.hoje())}
 
 # Rotas Escritório/Vínculo (ADR-0008) — admin global OU membro do escritório
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])

@@ -412,6 +412,8 @@ stateDiagram-v2
 
 **Processo ativo**: Processo cujo `StatusProcesso` é **Cadastrado** ou **Em Andamento**. Processos Concluídos e Arquivados não são ativos. Na lista de Processos e em `GET /processos`/`GET /reports/processos`, o filtro `status=ativos` seleciona exatamente esses.
 
+**Processo parado**: Processo ativo cuja **referência** é de 30 dias ou mais antes de hoje (data de America/Sao_Paulo). A referência é a `data_movimento` mais recente das suas Movimentações ou, quando ele não tem nenhuma, a data do seu cadastro (`created_at`). O Dashboard (bloco **Processos parados**, em "Precisa de atenção") lista os mais parados primeiro. Registrar uma Movimentação tira o Processo dessa condição.
+
 #### 6.2.3 Descrição dos atributos — `MovimentoProcessual`
 
 | Atributo | Tipo | Mult. | Range | Descrição |
