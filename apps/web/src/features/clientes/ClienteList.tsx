@@ -7,7 +7,7 @@ import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
-import { useClienteDocumentos } from './clienteDocumentos';
+import { useClienteRelatorios } from './clienteRelatorios';
 import { NovoClienteModal } from './NovoClienteModal';
 import { ActionMenu } from '../../ui/ActionMenu';
 import { Badge } from '../../ui/Badge';
@@ -46,7 +46,7 @@ export const ClienteList: React.FC = () => {
   // Texto aplica após a pausa de digitação; seleções aplicam na hora (levando o texto pendente).
   const form = list.filterInputs;
 
-  const documentos = useClienteDocumentos();
+  const relatorios = useClienteRelatorios();
 
   const columns: DataTableColumn<ClienteListItem>[] = [
     { header: 'Nome Completo', cell: (c) => c.nome_completo },
@@ -63,7 +63,7 @@ export const ClienteList: React.FC = () => {
         <ActionMenu
           trigger="icon"
           label={`Ações para ${c.nome_completo}`}
-          {...documentos.menuFor({ id: c.cliente_id, nome: c.nome_completo })}
+          {...relatorios.menuFor({ id: c.cliente_id, nome: c.nome_completo })}
         />
       ),
     },
@@ -124,7 +124,7 @@ export const ClienteList: React.FC = () => {
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
 
-      {documentos.dialogs}
+      {relatorios.dialogs}
 
       {canAdd && novoAberto && (
         <NovoClienteModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />
