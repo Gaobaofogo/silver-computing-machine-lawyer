@@ -313,35 +313,42 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     vi.restoreAllMocks();
   });
 
-  const menu = (nome: string) => screen.findByRole('button', { name: `Ações para ${nome}` });
+  const menu = (nome: string) => screen.findByRole('button', { name: `Gerar Documento para ${nome}` });
 
-  /** Abre o "⋮" da linha e devolve o item Processos. */
+  /** Abre o "Gerar Documento" da linha e devolve o item Processos. */
   const itemProcessos = async (nome: string) => {
     openActionMenu(await menu(nome));
     return screen.findByRole('menuitem', { name: 'Processos' });
   };
 
-  /** Abre o "⋮" da linha e escolhe Processos. */
+  /** Abre o "Gerar Documento" da linha e escolhe Processos. */
   const gerarProcessos = async (nome: string) => {
     fireEvent.click(await itemProcessos(nome));
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
   };
 
-  test('cada linha tem um único "⋮" com o nome exibido do reclamado, sem Ver nem botão de relatório', async () => {
+  test('cada linha tem um único "Gerar Documento" com o nome exibido do reclamado, sem Ver nem botão de relatório', async () => {
     renderList();
     for (const nome of ['João da Silva', 'Empresa XYZ Ltda']) {
       const row = (await menu(nome)).closest('tr')!;
-      expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([`Ações para ${nome}`]);
+      expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([`Gerar Documento para ${nome}`]);
     }
     expect(screen.queryByRole('button', { name: 'Ver' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Processos por Reclamado/ })).not.toBeInTheDocument();
   });
 
-  test('o cabeçalho da coluna de ações só existe para leitores de tela', async () => {
+  test('a coluna de ações tem o título visível "Ações"', async () => {
     renderList();
     await menu('João da Silva');
     const header = screen.getByRole('columnheader', { name: 'Ações' });
-    expect(within(header).getByText('Ações')).toHaveClass('sr-only');
+    expect(within(header).getByText('Ações')).not.toHaveClass('sr-only');
+  });
+
+  test('o gatilho da linha mostra "Gerar Documento" com o ícone de documento', async () => {
+    renderList();
+    const gatilho = await menu('João da Silva');
+    expect(gatilho).toHaveTextContent('Gerar Documento');
+    expect(gatilho.querySelector('svg')).not.toBeNull();
   });
 
   test('o menu tem o título "Gerar documento" e o item Processos; abrir não navega', async () => {
@@ -354,7 +361,7 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/reclamados');
   });
 
-  test('Enter no "⋮" abre o menu e não o reclamado', async () => {
+  test('Enter no "Gerar Documento" abre o menu e não o reclamado', async () => {
     renderList();
     fireEvent.keyDown(await menu('João da Silva'), { key: 'Enter' });
     expect(await screen.findByRole('menuitem', { name: 'Processos' })).toBeInTheDocument();
@@ -379,7 +386,7 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     await waitFor(() => expect(downloads).toEqual(['processos_por_reclamado_r1.pdf']));
   });
 
-  test('durante a geração só o "⋮" da linha fica ocupado e Processos fica desabilitado em todas as linhas', async () => {
+  test('durante a geração só o "Gerar Documento" da linha fica ocupado e Processos fica desabilitado em todas as linhas', async () => {
     let release!: () => void;
     reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_reclamado_r1.pdf')); });
     renderList();
@@ -410,7 +417,7 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     expect(toast.closest('[data-tone]')).toHaveAttribute('data-tone', 'error');
     expect(screen.queryByText(/^Erro:/)).not.toBeInTheDocument();
     expect(downloads).toEqual([]);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Ações para João da Silva' })).toHaveAttribute('aria-busy', 'false'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Documento para João da Silva' })).toHaveAttribute('aria-busy', 'false'));
   });
 
   test('sem detail no erro mostra a mensagem padrão no aviso', async () => {

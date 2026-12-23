@@ -9,8 +9,9 @@ const renderMenu = (props: Partial<ActionMenuProps> = {}) => {
   const onContrato = vi.fn();
   render(
     <ActionMenu
-      label="Ações para Maria"
-      trigger="icon"
+      label="Gerar Documento"
+      ariaLabel="Gerar Documento para Maria"
+      icon={<svg data-testid="menu-icon" />}
       heading="Gerar documento"
       items={[
         { key: 'procuracao', label: 'Procuração', onSelect: onProcuracao },
@@ -19,22 +20,29 @@ const renderMenu = (props: Partial<ActionMenuProps> = {}) => {
       {...props}
     />,
   );
-  return { onProcuracao, onContrato, trigger: screen.getByRole('button', { name: props.label ?? 'Ações para Maria' }) };
+  return { onProcuracao, onContrato, trigger: screen.getByRole('button', { name: props.ariaLabel ?? props.label ?? 'Gerar Documento para Maria' }) };
 };
 
 describe('ActionMenu', () => {
-  test('o gatilho ícone tem o label como nome acessível e anuncia o menu fechado', () => {
+  test('o gatilho mostra ícone, label e "▾"; ariaLabel é o nome acessível; anuncia o menu fechado', () => {
     const { trigger } = renderMenu();
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveTextContent('⋮');
+    expect(trigger).toHaveTextContent('Gerar Documento');
+    expect(trigger).toHaveTextContent('▾');
+    expect(trigger).toContainElement(screen.getByTestId('menu-icon'));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  test('o gatilho botão mostra o label como texto visível, com o "▾"', () => {
-    const { trigger } = renderMenu({ trigger: 'button', label: 'Gerar documento' });
-    expect(trigger).toHaveTextContent('Gerar documento');
-    expect(trigger).toHaveTextContent('▾');
+  test('sem ariaLabel o nome acessível é o texto visível', () => {
+    const { trigger } = renderMenu({ ariaLabel: undefined, label: 'Gerar Documento' });
+    expect(trigger).toHaveAccessibleName('Gerar Documento');
+  });
+
+  test('busy troca o ícone pelo indicador de trabalhando', () => {
+    renderMenu({ busy: true });
+    expect(screen.queryByTestId('menu-icon')).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-menu-spinner')).toBeInTheDocument();
   });
 
   test('clique abre o menu com os itens; o título não é item nem recebe foco', async () => {
@@ -120,7 +128,7 @@ describe('ActionMenu', () => {
       <table><tbody>
         <tr onClick={onRowClick} onKeyDown={onRowKeyDown}>
           <td>
-            <ActionMenu label="Ações" trigger="icon" items={[{ key: 'a', label: 'A', onSelect }]} />
+            <ActionMenu label="Ações" items={[{ key: 'a', label: 'A', onSelect }]} />
           </td>
         </tr>
       </tbody></table>,

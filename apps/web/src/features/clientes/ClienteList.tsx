@@ -58,11 +58,10 @@ export const ClienteList: React.FC = () => {
     },
     {
       key: 'acoes',
-      header: <span className="sr-only">Ações</span>,
+      header: 'Ações',
       cell: (c) => (
         <ActionMenu
-          trigger="icon"
-          label={`Ações para ${c.nome_completo}`}
+          ariaLabel={`Gerar Documento para ${c.nome_completo}`}
           {...relatorios.menuFor({ id: c.cliente_id, nome: c.nome_completo })}
         />
       ),

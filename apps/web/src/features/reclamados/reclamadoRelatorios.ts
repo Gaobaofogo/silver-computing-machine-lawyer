@@ -1,9 +1,10 @@
 import { useReportDownload } from '../../hooks/useReportDownload';
+import { GERAR_DOCUMENTO } from '../../lib/gerarDocumento';
 import type { ActionMenuContent } from '../../ui/ActionMenu';
 import { useToast } from '../../ui/Toast';
 
 export interface ReclamadoRelatorios {
-  /** Props do menu "Gerar documento" para o Reclamado `reclamadoId`. */
+  /** Props do menu "Gerar Documento" para o Reclamado `reclamadoId`. */
   menuFor: (reclamadoId: string) => ActionMenuContent;
 }
 
@@ -17,6 +18,7 @@ export function useReclamadoRelatorios(): ReclamadoRelatorios {
   const { downloading, download } = useReportDownload({ onError: toast.error });
 
   const menuFor = (reclamadoId: string): ActionMenuContent => ({
+    ...GERAR_DOCUMENTO,
     heading: 'Gerar documento',
     busy: downloading === reclamadoId,
     items: [

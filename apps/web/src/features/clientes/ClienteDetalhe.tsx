@@ -25,8 +25,6 @@ export const ClienteDetalhe: React.FC<{ id: string }> = ({ id }) => {
       {cliente && (
         <section aria-label="Ações" className="flex flex-wrap gap-2">
           <ActionMenu
-            trigger="button"
-            label="Gerar documento"
             {...relatorios.menuFor({ id, nome: cliente.nome_completo })}
           />
         </section>

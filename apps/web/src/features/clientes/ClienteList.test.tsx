@@ -323,16 +323,16 @@ const captureDownloads = (): string[] => {
 
 const urlsChamadas = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
 
-/** O "⋮" da linha do cliente. */
-const menu = (nome: string) => screen.findByRole('button', { name: `Ações para ${nome}` });
+/** O "Gerar Documento" da linha do cliente. */
+const menu = (nome: string) => screen.findByRole('button', { name: `Gerar Documento para ${nome}` });
 
-/** Abre o "⋮" da linha e devolve o item pedido. */
+/** Abre o "Gerar Documento" da linha e devolve o item pedido. */
 const itemDoMenu = async (nome: string, item: string) => {
   openActionMenu(await menu(nome));
   return screen.findByRole('menuitem', { name: item });
 };
 
-/** Abre o "⋮" da linha e escolhe o item; espera o menu fechar. */
+/** Abre o "Gerar Documento" da linha e escolhe o item; espera o menu fechar. */
 const escolher = async (nome: string, item: string) => {
   fireEvent.click(await itemDoMenu(nome, item));
   await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
@@ -347,7 +347,7 @@ const ITENS = ['Declaração de Hipossuficiência', 'Procuração', 'Contrato…
 
 /** Todos os itens de documento do menu do cliente estão desabilitados (true) ou habilitados (false). */
 const esperarItensDesabilitados = async (nome: string, desabilitados: boolean) => {
-  openActionMenu(screen.getByRole('button', { name: `Ações para ${nome}`, hidden: true }));
+  openActionMenu(screen.getByRole('button', { name: `Gerar Documento para ${nome}`, hidden: true }));
   const itens = await screen.findAllByRole('menuitem', { hidden: true });
   expect(itens.map((i) => i.textContent)).toEqual(ITENS);
   for (const i of itens) {
@@ -370,21 +370,28 @@ describe('ClienteList — menu de ações', () => {
     vi.restoreAllMocks();
   });
 
-  test('cada linha tem um único "⋮" com o nome do cliente, sem Ver nem botões de documento', async () => {
+  test('cada linha tem um único "Gerar Documento" com o nome do cliente, sem Ver nem botões de documento', async () => {
     renderList();
     for (const nome of ['João da Silva', 'Maria Oliveira']) {
       const row = (await menu(nome)).closest('tr')!;
-      expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([`Ações para ${nome}`]);
+      expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([`Gerar Documento para ${nome}`]);
     }
     expect(screen.queryByRole('button', { name: 'Ver' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Gerar / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Hipossufici|Procuração|Contrato|Processos por/ })).not.toBeInTheDocument();
   });
 
-  test('o cabeçalho da coluna de ações só existe para leitores de tela', async () => {
+  test('a coluna de ações tem o título visível "Ações"', async () => {
     renderList();
     await menu('João da Silva');
     const header = screen.getByRole('columnheader', { name: 'Ações' });
-    expect(within(header).getByText('Ações')).toHaveClass('sr-only');
+    expect(within(header).getByText('Ações')).not.toHaveClass('sr-only');
+  });
+
+  test('o gatilho da linha mostra "Gerar Documento" com o ícone de documento', async () => {
+    renderList();
+    const gatilho = await menu('João da Silva');
+    expect(gatilho).toHaveTextContent('Gerar Documento');
+    expect(gatilho.querySelector('svg')).not.toBeNull();
   });
 
   test('o menu tem o título "Gerar documento" e os quatro documentos em ordem; abrir não navega', async () => {
@@ -396,14 +403,14 @@ describe('ClienteList — menu de ações', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/clientes');
   });
 
-  test('Enter no "⋮" abre o menu e não o cliente', async () => {
+  test('Enter no "Gerar Documento" abre o menu e não o cliente', async () => {
     renderList();
     fireEvent.keyDown(await menu('João da Silva'), { key: 'Enter' });
     expect(await screen.findByRole('menuitem', { name: 'Procuração' })).toBeInTheDocument();
     expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
   });
 
-  test('clique na linha fora do "⋮" ainda abre o cliente', async () => {
+  test('clique na linha fora do "Gerar Documento" ainda abre o cliente', async () => {
     renderList();
     fireEvent.click((await menu('Maria Oliveira')).closest('tr')!);
     expect(await screen.findByText('detalhe-cliente-page')).toBeInTheDocument();
@@ -460,7 +467,7 @@ describe.each([
     await waitFor(() => expect(downloads).toEqual([fallbackName]));
   });
 
-  test('durante a geração só o "⋮" da linha fica ocupado e os documentos ficam desabilitados em todas as linhas', async () => {
+  test('durante a geração só o "Gerar Documento" da linha fica ocupado e os documentos ficam desabilitados em todas as linhas', async () => {
     let release!: () => void;
     reportResponse = () => new Promise((r) => { release = () => r(pdf(serverName)); });
     renderList();
@@ -644,16 +651,16 @@ describe('ClienteList — Contrato por Cliente', () => {
     await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p1.pdf']));
   });
 
-  test('durante a geração só o "⋮" da linha fica ocupado; ao terminar os documentos voltam a ficar disponíveis', async () => {
+  test('durante a geração só o "Gerar Documento" da linha fica ocupado; ao terminar os documentos voltam a ficar disponíveis', async () => {
     let release!: () => void;
     contratoResponse = () => new Promise((r) => { release = () => r(pdf('contrato_por_cliente_c1_p1.pdf')); });
     renderList();
     const dialog = await abrirDialogo();
     await escolherEGerar(dialog);
     // Com o diálogo aberto, o fundo fica aria-hidden (modal); a linha continua visível atrás dele.
-    const gatilho = screen.getByRole('button', { name: 'Ações para João da Silva', hidden: true });
+    const gatilho = screen.getByRole('button', { name: 'Gerar Documento para João da Silva', hidden: true });
     await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'true'));
-    expect(screen.getByRole('button', { name: 'Ações para Maria Oliveira', hidden: true })).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByRole('button', { name: 'Gerar Documento para Maria Oliveira', hidden: true })).toHaveAttribute('aria-busy', 'false');
     release();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(gatilho).toHaveAttribute('aria-busy', 'false');
@@ -837,16 +844,16 @@ describe('ClienteList — Processos por Cliente', () => {
     await waitFor(() => expect(downloads).toEqual(['processos_por_cliente_c1_r2.pdf']));
   });
 
-  test('durante a geração só o "⋮" da linha fica ocupado; ao terminar os documentos voltam a ficar disponíveis', async () => {
+  test('durante a geração só o "Gerar Documento" da linha fica ocupado; ao terminar os documentos voltam a ficar disponíveis', async () => {
     let release!: () => void;
     reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_cliente_c1_r2.pdf')); });
     renderList();
     const dialog = await abrirDialogo();
     await escolherEGerar(dialog);
     // Com o diálogo aberto, o fundo fica aria-hidden (modal); a linha continua visível atrás dele.
-    const gatilho = screen.getByRole('button', { name: 'Ações para João da Silva', hidden: true });
+    const gatilho = screen.getByRole('button', { name: 'Gerar Documento para João da Silva', hidden: true });
     await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'true'));
-    expect(screen.getByRole('button', { name: 'Ações para Maria Oliveira', hidden: true })).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByRole('button', { name: 'Gerar Documento para Maria Oliveira', hidden: true })).toHaveAttribute('aria-busy', 'false');
     release();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(gatilho).toHaveAttribute('aria-busy', 'false');
@@ -876,7 +883,7 @@ describe('ClienteList — Processos por Cliente', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Erro: Nenhum processo deste cliente contra este reclamado');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Gerar' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Ações para João da Silva', hidden: true })).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByRole('button', { name: 'Gerar Documento para João da Silva', hidden: true })).toHaveAttribute('aria-busy', 'false');
     expect(downloads).toEqual([]);
   });
 

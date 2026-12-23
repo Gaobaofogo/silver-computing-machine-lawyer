@@ -81,7 +81,7 @@ describe('ClienteDetalhe — Gerar documento', () => {
     vi.restoreAllMocks();
   });
 
-  const gatilho = () => screen.findByRole('button', { name: /Gerar documento/ });
+  const gatilho = () => screen.findByRole('button', { name: 'Gerar Documento' });
 
   const item = async (nome: string) => {
     openActionMenu(await gatilho());
@@ -100,10 +100,11 @@ describe('ClienteDetalhe — Gerar documento', () => {
     });
     renderWithQc(<ClienteDetalhe id="c1" />);
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: /Gerar documento/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gerar Documento' })).not.toBeInTheDocument();
     release();
     const botao = await gatilho();
-    expect(botao).toHaveTextContent('Gerar documento');
+    expect(botao).toHaveTextContent('Gerar Documento');
+    expect(botao.querySelector('svg')).not.toBeNull();
     expect(botao).toHaveAttribute('aria-haspopup', 'menu');
     expect(screen.getByRole('region', { name: 'Ações' })).toContainElement(botao);
   });
@@ -111,7 +112,7 @@ describe('ClienteDetalhe — Gerar documento', () => {
   test('não aparece quando o carregamento falha', async () => {
     renderWithQc(<ClienteDetalhe id="nope" />);
     await screen.findByRole('alert');
-    expect(screen.queryByRole('button', { name: /Gerar documento/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gerar Documento' })).not.toBeInTheDocument();
   });
 
   test('o menu tem o título "Gerar documento" e os quatro documentos na ordem da linha', async () => {

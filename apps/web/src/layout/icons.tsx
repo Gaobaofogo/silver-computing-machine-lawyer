@@ -1,4 +1,4 @@
-// Ícones da sidebar: SVG inline (sem biblioteca), decorativos e em currentColor,
+// Ícones da sidebar e dos botões: SVG inline (sem biblioteca), decorativos e em currentColor,
 // para seguirem a cor de hover/ativo do link que os contém.
 import React from 'react';
 
@@ -72,5 +72,15 @@ export const ScalesIcon: React.FC<IconProps> = (p) => (
     <path d="M12 5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" />
     <path d="M5 7l-3 7a3.5 3.5 0 0 0 6 0z" />
     <path d="M19 7l-3 7a3.5 3.5 0 0 0 6 0z" />
+  </Svg>
+);
+
+/** Documento: folha com canto dobrado e linhas de texto (botão "Gerar Documento"). */
+export const DocumentIcon: React.FC<IconProps> = (p) => (
+  <Svg {...p}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+    <path d="M9 13h6" />
+    <path d="M9 17h6" />
   </Svg>
 );

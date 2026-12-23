@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useReportDownload } from '../../hooks/useReportDownload';
+import { GERAR_DOCUMENTO } from '../../lib/gerarDocumento';
 import type { ActionMenuContent } from '../../ui/ActionMenu';
 import { useToast } from '../../ui/Toast';
 import type { ClienteRef } from './ClienteReportDialog';
@@ -7,7 +8,7 @@ import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
 import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
 
 export interface ClienteRelatorios {
-  /** Props do menu "Gerar documento" para o Cliente (o nome vai no título dos diálogos). */
+  /** Props do menu "Gerar Documento" para o Cliente (o nome vai no título dos diálogos). */
   menuFor: (cliente: ClienteRef) => ActionMenuContent;
   /** Diálogos de Contrato e Processos; renderize uma vez na tela que usa `menuFor`. */
   dialogs: React.ReactNode;
@@ -54,6 +55,7 @@ export function useClienteRelatorios(): ClienteRelatorios {
   const anyBusy = downloading !== null || dialogGerando;
 
   const menuFor = (cliente: ClienteRef): ActionMenuContent => ({
+    ...GERAR_DOCUMENTO,
     heading: 'Gerar documento',
     busy: downloading === cliente.id || (dialogGerando && dialog?.cliente.id === cliente.id),
     items: [

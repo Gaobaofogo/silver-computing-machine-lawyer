@@ -58,9 +58,9 @@ export const ReclamadoList: React.FC = () => {
     { header: 'CPF/CNPJ', cell: documento },
     {
       key: 'acoes',
-      header: <span className="sr-only">Ações</span>,
+      header: 'Ações',
       cell: (r) => (
-        <ActionMenu trigger="icon" label={`Ações para ${nomeExibido(r)}`} {...relatorios.menuFor(r.reclamado_id)} />
+        <ActionMenu ariaLabel={`Gerar Documento para ${nomeExibido(r)}`} {...relatorios.menuFor(r.reclamado_id)} />
       ),
     },
   ];

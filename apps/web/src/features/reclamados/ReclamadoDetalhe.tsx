@@ -25,7 +25,7 @@ export const ReclamadoDetalhe: React.FC<{ id: string }> = ({ id }) => {
     >
       {reclamado && (
         <section aria-label="Ações" className="flex flex-wrap gap-2">
-          <ActionMenu trigger="button" label="Gerar documento" {...relatorios.menuFor(id)} />
+          <ActionMenu {...relatorios.menuFor(id)} />
         </section>
       )}
       {reclamado && e && (

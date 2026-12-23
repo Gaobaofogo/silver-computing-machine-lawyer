@@ -10,10 +10,15 @@ export interface ActionMenuItem {
 }
 
 export interface ActionMenuProps {
-  /** Nome acessível do gatilho; no gatilho `button` também é o texto visível. */
+  /** Texto visível do gatilho, seguido de "▾". */
   label: string;
-  /** `icon`: botão "⋮" só com nome acessível (linhas de lista); `button`: botão com texto e "▾". */
-  trigger: 'icon' | 'button';
+  /**
+   * Nome acessível quando precisa dizer mais que o texto visível (ex.: "Gerar Documento para Maria"
+   * nas linhas de lista). Deve conter `label` (WCAG 2.5.3, rótulo no nome).
+   */
+  ariaLabel?: string;
+  /** Ícone decorativo antes do texto; o indicador de "trabalhando" toma o lugar dele quando `busy`. */
+  icon?: React.ReactNode;
   /** Título do grupo no topo do menu; não é item nem recebe foco. */
   heading?: string;
   items: ActionMenuItem[];
@@ -22,17 +27,10 @@ export interface ActionMenuProps {
 }
 
 /** O conteúdo do menu (sem o gatilho), como os hooks de domínio o entregam a cada linha ou página. */
-export type ActionMenuContent = Pick<ActionMenuProps, 'heading' | 'items' | 'busy'>;
+export type ActionMenuContent = Pick<ActionMenuProps, 'label' | 'icon' | 'heading' | 'items' | 'busy'>;
 
-const TRIGGER_BASE =
-  'inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
-
-const TRIGGER_CLASS: Record<ActionMenuProps['trigger'], string> = {
-  // 32×32 px: acima do alvo mínimo de 24×24 (WCAG 2.2 AA).
-  icon: `${TRIGGER_BASE} h-8 w-8 text-text hover:bg-primary/5 data-[state=open]:bg-primary/5`,
-  // Igual ao `Button variant="outline"`, com o "▾" ao lado do texto.
-  button: buttonClassName('outline', 'inline-flex min-h-8 items-center justify-center gap-2'),
-};
+// Igual ao `Button variant="outline"`, com ícone, texto e "▾" lado a lado; não quebra linha na tabela.
+const TRIGGER_CLASS = buttonClassName('outline', 'inline-flex min-h-8 items-center justify-center gap-2 whitespace-nowrap');
 
 const Spinner: React.FC = () => (
   <span
@@ -50,24 +48,18 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
  * Menu de ações (padrão WAI-ARIA menu button) sobre Radix Dropdown Menu:
  * Enter/Espaço/↓ abrem, setas navegam, Escape fecha e devolve o foco ao gatilho.
  */
-export const ActionMenu: React.FC<ActionMenuProps> = ({ label, trigger, heading, items, busy = false }) => (
+export const ActionMenu: React.FC<ActionMenuProps> = ({ label, ariaLabel, icon, heading, items, busy = false }) => (
   <span className="inline-flex" onClick={stop} onKeyDown={stop}>
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
         type="button"
-        aria-label={trigger === 'icon' ? label : undefined}
+        aria-label={ariaLabel}
         aria-busy={busy}
-        className={TRIGGER_CLASS[trigger]}
+        className={TRIGGER_CLASS}
       >
-        {busy && <Spinner />}
-        {trigger === 'icon' ? (
-          !busy && <span aria-hidden="true" className="text-lg leading-none">⋮</span>
-        ) : (
-          <>
-            {label}
-            <span aria-hidden="true">▾</span>
-          </>
-        )}
+        {busy ? <Spinner /> : icon}
+        {label}
+        <span aria-hidden="true">▾</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
