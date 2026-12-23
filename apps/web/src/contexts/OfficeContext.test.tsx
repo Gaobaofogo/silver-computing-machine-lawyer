@@ -92,7 +92,7 @@ describe('OfficeContext', () => {
 
     await act(async () => { await auth.login('ana', 'pw'); });
     expect(await screen.findByText('Nome office-1')).toBeInTheDocument();
-    expect(endereco).toBe('/processos?escritorio_id=office-1');
+    expect(endereco).toBe('/dashboard?escritorio_id=office-1');
   });
 
   test('perder o Vínculo do Escritório ativo leva ao mais antigo que restou, sem o aviso de link', async () => {

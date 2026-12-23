@@ -36,15 +36,15 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); queryClient.clear(); });
 
-test('primeiro login sem refresh: mostra Processos e a navegação funciona', async () => {
+test('primeiro login sem refresh: mostra o Dashboard e a navegação funciona', async () => {
   render(<MemoryRouter initialEntries={['/login']}><App /></MemoryRouter>);
   fireEvent.change(await screen.findByLabelText(/Identificador/), { target: { value: 'ana' } });
   fireEvent.change(screen.getByLabelText(/Senha/), { target: { value: 'pw' } });
   fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
 
-  expect(await screen.findByRole('heading', { name: 'Processos' })).toBeInTheDocument();
-  // A lista de fato carregou (não só o cabeçalho antes do fetch resolver).
-  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).startsWith('/processos'))).toBe(true));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+  // O painel de fato foi pedido (não só o cabeçalho antes do fetch resolver).
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).startsWith('/painel'))).toBe(true));
   fireEvent.click(screen.getByRole('link', { name: 'Partes' }));
   expect(await screen.findByRole('heading', { name: 'Partes' })).toBeInTheDocument();
 });

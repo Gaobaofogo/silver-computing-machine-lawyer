@@ -62,7 +62,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       // Cookie HttpOnly set pelo backend; refazemos /me para resolver sub/nome/role.
       await refresh();
-      navigate('/processos', { replace: true });
+      navigate('/dashboard', { replace: true });
       return true;
     } catch {
       return false;

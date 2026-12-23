@@ -417,8 +417,8 @@ describe('/login e /welcome', () => {
     abrir('/login');
     await entrar('ana');
 
-    expect(await screen.findByRole('cell', { name: 'Processo Alfa' })).toBeInTheDocument();
-    expect(endereco).toBe('/processos?escritorio_id=esc-a');
+    expect(await screen.findByRole('link', { name: DASHBOARD_ALFA })).toBeInTheDocument();
+    expect(endereco).toBe('/dashboard?escritorio_id=esc-a');
     expect(enderecos.filter((e) => e.startsWith('/login'))).toEqual(['/login']);
     expect(escritoriosPedidos()).toEqual(['esc-a']);
   });
@@ -453,8 +453,8 @@ describe('/login e /welcome', () => {
     pedidos = [];
     await entrar('bia');
 
-    expect(await screen.findByRole('cell', { name: 'Processo Alfa' })).toBeInTheDocument();
-    expect(endereco).toBe('/processos?escritorio_id=esc-a');
+    expect(await screen.findByRole('link', { name: DASHBOARD_ALFA })).toBeInTheDocument();
+    expect(endereco).toBe('/dashboard?escritorio_id=esc-a');
     expect(await seletor()).toHaveValue('esc-a');
     expect(escritoriosPedidos()).toEqual(['esc-a']);
   });

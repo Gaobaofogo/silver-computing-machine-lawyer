@@ -3,7 +3,7 @@
  *
  * Comportamento:
  *   - Envia POST /auth/login (cookie Set-Cookie SameSite=Strict) via useAuth.
- *   - Em caso de sucesso, `useAuth.login()` navega para `/processos`.
+ *   - Em caso de sucesso, `useAuth.login()` navega para `/dashboard`.
  *   - Em caso de 401, exibe `Credenciais inválidas` (rotulado `role="alert"`).
  *   - Interface atualizada com design tokens (ADR-0011).
  */
