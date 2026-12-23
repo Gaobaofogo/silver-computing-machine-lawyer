@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { apiDownload, apiErrorMessage } from '../lib/api';
 
 export interface ReportDownload<K> {
@@ -10,10 +10,17 @@ export interface ReportDownload<K> {
   download: (key: K, path: string, fallbackName: string, errorFallback: string) => Promise<void>;
 }
 
+export interface ReportDownloadOptions {
+  /** Chamado com a mensagem de cada download que falha (ex.: para mostrar um aviso). */
+  onError?: (message: string) => void;
+}
+
 /** Estado do "gerar relatório" por linha das listas: gerando, erro e o download em si. */
-export function useReportDownload<K = string>(): ReportDownload<K> {
+export function useReportDownload<K = string>({ onError }: ReportDownloadOptions = {}): ReportDownload<K> {
   const [downloading, setDownloading] = useState<K | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   const download = useCallback(
     async (key: K, path: string, fallbackName: string, errorFallback: string) => {
@@ -22,7 +29,9 @@ export function useReportDownload<K = string>(): ReportDownload<K> {
       try {
         await apiDownload(path, fallbackName);
       } catch (err) {
-        setError(apiErrorMessage(err, errorFallback));
+        const message = apiErrorMessage(err, errorFallback);
+        setError(message);
+        onErrorRef.current?.(message);
       } finally {
         setDownloading(null);
       }

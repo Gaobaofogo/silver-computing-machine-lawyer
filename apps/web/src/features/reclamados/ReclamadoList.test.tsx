@@ -1,9 +1,11 @@
 import React from 'react';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ReclamadoList } from './ReclamadoList';
+import { ToastProvider } from '../../ui/Toast';
+import { openActionMenu } from '../../ui/actionMenuTestUtils';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -23,12 +25,14 @@ const renderList = (url = '/reclamados') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[url]}>
-        <Routes>
-          <Route path="/reclamados" element={<><ReclamadoList /><LocationProbe /></>} />
-          <Route path="/reclamados/:id" element={<DetailProbe />} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/reclamados" element={<><ReclamadoList /><LocationProbe /></>} />
+            <Route path="/reclamados/:id" element={<DetailProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 };
@@ -47,12 +51,14 @@ const renderListAfterHome = (url: string) => {
   };
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
-        <Routes>
-          <Route path="/inicio" element={<div>inicio-page</div>} />
-          <Route path="/reclamados" element={<><ReclamadoList /><LocationProbe /><Back /></>} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+          <Routes>
+            <Route path="/inicio" element={<div>inicio-page</div>} />
+            <Route path="/reclamados" element={<><ReclamadoList /><LocationProbe /><Back /></>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 };
@@ -307,18 +313,57 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     vi.restoreAllMocks();
   });
 
-  const botaoProcessos = (nome: string) =>
-    screen.findByRole('button', { name: `Gerar Processos por Reclamado para ${nome}` });
+  const menu = (nome: string) => screen.findByRole('button', { name: `Ações para ${nome}` });
 
-  test('cada linha tem o botão com o nome exibido do reclamado', async () => {
+  /** Abre o "⋮" da linha e devolve o item Processos. */
+  const itemProcessos = async (nome: string) => {
+    openActionMenu(await menu(nome));
+    return screen.findByRole('menuitem', { name: 'Processos' });
+  };
+
+  /** Abre o "⋮" da linha e escolhe Processos. */
+  const gerarProcessos = async (nome: string) => {
+    fireEvent.click(await itemProcessos(nome));
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  };
+
+  test('cada linha tem um único "⋮" com o nome exibido do reclamado, sem Ver nem botão de relatório', async () => {
     renderList();
-    expect(await botaoProcessos('João da Silva')).toHaveTextContent('Processos por Reclamado');
-    expect(await botaoProcessos('Empresa XYZ Ltda')).toHaveTextContent('Processos por Reclamado');
+    for (const nome of ['João da Silva', 'Empresa XYZ Ltda']) {
+      const row = (await menu(nome)).closest('tr')!;
+      expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([`Ações para ${nome}`]);
+    }
+    expect(screen.queryByRole('button', { name: 'Ver' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Processos por Reclamado/ })).not.toBeInTheDocument();
   });
 
-  test('chama o endpoint do reclamado, baixa o PDF e não abre o detalhe', async () => {
+  test('o cabeçalho da coluna de ações só existe para leitores de tela', async () => {
     renderList();
-    fireEvent.click(await botaoProcessos('Empresa XYZ Ltda'));
+    await menu('João da Silva');
+    const header = screen.getByRole('columnheader', { name: 'Ações' });
+    expect(within(header).getByText('Ações')).toHaveClass('sr-only');
+  });
+
+  test('o menu tem o título "Gerar documento" e o item Processos; abrir não navega', async () => {
+    renderList();
+    await itemProcessos('Empresa XYZ Ltda');
+    const menuEl = screen.getByRole('menu');
+    expect(within(menuEl).getByText('Gerar documento')).toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Processos']);
+    expect(screen.queryByText(/detalhe-reclamado-page/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/reclamados');
+  });
+
+  test('Enter no "⋮" abre o menu e não o reclamado', async () => {
+    renderList();
+    fireEvent.keyDown(await menu('João da Silva'), { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: 'Processos' })).toBeInTheDocument();
+    expect(screen.queryByText(/detalhe-reclamado-page/)).not.toBeInTheDocument();
+  });
+
+  test('Processos chama o endpoint do reclamado e baixa com o nome do servidor, sem abrir o detalhe', async () => {
+    renderList();
+    await gerarProcessos('Empresa XYZ Ltda');
     await waitFor(() => expect(downloads).toEqual(['processos_por_reclamado_r2.pdf']));
     const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]).startsWith('/reports/'));
     expect(call[0]).toBe('/reports/processos-por-reclamado/r2');
@@ -327,39 +372,52 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/reclamados');
   });
 
-  test('durante a geração o botão clicado mostra "Gerando..." e todos os relatórios ficam bloqueados', async () => {
+  test('sem Content-Disposition baixa com o nome padrão', async () => {
+    reportResponse = () => Promise.resolve(new Response(new Blob(['%PDF-1.4']), { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
+    renderList();
+    await gerarProcessos('João da Silva');
+    await waitFor(() => expect(downloads).toEqual(['processos_por_reclamado_r1.pdf']));
+  });
+
+  test('durante a geração só o "⋮" da linha fica ocupado e Processos fica desabilitado em todas as linhas', async () => {
     let release!: () => void;
     reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_reclamado_r1.pdf')); });
     renderList();
-    const botao = await botaoProcessos('João da Silva');
-    const outro = await botaoProcessos('Empresa XYZ Ltda');
-    fireEvent.click(botao);
-    await waitFor(() => expect(botao).toHaveTextContent('Gerando...'));
-    expect(screen.getAllByText('Gerando...')).toHaveLength(1);
-    expect(botao).toBeDisabled();
-    expect(outro).toBeDisabled();
-    expect(outro).toHaveTextContent('Processos por Reclamado');
+    const gatilho = await menu('João da Silva');
+    const outro = await menu('Empresa XYZ Ltda');
+    await gerarProcessos('João da Silva');
+    await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'true'));
+    expect(outro).toHaveAttribute('aria-busy', 'false');
+    expect(gatilho).toBeEnabled();
+
+    expect(await itemProcessos('Empresa XYZ Ltda')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Processos' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(await itemProcessos('João da Silva')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Processos' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
     release();
-    await waitFor(() => expect(botao).toHaveTextContent('Processos por Reclamado'));
-    expect(botao).toBeEnabled();
-    expect(outro).toBeEnabled();
+    await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'false'));
+    expect(await itemProcessos('Empresa XYZ Ltda')).not.toHaveAttribute('aria-disabled');
   });
 
-  test('exibe a mensagem de erro do backend acima da tabela', async () => {
+  test('erro do backend aparece num aviso, não acima da tabela', async () => {
     reportResponse = () => Promise.resolve(okJson({ detail: 'Nenhum processo cadastrado para este reclamado' }, 404));
     renderList();
-    fireEvent.click(await botaoProcessos('João da Silva'));
-    const error = await screen.findByText('Erro: Nenhum processo cadastrado para este reclamado');
-    expect(error).toHaveAttribute('aria-live', 'polite');
+    await gerarProcessos('João da Silva');
+    const toast = await screen.findByText('Nenhum processo cadastrado para este reclamado');
+    expect(toast.closest('[data-tone]')).toHaveAttribute('data-tone', 'error');
+    expect(screen.queryByText(/^Erro:/)).not.toBeInTheDocument();
     expect(downloads).toEqual([]);
-    expect(await botaoProcessos('João da Silva')).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ações para João da Silva' })).toHaveAttribute('aria-busy', 'false'));
   });
 
-  test('sem detail no erro mostra a mensagem padrão', async () => {
+  test('sem detail no erro mostra a mensagem padrão no aviso', async () => {
     reportResponse = () => Promise.resolve(new Response('', { status: 500 }));
     renderList();
-    fireEvent.click(await botaoProcessos('João da Silva'));
-    expect(await screen.findByText('Erro: Erro ao gerar relatório de processos por reclamado')).toBeInTheDocument();
+    await gerarProcessos('João da Silva');
+    expect(await screen.findByText('Erro ao gerar relatório de processos por reclamado')).toBeInTheDocument();
   });
 
   test('401 durante o download redireciona para /login', async () => {
@@ -367,7 +425,7 @@ describe('ReclamadoList — Processos por Reclamado', () => {
     vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as any);
     reportResponse = () => Promise.resolve(okJson({ detail: 'não autenticado' }, 401));
     renderList();
-    fireEvent.click(await botaoProcessos('João da Silva'));
+    await gerarProcessos('João da Silva');
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
   });
 });
