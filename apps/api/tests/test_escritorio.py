@@ -74,3 +74,60 @@ def test_consultar_escritorio_com_schema_desatualizado_nao_responde_404():
         assert resp.status_code == 500
     finally:
         disable_admin_override()
+
+
+# Responsável ganha Vínculo no Escritório que acabou de ser criado: sem ele, o
+# Escritório nunca aparece no seletor (ADR-0008 §6) e não há como vinculá-lo pela UI.
+def _criar_user(oab: bool):
+    from uuid import uuid4
+    from sqlmodel import Session
+    from apps.api.src.infra import database
+    from apps.api.src.models.auth import User
+
+    with Session(database.engine) as s:
+        u = User(
+            login=f"resp-{uuid4().hex[:8]}", nome="Responsável", senha_hash="$2b$12$" + "x" * 53, role="admin",
+            oab_numero="12345" if oab else None, oab_uf="RN" if oab else None,
+        )
+        s.add(u)
+        s.commit()
+        s.refresh(u)
+        return str(u.user_id)
+
+
+def _vinculos_de(user_id: str, escritorio_id: str):
+    from uuid import UUID
+    from sqlmodel import Session, select
+    from apps.api.src.infra import database
+    from apps.api.src.models.vinculo import VinculoEscritorio
+
+    with Session(database.engine) as s:
+        return s.exec(
+            select(VinculoEscritorio)
+            .where(VinculoEscritorio.user_id == UUID(user_id))
+            .where(VinculoEscritorio.escritorio_id == UUID(escritorio_id))
+        ).all()
+
+
+def _payload(responsavel_id: str) -> dict:
+    return {
+        "razao_social": "Escritório Novo Ltda",
+        "nome_fantasia": "Escritório Novo",
+        "cnpj": "98.765.432/0001-10",
+        "endereco": "Av. Brasil, 200",
+        "responsavel_id": responsavel_id,
+    }
+
+
+@pytest.mark.parametrize("oab, papel", [(True, "advogado"), (False, "assistente")])
+def test_criar_escritorio_vincula_o_responsavel(oab, papel):
+    from apps.api.tests._auth_stub import enable_admin_override, disable_admin_override
+    enable_admin_override()
+    try:
+        responsavel = _criar_user(oab=oab)
+        resp = client.post("/escritorios", json=_payload(responsavel))
+        assert resp.status_code == 201
+        vinculos = _vinculos_de(responsavel, resp.json()["escritorio"]["id"])
+        assert [v.role for v in vinculos] == [papel]
+    finally:
+        disable_admin_override()

@@ -64,6 +64,7 @@ from apps.api.src.services.usuario import LoginJaExiste, SenhaFraca, create_user
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, UsuarioNaoEncontrado, VinculoJaExiste,
     admin_administra_escritorio, create_vinculo_as_admin, pode_listar_vinculos_escritorio,
+    vincular_responsavel,
 )
 from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
@@ -571,6 +572,7 @@ def painel(user=Depends(current_user), db: Session = Depends(get_db)):
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])
 def criar_escritorio(payload: EscritorioSchema, db: Session = Depends(get_db)):
     row = create_escritorio(db, payload)
+    vincular_responsavel(db, row)
     return {"status": "criado", "escritorio": {**escritorio_to_dict(row), "id": str(row.escritorio_id)}}
 
 @app.get("/escritorios/{id}", dependencies=[Depends(current_user)])

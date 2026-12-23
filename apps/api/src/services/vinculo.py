@@ -9,6 +9,8 @@ Escritório conta como inexistente.
 Guarda de criação: vínculo com papel `advogado` exige `oab_numero` e `oab_uf`
 preenchidos no `User`. Vínculo `assistente` não exige OAB.
 
+`POST /escritorios` vincula o Responsável ao Escritório criado (`vincular_responsavel`).
+
 `check_papel_permitido` levanta `OabObrigatoria`, que as rotas `POST /vinculos`
 e `POST /users` mapeiam para HTTP 422 (ver docs/glossario-erros.md).
 """
@@ -80,3 +82,17 @@ def create_vinculo_as_admin(session: Session, admin_id, user_id, escritorio_id, 
     except IntegrityError:
         session.rollback()
         raise VinculoJaExiste()
+
+
+def vincular_responsavel(session: Session, escritorio) -> VinculoEscritorio | None:
+    """Vínculo do Responsável no Escritório recém-criado (`POST /escritorios`).
+
+    Sem ele o Escritório não pode ser ativado (ADR-0008 §6) nem aparece no seletor, e a
+    tela Usuários só vincula no Escritório ativo. Papel `advogado` se o User tem OAB
+    completa, senão `assistente`. Responsável que não é um User não ganha Vínculo.
+    """
+    responsavel = session.get(User, escritorio.responsavel_id)
+    if responsavel is None:
+        return None
+    papel = PapelVinculo.ADVOGADO if responsavel.oab_numero and responsavel.oab_uf else PapelVinculo.ASSISTENTE
+    return create_vinculo_checked(session, responsavel, escritorio.escritorio_id, papel)
