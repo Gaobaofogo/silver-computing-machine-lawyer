@@ -44,6 +44,7 @@ from apps.api.src.infra.database import (
     create_vinculo, delete_vinculo, get_vinculo, get_user,
     list_secoes_documento, update_secoes_documento, documento_escritorio_to_dict,
     list_logs_acesso, log_acesso_to_dict,
+    get_painel,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
@@ -74,6 +75,7 @@ from apps.api.src.services.object_storage import (
 )
 from apps.api.src.services.escritorio_logo import LogoNotImage, LogoTooLarge, read_logo
 from zoneinfo import ZoneInfo
+from apps.api.src.domain import calendario
 from apps.api.src.infra.database import SensitiveDataError
 from apps.api.src.services.access_report import (
     UnreadablePartyError,
@@ -365,9 +367,13 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     row = create_processo(db, p, user["escritorio_id"])
     return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
 
-def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado):
+def _filtros_de_processos(
+    area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+    status=None, sem_numero=False,
+):
     """Valida os filtros de Processos; 400 com mensagem em português se algum for inválido."""
-    from apps.api.src.models.processo import Area, Rito
+    from apps.api.src.domain.filtros_processos import ATIVOS
+    from apps.api.src.models.processo import Area, Rito, StatusProcesso
     de = ate = None
     for nome, valor in (("de", data_autuacao_de), ("ate", data_autuacao_ate)):
         if valor:
@@ -396,7 +402,16 @@ def _filtros_de_processos(area, rito, data_autuacao_de, data_autuacao_ate, id_cl
     for nome, valor in (("id_cliente", id_cliente), ("id_reclamado", id_reclamado)):
         if valor is not None:
             _parse_uuid(valor, nome, status_code=400)
-    return FiltrosProcessos(area_enum, rito_enum, de, ate, id_cliente, id_reclamado)
+    status_filtro = None
+    if status is not None:
+        try:
+            status_filtro = ATIVOS if status == ATIVOS else StatusProcesso(status)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="status invalido")
+    return FiltrosProcessos(
+        area_enum, rito_enum, de, ate, id_cliente, id_reclamado,
+        status=status_filtro, sem_numero=sem_numero,
+    )
 
 
 @app.get("/processos", dependencies=[Depends(require_vinculo())])
@@ -409,6 +424,8 @@ def listar_processos(
     id_cliente: str | None = None,
     cliente: str | None = None,
     reclamado: str | None = None,
+    status: str | None = None,
+    sem_numero: bool = False,
     page: Pagination = Depends(pagination),
     user=Depends(current_user),
     db: Session = Depends(get_db),
@@ -416,7 +433,7 @@ def listar_processos(
     """Lista processos do tenant com filtros (spec.md:24,46), mais recentes
     primeiro e paginados (`pagination`)."""
     filtros = _filtros_de_processos(
-        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+        area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado, status, sem_numero,
     )
     rows, total = list_processos(
         db, user["escritorio_id"], **filtros.como_kwargs(),
@@ -539,6 +556,16 @@ def listar_movimentos(
     )
     movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
     return {"status": "listado", "movimentos": movimentos, "total": total}
+
+@app.get("/painel", dependencies=[Depends(require_vinculo())])
+def painel(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Números do Dashboard do Escritório ativo (spec dashboard-visao-do-escritorio).
+
+    Uma requisição só, com agregações no banco; nunca devolve Dados Sensíveis."""
+    numeros = get_painel(db, user["escritorio_id"], calendario.hoje())
+    if user["role"] == "assistente":
+        numeros.pop("valor_ativo", None)
+    return {"status": "ok", **numeros}
 
 # Rotas Escritório/Vínculo (ADR-0008) — admin global OU membro do escritório
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])
@@ -1164,6 +1191,8 @@ def relatorio_processos(
     rito: str | None = None,
     data_autuacao_de: str | None = None,
     data_autuacao_ate: str | None = None,
+    status: str | None = None,
+    sem_numero: bool = False,
     user=Depends(current_user),
     db: Session = Depends(get_db),
     store: ObjectStore = Depends(get_object_store),
@@ -1172,10 +1201,12 @@ def relatorio_processos(
 
     Mesmos filtros e mesma consulta de `GET /processos` (sem paginação), para a
     tabela de /relatorios e o PDF nunca divergirem. Título e nome do arquivo
-    dependem das partes filtradas; Área, Rito e período saem numa linha sob o título.
+    dependem das partes filtradas; Área, Rito, Status, Sem número CNJ e período
+    saem numa linha sob o título.
     """
     filtros = _filtros_de_processos(
         area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
+        status, sem_numero,
     )
     if id_reclamado is not None:
         _get_reclamado_do_escritorio(db, UUID(id_reclamado), user)

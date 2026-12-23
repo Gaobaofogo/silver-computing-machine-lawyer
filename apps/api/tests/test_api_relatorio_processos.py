@@ -358,6 +358,48 @@ def test_sem_filtros_extras_nao_ha_linha_de_filtros(client):
     assert "Área:" not in texto and "Rito:" not in texto and "Autuação de" not in texto
 
 
+@pytest.mark.parametrize("status,rotulo", [
+    ("ativos", "Ativos"),
+    ("Cadastrado", "Cadastrado"),
+    ("Em Andamento", "Em Andamento"),
+    ("Concluido", "Concluído"),
+    ("Arquivado", "Arquivado"),
+])
+def test_linha_de_filtros_nomeia_o_status(client, status, rotulo):
+    _seed_processo(_criar_cliente(client), _seed_reclamado(), status=status if status != "ativos"
+                   else "Em Andamento")
+
+    r = _relatorio(client, status=status)
+
+    assert r.status_code == 200, r.text
+    assert f"Status: {rotulo}" in _texto(r.content)
+
+
+def test_linha_de_filtros_com_status_e_sem_numero_no_formato_dos_outros(client):
+    _seed_processo(_criar_cliente(client), _seed_reclamado(), data_autua=date(2025, 3, 10))
+
+    r = _relatorio(client, area="Trabalhista", status="ativos", sem_numero="true",
+                   data_autuacao_de="2025-01-01")
+
+    assert r.status_code == 200, r.text
+    linha = ("Área: Direito do Trabalho · Status: Ativos · Sem número CNJ"
+             " · Autuação a partir de 01/01/2025")
+    assert linha in _texto(r.content)
+
+
+def test_status_e_sem_numero_excluem_o_que_nao_casa(client):
+    cid = _criar_cliente(client)
+    rid = _seed_reclamado()
+    _seed_processo(cid, rid, numero="ATIVO-COM-NUMERO", status="Em Andamento")
+    _seed_processo(cid, rid, numero=None, status="Cadastrado", observacao="ATIVO-SEM-NUMERO")
+    _seed_processo(cid, rid, numero=None, status="Arquivado", observacao="ARQUIVADO-SEM-NUMERO")
+
+    texto = _texto(_relatorio(client, status="ativos", sem_numero="true").content)
+
+    assert "ATIVO-SEM-NUMERO" in texto
+    assert "ATIVO-COM-NUMERO" not in texto and "ARQUIVADO-SEM-NUMERO" not in texto
+
+
 @pytest.mark.parametrize("params", [
     {"area": "Civel"},
     {"rito": "Sumario"},
@@ -390,6 +432,7 @@ def test_cada_filtro_extra_exclui_o_que_nao_casa(client, params):
     ({"id_reclamado": "nao-e-uuid"}, "id_reclamado em formato inválido"),
     ({"area": "Espacial"}, "area invalida"),
     ({"rito": "Rapido"}, "rito invalida"),
+    ({"status": "Ativos"}, "status invalido"),
     ({"data_autuacao_de": "10/01/2025"}, "data_autuacao_de invalida (YYYY-MM-DD)"),
     ({"data_autuacao_ate": "2025-13-01"}, "data_autuacao_ate invalida (YYYY-MM-DD)"),
     ({"data_autuacao_de": "2025-02-01", "data_autuacao_ate": "2025-01-01"},

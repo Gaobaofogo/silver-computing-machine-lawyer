@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { Field, SelectField } from '../../fields';
+import { CheckboxField, Field, SelectField } from '../../fields';
 import { useEntityList } from '../../hooks/useEntityList';
 import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
@@ -11,7 +11,7 @@ import type { ProcessoListItem, ProcessosListResponse } from '../../types/api';
 import { NovoProcessoModal } from './NovoProcessoModal';
 import { AREA_OPTIONS, RITO_OPTIONS, areaLabel, ritoLabel } from './processoOptions';
 import { ClientePicker, ReclamadoPicker } from './PartyPickers';
-import { processoStatusLabel, processoStatusTone } from './processoStatus';
+import { STATUS_FILTER_OPTIONS, processoStatusLabel, processoStatusTone } from './processoStatus';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
@@ -21,7 +21,9 @@ import { useToast } from '../../ui/Toast';
 
 const ENDPOINT = '/processos';
 /** Filters kept in the URL; each name is also a `GET /processos` parameter. */
-const FILTERS = ['id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate'] as const;
+const FILTERS = [
+  'id_cliente', 'id_reclamado', 'area', 'rito', 'data_autuacao_de', 'data_autuacao_ate', 'status', 'sem_numero',
+] as const;
 type Filtros = Record<(typeof FILTERS)[number], string>;
 
 const REPORT_ENDPOINT = '/reports/processos';
@@ -52,7 +54,8 @@ export const ProcessoList: React.FC = () => {
   // URL → form (reload, back navigation, shared link).
   useEffect(() => form.reset(filters), [form, filters]);
 
-  // Form → URL: every change applies immediately (and resets to page 1); only valid ranges reach the query.
+  // Form → URL: every change applies immediately (replacing the history entry and
+  // resetting to page 1); only valid ranges reach the query.
   useEffect(() => {
     const subscription = form.watch((values, { name }) => {
       if (!name) return; // reset coming from the URL
@@ -62,7 +65,7 @@ export const ProcessoList: React.FC = () => {
         return;
       }
       form.clearErrors('data_autuacao_ate');
-      setFilters(next);
+      setFilters(next, { replace: true });
     });
     return () => subscription.unsubscribe();
   }, [form, setFilters]);
@@ -156,6 +159,10 @@ export const ProcessoList: React.FC = () => {
           <SelectField name="rito" id="processos-rito" label="Rito" options={RITO_OPTIONS} placeholder="Todos" />
           <Field name="data_autuacao_de" id="processos-de" label="De" type="date" />
           <Field name="data_autuacao_ate" id="processos-ate" label="Até" type="date" />
+          <SelectField name="status" id="processos-status" label="Status" options={STATUS_FILTER_OPTIONS} placeholder="Todos" />
+          <div className="flex items-end pb-2">
+            <CheckboxField name="sem_numero" id="processos-sem-numero" label="Sem número CNJ" />
+          </div>
           <div className="flex items-end">
             <ClearFiltersButton onClick={clearAllFilters} />
           </div>

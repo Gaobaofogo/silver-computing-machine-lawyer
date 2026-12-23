@@ -16,6 +16,43 @@ def _nome_exibido_reclamado():
     )
 
 
+from sqlalchemy import Date as _Date
+from sqlalchemy.ext.compiler import compiles as _compiles
+from sqlalchemy.sql.functions import FunctionElement as _FunctionElement
+
+
+class _DataEmSaoPaulo(_FunctionElement):
+    """Data, em America/Sao_Paulo, de um instante gravado em UTC sem fuso
+    (ex.: `created_at`)."""
+    type = _Date()
+    inherit_cache = True
+    name = "data_em_sao_paulo"
+
+
+@_compiles(_DataEmSaoPaulo)
+def _data_em_sao_paulo_sqlite(element, compiler, **kw):
+    # SQLite (testes) não tem base de fusos: deslocamento fixo de -3h,
+    # o de São Paulo desde o fim do horário de verão (2019).
+    return "date(%s, '-3 hours')" % compiler.process(element.clauses, **kw)
+
+
+@_compiles(_DataEmSaoPaulo, "postgresql")
+def _data_em_sao_paulo_postgres(element, compiler, **kw):
+    return (
+        "CAST(timezone('America/Sao_Paulo', timezone('UTC', %s)) AS DATE)"
+        % compiler.process(element.clauses, **kw)
+    )
+
+
+def _numero_cnj_em_branco():
+    """Processo sem número CNJ: `numero_processo` nulo, vazio ou só espaços."""
+    from sqlalchemy import func, or_
+    from apps.api.src.models.processo import Processo
+    return or_(
+        Processo.numero_processo.is_(None), func.trim(Processo.numero_processo) == "",
+    )
+
+
 def _as_uuid(value):
     """Converte str/UUID para UUID (tenant ids chegam como str do request)."""
     from uuid import UUID
@@ -103,6 +140,7 @@ def list_processos(
     area=None,
     rito=None,
     status=None,
+    sem_numero=False,
     data_autuacao_de=None,
     data_autuacao_ate=None,
     id_reclamado=None,
@@ -118,6 +156,9 @@ def list_processos(
     (`nome_completo`) ou do Reclamado (nome de exibição) do mesmo escritório;
     Processos sem essa parte ficam de fora só quando o filtro é dado. Espaços
     nas pontas são ignorados; valor vazio ou só espaços não filtra.
+
+    `status`: um StatusProcesso ou um conjunto deles (ex.: `STATUS_ATIVOS`).
+    `sem_numero`: só Processos com número CNJ nulo, vazio ou só espaços.
 
     Ordem: mais recentes primeiro (`created_at` desc), `processo_id` como
     desempate (ADR-0012). Sem `limit` devolve tudo; `limit=0` só o total.
@@ -150,8 +191,12 @@ def list_processos(
         stmt = stmt.where(Processo.id_area == area)
     if rito is not None:
         stmt = stmt.where(Processo.id_rito == rito)
-    if status is not None:
+    if isinstance(status, (set, frozenset)):
+        stmt = stmt.where(Processo.status.in_(status))
+    elif status is not None:
         stmt = stmt.where(Processo.status == status)
+    if sem_numero:
+        stmt = stmt.where(_numero_cnj_em_branco())
     if data_autuacao_de is not None:
         stmt = stmt.where(Processo.data_autua >= data_autuacao_de)
     if data_autuacao_ate is not None:
@@ -211,6 +256,240 @@ def nomes_das_partes(session, escritorio_id, processos):
         }
         for p in processos
     }
+
+
+def get_painel(session, escritorio_id, hoje):
+    """Números do Dashboard do escritório (`GET /painel`), só com consultas de
+    agregação: nada de carregar listas. Um bloco por chave; cada bloco é uma
+    função `_painel_*` que recebe `(session, tenant)` (e `hoje`, a data do
+    escritório, quando depende do dia). Sem Dados Sensíveis."""
+    tenant = _as_uuid(escritorio_id)
+    return {
+        "totais": _painel_totais(session, tenant),
+        "por_status": _painel_por_status(session, tenant),
+        "sem_numero": _painel_sem_numero(session, tenant),
+        "parados": _painel_parados(session, tenant, hoje),
+        "ultimas_movimentacoes": _painel_ultimas_movimentacoes(session, tenant),
+        "valor_ativo": _painel_valor_ativo(session, tenant),
+        "por_area": _painel_por_area(session, tenant),
+        "novos_por_mes": _painel_novos_por_mes(session, tenant, hoje),
+    }
+
+
+MESES_NOVOS_POR_MES = 12
+
+
+def _painel_novos_por_mes(session, tenant, hoje):
+    """Processos por mês de `data_autua` nos últimos `MESES_NOVOS_POR_MES`
+    meses (o atual e os anteriores), do mais antigo ao atual, zero incluído.
+    Sem data de autuação ou fora da janela não conta."""
+    from datetime import date
+    from sqlalchemy import extract, func
+    from apps.api.src.models.processo import Processo
+
+    def primeiro_dia(indice):
+        """Dia 1 do mês de índice `ano * 12 + mês - 1`."""
+        ano, mes = divmod(indice, 12)
+        return date(ano, mes + 1, 1)
+
+    indice_atual = hoje.year * 12 + hoje.month - 1
+    meses = [
+        primeiro_dia(i)
+        for i in range(indice_atual - MESES_NOVOS_POR_MES + 1, indice_atual + 1)
+    ]
+    inicio, fim = meses[0], primeiro_dia(indice_atual + 1)
+
+    ano = extract("year", Processo.data_autua)
+    mes = extract("month", Processo.data_autua)
+    contagem = {
+        (int(a), int(m)): n
+        for a, m, n in session.exec(
+            select(ano, mes, func.count())
+            .where(Processo.id_escritorio == tenant)
+            .where(Processo.data_autua >= inicio)
+            .where(Processo.data_autua < fim)
+            .group_by(ano, mes)
+        )
+    }
+    return [
+        {"mes": f"{m.year:04d}-{m.month:02d}", "total": contagem.get((m.year, m.month), 0)}
+        for m in meses
+    ]
+
+
+def _painel_por_area(session, tenant):
+    """Processos ativos por Área: sempre as cinco, na ordem do enum, zero incluído."""
+    from sqlalchemy import func
+    from apps.api.src.models.processo import Area, Processo, STATUS_ATIVOS
+    contagem = {
+        Area(area).value: n
+        for area, n in session.exec(
+            select(Processo.id_area, func.count())
+            .where(Processo.id_escritorio == tenant)
+            .where(Processo.status.in_(STATUS_ATIVOS))
+            .group_by(Processo.id_area)
+        )
+    }
+    return [{"area": a.value, "total": contagem.get(a.value, 0)} for a in Area]
+
+
+def _painel_valor_ativo(session, tenant):
+    """Soma de `valor_causa` dos Processos ativos, como string decimal com
+    duas casas ("0.00" sem nenhum). Quem esconde do `assistente` é a rota."""
+    from decimal import Decimal
+    from sqlalchemy import func
+    from apps.api.src.models.processo import Processo, STATUS_ATIVOS
+
+    soma = session.exec(
+        select(func.coalesce(func.sum(Processo.valor_causa), 0))
+        .where(Processo.id_escritorio == tenant)
+        .where(Processo.status.in_(STATUS_ATIVOS))
+    ).one()
+    return str(Decimal(str(soma)).quantize(Decimal("0.01")))
+
+
+LIMITE_ULTIMAS_MOVIMENTACOES = 10
+
+
+def _painel_ultimas_movimentacoes(session, tenant):
+    """Até `LIMITE_ULTIMAS_MOVIMENTACOES` Movimentações do escritório, as de
+    `data_movimento` mais recente primeiro e, na mesma data, as cadastradas
+    por último (`created_at`)."""
+    from apps.api.src.models.processo import (
+        MovimentoProcessual, Processo, StatusProcesso,
+    )
+
+    def _status(valor):
+        return StatusProcesso(valor).value if valor else None
+
+    rows = session.exec(
+        select(MovimentoProcessual, Processo.numero_processo)
+        .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+        .where(Processo.id_escritorio == tenant)
+        .order_by(
+            MovimentoProcessual.data_movimento.desc(),
+            MovimentoProcessual.created_at.desc(),
+        )
+        .limit(LIMITE_ULTIMAS_MOVIMENTACOES)
+    ).all()
+    return [
+        {
+            "movimento_id": str(m.movimento_id),
+            "processo_id": str(m.processo_id),
+            "numero_processo": numero,
+            "data_movimento": m.data_movimento.isoformat(),
+            "tipo": m.tipo,
+            "status_anterior": _status(m.status_anterior),
+            "status_novo": _status(m.status_novo),
+        }
+        for m, numero in rows
+    ]
+
+
+DIAS_PARADO = 30
+LIMITE_PARADOS = 10
+
+
+def _painel_parados(session, tenant, hoje):
+    """Processos parados: ativos cuja referência (última `data_movimento` ou,
+    sem Movimentação, a data de `created_at` em São Paulo) é de `DIAS_PARADO` dias ou mais
+    antes de `hoje`. `total` conta todos; `processos` traz até
+    `LIMITE_PARADOS`, os mais antigos primeiro, `processo_id` como desempate."""
+    from datetime import timedelta
+    from sqlalchemy import Date, func
+    from apps.api.src.models.processo import (
+        MovimentoProcessual, Processo, STATUS_ATIVOS, StatusProcesso,
+    )
+
+    ultima = (
+        select(
+            MovimentoProcessual.processo_id,
+            func.max(MovimentoProcessual.data_movimento).label("ultima"),
+        )
+        .group_by(MovimentoProcessual.processo_id)
+        .subquery()
+    )
+    referencia = func.coalesce(
+        ultima.c.ultima, _DataEmSaoPaulo(Processo.created_at), type_=Date,
+    ).label("referencia")
+    parados = (
+        select(Processo, ultima.c.ultima, referencia)
+        .join(ultima, ultima.c.processo_id == Processo.processo_id, isouter=True)
+        .where(Processo.id_escritorio == tenant)
+        .where(Processo.status.in_(STATUS_ATIVOS))
+        .where(referencia <= hoje - timedelta(days=DIAS_PARADO))
+    )
+    total = session.exec(select(func.count()).select_from(parados.subquery())).one()
+    rows = session.exec(
+        parados.order_by(referencia, Processo.processo_id).limit(LIMITE_PARADOS)
+    ).all()
+    nomes = nomes_das_partes(session, tenant, [p for p, _, _ in rows])
+    return {
+        "dias": DIAS_PARADO,
+        "total": total,
+        "processos": [
+            {
+                "processo_id": str(p.processo_id),
+                "numero_processo": p.numero_processo,
+                "status": StatusProcesso(p.status).value,
+                **nomes[p.processo_id],
+                "ultima_movimentacao": ultima_mov.isoformat() if ultima_mov else None,
+                "referencia": ref.isoformat(),
+                "dias_parado": (hoje - ref).days,
+            }
+            for p, ultima_mov, ref in rows
+        ],
+    }
+
+
+def _painel_totais(session, tenant):
+    from sqlalchemy import func
+    from apps.api.src.models.cliente import Cliente
+    from apps.api.src.models.processo import MovimentoProcessual, Processo
+    from apps.api.src.models.reclamado import Reclamado
+
+    def total(stmt):
+        return session.exec(stmt).one()
+
+    return {
+        "processos": total(select(func.count()).select_from(Processo)
+                           .where(Processo.id_escritorio == tenant)),
+        "clientes": total(select(func.count()).select_from(Cliente)
+                          .where(Cliente.escritorio_id == tenant)),
+        "reclamados": total(select(func.count()).select_from(Reclamado)
+                            .where(Reclamado.escritorio_id == tenant)),
+        "movimentos": total(
+            select(func.count()).select_from(MovimentoProcessual)
+            .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+            .where(Processo.id_escritorio == tenant)
+        ),
+    }
+
+
+def _painel_por_status(session, tenant):
+    """Processos por StatusProcesso: sempre as quatro chaves, zero incluído."""
+    from sqlalchemy import func
+    from apps.api.src.models.processo import Processo, StatusProcesso
+    contagem = {
+        StatusProcesso(status).value: n
+        for status, n in session.exec(
+            select(Processo.status, func.count())
+            .where(Processo.id_escritorio == tenant)
+            .group_by(Processo.status)
+        )
+    }
+    return {s.value: contagem.get(s.value, 0) for s in StatusProcesso}
+
+
+def _painel_sem_numero(session, tenant):
+    """Processos (todos os status) com número CNJ nulo, vazio ou em branco."""
+    from sqlalchemy import func
+    from apps.api.src.models.processo import Processo
+    return session.exec(
+        select(func.count()).select_from(Processo)
+        .where(Processo.id_escritorio == tenant)
+        .where(_numero_cnj_em_branco())
+    ).one()
 
 
 def list_processos_do_cliente(session, escritorio_id, cliente_id):
