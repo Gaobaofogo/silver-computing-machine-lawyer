@@ -1,5 +1,6 @@
 import React from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { buttonClassName } from './Button';
 
 export interface ActionMenuItem {
   key: string;
@@ -20,13 +21,17 @@ export interface ActionMenuProps {
   busy?: boolean;
 }
 
+/** O conteúdo do menu (sem o gatilho), como os hooks de domínio o entregam a cada linha ou página. */
+export type ActionMenuContent = Pick<ActionMenuProps, 'heading' | 'items' | 'busy'>;
+
 const TRIGGER_BASE =
   'inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
 const TRIGGER_CLASS: Record<ActionMenuProps['trigger'], string> = {
   // 32×32 px: acima do alvo mínimo de 24×24 (WCAG 2.2 AA).
   icon: `${TRIGGER_BASE} h-8 w-8 text-text hover:bg-primary/5 data-[state=open]:bg-primary/5`,
-  button: `${TRIGGER_BASE} min-h-8 border border-text bg-transparent px-3 py-1.5 text-text hover:bg-primary/5`,
+  // Igual ao `Button variant="outline"`, com o "▾" ao lado do texto.
+  button: buttonClassName('outline', 'inline-flex min-h-8 items-center justify-center gap-2'),
 };
 
 const Spinner: React.FC = () => (

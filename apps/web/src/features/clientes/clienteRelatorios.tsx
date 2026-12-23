@@ -1,21 +1,14 @@
 import React, { useState } from 'react';
 import { useReportDownload } from '../../hooks/useReportDownload';
-import type { ActionMenuItem } from '../../ui/ActionMenu';
+import type { ActionMenuContent } from '../../ui/ActionMenu';
 import { useToast } from '../../ui/Toast';
 import type { ClienteRef } from './ClienteReportDialog';
 import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
 import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
 
-/** O que um `ActionMenu` precisa para gerar os documentos de um Cliente. */
-export interface ClienteDocumentosMenu {
-  heading: string;
-  items: ActionMenuItem[];
-  busy: boolean;
-}
-
-export interface ClienteDocumentos {
+export interface ClienteRelatorios {
   /** Props do menu "Gerar documento" para o Cliente (o nome vai no título dos diálogos). */
-  menuFor: (cliente: ClienteRef) => ClienteDocumentosMenu;
+  menuFor: (cliente: ClienteRef) => ActionMenuContent;
   /** Diálogos de Contrato e Processos; renderize uma vez na tela que usa `menuFor`. */
   dialogs: React.ReactNode;
 }
@@ -48,19 +41,19 @@ const DIALOGS: { kind: DialogKind; label: string }[] = [
 ];
 
 /**
- * Documentos de um Cliente, usados pela linha da lista e pela página do Cliente.
+ * Relatórios de um Cliente (Documentos do Escritório e Processos), usados pela linha da lista e pela página do Cliente.
  * Um documento por vez na tela: enquanto um é gerado (download direto ou diálogo
  * gerando), todos os itens ficam desabilitados e só o menu do Cliente em questão
  * fica ocupado. Falhas de download direto viram aviso de erro; as do diálogo ficam nele.
  */
-export function useClienteDocumentos(): ClienteDocumentos {
+export function useClienteRelatorios(): ClienteRelatorios {
   const toast = useToast();
   const { downloading, download } = useReportDownload({ onError: toast.error });
   const [dialog, setDialog] = useState<{ kind: DialogKind; cliente: ClienteRef } | null>(null);
   const [dialogGerando, setDialogGerando] = useState(false);
   const anyBusy = downloading !== null || dialogGerando;
 
-  const menuFor = (cliente: ClienteRef): ClienteDocumentosMenu => ({
+  const menuFor = (cliente: ClienteRef): ActionMenuContent => ({
     heading: 'Gerar documento',
     busy: downloading === cliente.id || (dialogGerando && dialog?.cliente.id === cliente.id),
     items: [

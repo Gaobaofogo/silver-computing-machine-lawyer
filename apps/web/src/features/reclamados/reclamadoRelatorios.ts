@@ -1,29 +1,22 @@
 import { useReportDownload } from '../../hooks/useReportDownload';
-import type { ActionMenuItem } from '../../ui/ActionMenu';
+import type { ActionMenuContent } from '../../ui/ActionMenu';
 import { useToast } from '../../ui/Toast';
 
-/** O que um `ActionMenu` precisa para gerar os documentos de um Reclamado. */
-export interface ReclamadoDocumentosMenu {
-  heading: string;
-  items: ActionMenuItem[];
-  busy: boolean;
-}
-
-export interface ReclamadoDocumentos {
+export interface ReclamadoRelatorios {
   /** Props do menu "Gerar documento" para o Reclamado `reclamadoId`. */
-  menuFor: (reclamadoId: string) => ReclamadoDocumentosMenu;
+  menuFor: (reclamadoId: string) => ActionMenuContent;
 }
 
 /**
- * Documentos de um Reclamado, usados pela linha da lista e pela página do Reclamado.
+ * Relatórios de um Reclamado, usados pela linha da lista e pela página do Reclamado.
  * Um documento por vez na tela: enquanto um é gerado, todos os itens ficam
  * desabilitados e só o menu do Reclamado em questão fica ocupado. Falhas viram aviso de erro.
  */
-export function useReclamadoDocumentos(): ReclamadoDocumentos {
+export function useReclamadoRelatorios(): ReclamadoRelatorios {
   const toast = useToast();
   const { downloading, download } = useReportDownload({ onError: toast.error });
 
-  const menuFor = (reclamadoId: string): ReclamadoDocumentosMenu => ({
+  const menuFor = (reclamadoId: string): ActionMenuContent => ({
     heading: 'Gerar documento',
     busy: downloading === reclamadoId,
     items: [

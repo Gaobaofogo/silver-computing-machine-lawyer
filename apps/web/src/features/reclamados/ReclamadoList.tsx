@@ -6,7 +6,7 @@ import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
 import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
-import { useReclamadoDocumentos } from './reclamadoDocumentos';
+import { useReclamadoRelatorios } from './reclamadoRelatorios';
 import { NovoReclamadoModal } from './NovoReclamadoModal';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
 import { ActionMenu } from '../../ui/ActionMenu';
@@ -47,7 +47,7 @@ export const ReclamadoList: React.FC = () => {
   const canAdd = canAddRecord(user);
   const [novoAberto, setNovoAberto] = useNovoParam();
 
-  const documentos = useReclamadoDocumentos();
+  const relatorios = useReclamadoRelatorios();
 
   const columns: DataTableColumn<ReclamadoListItem>[] = [
     {
@@ -60,7 +60,7 @@ export const ReclamadoList: React.FC = () => {
       key: 'acoes',
       header: <span className="sr-only">Ações</span>,
       cell: (r) => (
-        <ActionMenu trigger="icon" label={`Ações para ${nomeExibido(r)}`} {...documentos.menuFor(r.reclamado_id)} />
+        <ActionMenu trigger="icon" label={`Ações para ${nomeExibido(r)}`} {...relatorios.menuFor(r.reclamado_id)} />
       ),
     },
   ];
