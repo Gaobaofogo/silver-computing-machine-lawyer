@@ -4,6 +4,8 @@ import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-rou
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
 import { ClienteList } from './ClienteList';
+import { ToastProvider } from '../../ui/Toast';
+import { openActionMenu } from '../../ui/actionMenuTestUtils';
 
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -22,12 +24,14 @@ const renderList = (url = '/clientes') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[url]}>
-        <Routes>
-          <Route path="/clientes" element={<><ClienteList /><LocationProbe /></>} />
-          <Route path="/clientes/:id" element={<div>detalhe-cliente-page</div>} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/clientes" element={<><ClienteList /><LocationProbe /></>} />
+            <Route path="/clientes/:id" element={<div>detalhe-cliente-page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 };
@@ -41,12 +45,14 @@ const renderListAfterHome = (url: string) => {
   };
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
-        <Routes>
-          <Route path="/inicio" element={<div>inicio-page</div>} />
-          <Route path="/clientes" element={<><ClienteList /><LocationProbe /><Back /></>} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/inicio', url]} initialIndex={1}>
+          <Routes>
+            <Route path="/inicio" element={<div>inicio-page</div>} />
+            <Route path="/clientes" element={<><ClienteList /><LocationProbe /><Back /></>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 };
@@ -290,31 +296,152 @@ describe('ClienteList', () => {
     expect(await screen.findByText('Nenhum cliente encontrado.')).toBeInTheDocument();
   });
 });
-describe('ClienteList — Declaração de Hipossuficiência', () => {
-  const ROWS = [
-    { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo' },
-    { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Ativo' },
-  ];
-  const pdf = (filename: string) =>
-    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` },
-    });
 
+const DOC_ROWS = [
+  { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo' },
+  { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Ativo' },
+];
+
+const pdf = (filename?: string) =>
+  new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+    status: 200,
+    headers: filename
+      ? { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` }
+      : { 'Content-Type': 'application/pdf' },
+  });
+
+/** Guarda o nome de cada arquivo baixado (clique no <a download>). */
+const captureDownloads = (): string[] => {
+  const downloads: string[] = [];
+  (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
+  (URL as any).revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    downloads.push(this.download);
+  });
+  return downloads;
+};
+
+const urlsChamadas = (): string[] => (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+
+/** O "Gerar Documento" da linha do cliente. */
+const menu = (nome: string) => screen.findByRole('button', { name: `Gerar Documento para ${nome}` });
+
+/** Abre o "Gerar Documento" da linha e devolve o item pedido. */
+const itemDoMenu = async (nome: string, item: string) => {
+  openActionMenu(await menu(nome));
+  return screen.findByRole('menuitem', { name: item });
+};
+
+/** Abre o "Gerar Documento" da linha e escolhe o item; espera o menu fechar. */
+const escolher = async (nome: string, item: string) => {
+  fireEvent.click(await itemDoMenu(nome, item));
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+};
+
+const fecharMenu = async () => {
+  fireEvent.keyDown(screen.getAllByRole('menuitem')[0], { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+};
+
+const ITENS = ['Declaração de Hipossuficiência', 'Procuração', 'Contrato…', 'Processos…'];
+
+/** Todos os itens de documento do menu do cliente estão desabilitados (true) ou habilitados (false). */
+const esperarItensDesabilitados = async (nome: string, desabilitados: boolean) => {
+  openActionMenu(screen.getByRole('button', { name: `Gerar Documento para ${nome}`, hidden: true }));
+  const itens = await screen.findAllByRole('menuitem', { hidden: true });
+  expect(itens.map((i) => i.textContent)).toEqual(ITENS);
+  for (const i of itens) {
+    if (desabilitados) expect(i).toHaveAttribute('aria-disabled', 'true');
+    else expect(i).not.toHaveAttribute('aria-disabled');
+  }
+  fireEvent.keyDown(itens[0], { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menu', { hidden: true })).not.toBeInTheDocument());
+};
+
+describe('ClienteList — menu de ações', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: DOC_ROWS }));
+      return Promise.resolve(okJson({ status: 'error' }, 404));
+    }) as any;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('cada linha tem um único "Gerar Documento" com o nome do cliente, sem Ver nem botões de documento', async () => {
+    renderList();
+    for (const nome of ['João da Silva', 'Maria Oliveira']) {
+      const row = (await menu(nome)).closest('tr')!;
+      expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([`Gerar Documento para ${nome}`]);
+    }
+    expect(screen.queryByRole('button', { name: 'Ver' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Hipossufici|Procuração|Contrato|Processos por/ })).not.toBeInTheDocument();
+  });
+
+  test('a coluna de ações tem o título visível "Ações"', async () => {
+    renderList();
+    await menu('João da Silva');
+    const header = screen.getByRole('columnheader', { name: 'Ações' });
+    expect(within(header).getByText('Ações')).not.toHaveClass('sr-only');
+  });
+
+  test('o gatilho da linha mostra "Gerar Documento" com o ícone de documento', async () => {
+    renderList();
+    const gatilho = await menu('João da Silva');
+    expect(gatilho).toHaveTextContent('Gerar Documento');
+    expect(gatilho.querySelector('svg')).not.toBeNull();
+  });
+
+  test('o menu tem o título "Gerar documento" e os quatro documentos em ordem; abrir não navega', async () => {
+    renderList();
+    await itemDoMenu('Maria Oliveira', 'Procuração');
+    expect(within(screen.getByRole('menu')).getByText('Gerar documento')).toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(ITENS);
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/clientes');
+  });
+
+  test('Enter no "Gerar Documento" abre o menu e não o cliente', async () => {
+    renderList();
+    fireEvent.keyDown(await menu('João da Silva'), { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: 'Procuração' })).toBeInTheDocument();
+    expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
+  });
+
+  test('clique na linha fora do "Gerar Documento" ainda abre o cliente', async () => {
+    renderList();
+    fireEvent.click((await menu('Maria Oliveira')).closest('tr')!);
+    expect(await screen.findByText('detalhe-cliente-page')).toBeInTheDocument();
+  });
+});
+
+describe.each([
+  {
+    item: 'Declaração de Hipossuficiência',
+    endpoint: (id: string) => `/reports/hipossufencia/${id}`,
+    serverName: 'declaracao_hipossufencia_c1.pdf',
+    fallbackName: 'declaracao_hipossufencia_c2.pdf',
+    fallbackError: 'Erro ao gerar declaração de hipossuficiência',
+  },
+  {
+    item: 'Procuração',
+    endpoint: (id: string) => `/reports/procuracao/${id}`,
+    serverName: 'procuracao_por_cliente_c1.pdf',
+    fallbackName: 'procuracao_por_cliente_c2.pdf',
+    fallbackError: 'Erro ao gerar procuração por cliente',
+  },
+])('ClienteList — $item', ({ item, endpoint, serverName, fallbackName, fallbackError }) => {
   let downloads: string[];
   let reportResponse: () => Promise<Response>;
 
   beforeEach(() => {
-    downloads = [];
-    reportResponse = () => Promise.resolve(pdf('declaracao_hipossufencia_c1.pdf'));
-    (URL as any).createObjectURL = vi.fn(() => 'blob:fake');
-    (URL as any).revokeObjectURL = vi.fn();
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      downloads.push(this.download);
-    });
+    downloads = captureDownloads();
+    reportResponse = () => Promise.resolve(pdf(serverName));
     global.fetch = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: ROWS }));
+      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: DOC_ROWS }));
       if (url.startsWith('/reports/')) return reportResponse();
       return Promise.resolve(okJson({ status: 'error' }, 404));
     }) as any;
@@ -323,39 +450,55 @@ describe('ClienteList — Declaração de Hipossuficiência', () => {
     vi.restoreAllMocks();
   });
 
-  const botaoDeclaracao = (nome: string) =>
-    screen.findByRole('button', { name: `Gerar Declaração de Hipossuficiência para ${nome}` });
-
-  test('chama o endpoint do cliente e baixa com o nome de arquivo enviado pelo servidor', async () => {
+  test('chama o endpoint do cliente e baixa com o nome de arquivo enviado pelo servidor, sem navegar', async () => {
     renderList();
-    fireEvent.click(await botaoDeclaracao('João da Silva'));
-    await waitFor(() => expect(downloads).toEqual(['declaracao_hipossufencia_c1.pdf']));
+    await escolher('João da Silva', item);
+    await waitFor(() => expect(downloads).toEqual([serverName]));
     const call = (global.fetch as any).mock.calls.find((c: any[]) => String(c[0]).startsWith('/reports/'));
-    expect(call[0]).toBe('/reports/hipossufencia/c1');
+    expect(call[0]).toBe(endpoint('c1'));
     expect(call[1]).toMatchObject({ credentials: 'include' });
     expect(screen.queryByText('detalhe-cliente-page')).not.toBeInTheDocument();
   });
 
-  test('durante a geração só o botão clicado mostra "Gerando..."', async () => {
-    let release!: () => void;
-    reportResponse = () => new Promise((r) => { release = () => r(pdf('declaracao_hipossufencia_c1.pdf')); });
+  test('sem Content-Disposition baixa com o nome padrão', async () => {
+    reportResponse = () => Promise.resolve(pdf());
     renderList();
-    const botao = await botaoDeclaracao('João da Silva');
-    fireEvent.click(botao);
-    await waitFor(() => expect(botao).toHaveTextContent('Gerando...'));
-    expect(screen.getAllByText('Gerando...')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Gerar Procuração por Cliente para João da Silva' }))
-      .toHaveTextContent('Procuração por Cliente');
-    release();
-    await waitFor(() => expect(botao).toHaveTextContent('Declaração de Hipossuficiência'));
+    await escolher('Maria Oliveira', item);
+    await waitFor(() => expect(downloads).toEqual([fallbackName]));
   });
 
-  test('exibe a mensagem de erro do backend', async () => {
+  test('durante a geração só o "Gerar Documento" da linha fica ocupado e os documentos ficam desabilitados em todas as linhas', async () => {
+    let release!: () => void;
+    reportResponse = () => new Promise((r) => { release = () => r(pdf(serverName)); });
+    renderList();
+    const gatilho = await menu('João da Silva');
+    const outro = await menu('Maria Oliveira');
+    await escolher('João da Silva', item);
+    await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'true'));
+    expect(outro).toHaveAttribute('aria-busy', 'false');
+    expect(gatilho).toBeEnabled();
+    await esperarItensDesabilitados('Maria Oliveira', true);
+    await esperarItensDesabilitados('João da Silva', true);
+    release();
+    await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'false'));
+    await esperarItensDesabilitados('Maria Oliveira', false);
+  });
+
+  test('erro do backend aparece num aviso, não acima da tabela', async () => {
     reportResponse = () => Promise.resolve(okJson({ detail: 'Não foi possível decifrar os dados sensíveis do cliente' }, 500));
     renderList();
-    fireEvent.click(await botaoDeclaracao('João da Silva'));
-    expect(await screen.findByText(/Não foi possível decifrar os dados sensíveis do cliente/)).toBeInTheDocument();
+    await escolher('João da Silva', item);
+    const toast = await screen.findByText('Não foi possível decifrar os dados sensíveis do cliente');
+    expect(toast.closest('[data-tone]')).toHaveAttribute('data-tone', 'error');
+    expect(screen.queryByText(/^Erro:/)).not.toBeInTheDocument();
     expect(downloads).toEqual([]);
+  });
+
+  test('sem detail no erro mostra a mensagem padrão no aviso', async () => {
+    reportResponse = () => Promise.resolve(new Response('', { status: 500 }));
+    renderList();
+    await escolher('João da Silva', item);
+    expect(await screen.findByText(fallbackError)).toBeInTheDocument();
   });
 
   test('401 durante o download redireciona para /login', async () => {
@@ -363,28 +506,16 @@ describe('ClienteList — Declaração de Hipossuficiência', () => {
     vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as any);
     reportResponse = () => Promise.resolve(okJson({ detail: 'não autenticado' }, 401));
     renderList();
-    fireEvent.click(await botaoDeclaracao('João da Silva'));
+    await escolher('João da Silva', item);
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
   });
 });
 
 describe('ClienteList — Contrato por Cliente', () => {
-  const ROWS = [
-    { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo' },
-    { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Ativo' },
-  ];
   const PROCESSOS = [
     { processo_id: 'p1', numero_processo: '0000123-45.2026.5.21.0011', data_autua: '2026-03-15', area: 'Direito do Trabalho', rito: 'Ordinário', reclamado_nome: 'ZORTEA CONSTRUÇÕES LTDA' },
     { processo_id: 'p2', numero_processo: null, data_autua: null, area: 'Direito do Trabalho', rito: 'Sumaríssimo', reclamado_nome: 'ZORTEA CONSTRUÇÕES LTDA' },
   ];
-  const pdf = (filename?: string) =>
-    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
-      status: 200,
-      headers: filename
-        ? { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` }
-        : { 'Content-Type': 'application/pdf' },
-    });
-
   let downloads: string[];
   let listingResponse: () => Promise<Response>;
   let contratoResponse: () => Promise<Response>;
@@ -402,7 +533,7 @@ describe('ClienteList — Contrato por Cliente', () => {
     });
     global.fetch = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: ROWS }));
+      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: DOC_ROWS }));
       if (/^\/reports\/contrato\/[^/?]+\/processos$/.test(url)) return listingResponse();
       if (url.startsWith('/reports/contrato/')) return contratoResponse();
       return Promise.resolve(okJson({ status: 'error' }, 404));
@@ -413,11 +544,11 @@ describe('ClienteList — Contrato por Cliente', () => {
   });
 
   const abrirDialogo = async (nome = 'João da Silva') => {
-    fireEvent.click(await screen.findByRole('button', { name: `Gerar Contrato por Cliente para ${nome}` }));
+    await escolher(nome, 'Contrato…');
     return screen.findByRole('dialog', { name: `Contrato por Cliente — ${nome}` });
   };
 
-  test('o botão abre o diálogo e consulta os processos daquele cliente', async () => {
+  test('Contrato… abre o diálogo e consulta os processos daquele cliente', async () => {
     renderList();
     await abrirDialogo('Maria Oliveira');
     await waitFor(() => expect(fetchedUrls()).toContain('/reports/contrato/c2/processos'));
@@ -520,22 +651,20 @@ describe('ClienteList — Contrato por Cliente', () => {
     await waitFor(() => expect(downloads).toEqual(['contrato_por_cliente_c1_p1.pdf']));
   });
 
-  test('durante a geração o botão da linha mostra "Gerando..." e fica desabilitado', async () => {
+  test('durante a geração só o "Gerar Documento" da linha fica ocupado; ao terminar os documentos voltam a ficar disponíveis', async () => {
     let release!: () => void;
     contratoResponse = () => new Promise((r) => { release = () => r(pdf('contrato_por_cliente_c1_p1.pdf')); });
     renderList();
     const dialog = await abrirDialogo();
     await escolherEGerar(dialog);
     // Com o diálogo aberto, o fundo fica aria-hidden (modal); a linha continua visível atrás dele.
-    const linha = screen.getByRole('button', { name: 'Gerar Contrato por Cliente para João da Silva', hidden: true });
-    await waitFor(() => expect(linha).toHaveTextContent('Gerando...'));
-    expect(linha).toBeDisabled();
-    expect(linha).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByRole('button', { name: 'Gerar Contrato por Cliente para Maria Oliveira', hidden: true })).toHaveTextContent('Contrato por Cliente');
+    const gatilho = screen.getByRole('button', { name: 'Gerar Documento para João da Silva', hidden: true });
+    await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'true'));
+    expect(screen.getByRole('button', { name: 'Gerar Documento para Maria Oliveira', hidden: true })).toHaveAttribute('aria-busy', 'false');
     release();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(linha).toHaveTextContent('Contrato por Cliente');
-    expect(linha).toBeEnabled();
+    expect(gatilho).toHaveAttribute('aria-busy', 'false');
+    await esperarItensDesabilitados('Maria Oliveira', false);
   });
 
   test('durante a geração Cancelar, X e o fundo não fecham o diálogo', async () => {
@@ -587,22 +716,10 @@ describe('ClienteList — Contrato por Cliente', () => {
 });
 
 describe('ClienteList — Processos por Cliente', () => {
-  const ROWS = [
-    { cliente_id: 'c1', nome_completo: 'João da Silva', cpf: '123.456.789-00', estado_civil: 'Solteiro', status: 'Ativo' },
-    { cliente_id: 'c2', nome_completo: 'Maria Oliveira', cpf: '987.654.321-00', estado_civil: 'Casado', status: 'Ativo' },
-  ];
   const RECLAMADOS = [
     { reclamado_id: 'r1', nome: 'ACME INDÚSTRIA S.A.', quantidade_processos: 1 },
     { reclamado_id: 'r2', nome: 'ZORTEA CONSTRUÇÕES LTDA', quantidade_processos: 3 },
   ];
-  const pdf = (filename?: string) =>
-    new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
-      status: 200,
-      headers: filename
-        ? { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename=${filename}` }
-        : { 'Content-Type': 'application/pdf' },
-    });
-
   let downloads: string[];
   let optionsResponse: () => Promise<Response>;
   let reportResponse: () => Promise<Response>;
@@ -621,7 +738,7 @@ describe('ClienteList — Processos por Cliente', () => {
     });
     global.fetch = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: ROWS }));
+      if (url.startsWith('/clientes')) return Promise.resolve(okJson({ status: 'listado', clientes: DOC_ROWS }));
       if (/^\/reports\/processos-por-cliente\/[^/?]+\/reclamados$/.test(url)) return optionsResponse();
       if (url.startsWith('/reports/processos-por-cliente/')) return reportResponse();
       return Promise.resolve(okJson({ status: 'error' }, 404));
@@ -632,14 +749,12 @@ describe('ClienteList — Processos por Cliente', () => {
   });
 
   const abrirDialogo = async (nome = 'João da Silva') => {
-    fireEvent.click(await screen.findByRole('button', { name: `Gerar Processos por Cliente para ${nome}` }));
+    await escolher(nome, 'Processos…');
     return screen.findByRole('dialog', { name: `Processos por Cliente — ${nome}` });
   };
 
-  test('cada linha tem o botão; ele abre o diálogo e consulta os reclamados daquele cliente sem navegar', async () => {
+  test('Processos… abre o diálogo e consulta os reclamados daquele cliente sem navegar', async () => {
     renderList();
-    expect(await screen.findByRole('button', { name: 'Gerar Processos por Cliente para João da Silva' })).toHaveTextContent('Processos por Cliente');
-    expect(screen.getByRole('button', { name: 'Gerar Processos por Cliente para Maria Oliveira' })).toBeInTheDocument();
     await abrirDialogo('Maria Oliveira');
     await waitFor(() => expect(fetchedUrls()).toContain('/reports/processos-por-cliente/c2/reclamados'));
     expect(fetchedUrls()).not.toContain('/reports/processos-por-cliente/c1/reclamados');
@@ -729,30 +844,20 @@ describe('ClienteList — Processos por Cliente', () => {
     await waitFor(() => expect(downloads).toEqual(['processos_por_cliente_c1_r2.pdf']));
   });
 
-  test('durante a geração os botões de relatório da lista ficam desabilitados', async () => {
+  test('durante a geração só o "Gerar Documento" da linha fica ocupado; ao terminar os documentos voltam a ficar disponíveis', async () => {
     let release!: () => void;
     reportResponse = () => new Promise((r) => { release = () => r(pdf('processos_por_cliente_c1_r2.pdf')); });
     renderList();
     const dialog = await abrirDialogo();
     await escolherEGerar(dialog);
     // Com o diálogo aberto, o fundo fica aria-hidden (modal); a linha continua visível atrás dele.
-    const linha = screen.getByRole('button', { name: 'Gerar Processos por Cliente para João da Silva', hidden: true });
-    await waitFor(() => expect(linha).toHaveTextContent('Gerando...'));
-    expect(linha).toBeDisabled();
-    expect(linha).toHaveAttribute('aria-busy', 'true');
-    const outros = [
-      'Gerar Processos por Cliente para Maria Oliveira',
-      'Gerar Contrato por Cliente para João da Silva',
-      'Gerar Declaração de Hipossuficiência para Maria Oliveira',
-      'Gerar Procuração por Cliente para Maria Oliveira',
-    ].map((name) => screen.getByRole('button', { name, hidden: true }));
-    outros.forEach((b) => expect(b).toBeDisabled());
-    expect(outros[0]).toHaveTextContent('Processos por Cliente');
+    const gatilho = screen.getByRole('button', { name: 'Gerar Documento para João da Silva', hidden: true });
+    await waitFor(() => expect(gatilho).toHaveAttribute('aria-busy', 'true'));
+    expect(screen.getByRole('button', { name: 'Gerar Documento para Maria Oliveira', hidden: true })).toHaveAttribute('aria-busy', 'false');
     release();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(linha).toHaveTextContent('Processos por Cliente');
-    expect(linha).toBeEnabled();
-    outros.forEach((b) => expect(b).toBeEnabled());
+    expect(gatilho).toHaveAttribute('aria-busy', 'false');
+    await esperarItensDesabilitados('Maria Oliveira', false);
   });
 
   test('durante a geração Cancelar, X e o fundo não fecham o diálogo', async () => {
@@ -778,7 +883,7 @@ describe('ClienteList — Processos por Cliente', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Erro: Nenhum processo deste cliente contra este reclamado');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Gerar' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Gerar Contrato por Cliente para João da Silva', hidden: true })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Gerar Documento para João da Silva', hidden: true })).toHaveAttribute('aria-busy', 'false');
     expect(downloads).toEqual([]);
   });
 

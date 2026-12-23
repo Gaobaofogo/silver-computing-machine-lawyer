@@ -6,9 +6,10 @@ import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
 import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
-import { useReportDownload } from '../../hooks/useReportDownload';
+import { useReclamadoRelatorios } from './reclamadoRelatorios';
 import { NovoReclamadoModal } from './NovoReclamadoModal';
 import { reclamadoTipoLabel, reclamadoTipoTone } from './reclamadoTipo';
+import { ActionMenu } from '../../ui/ActionMenu';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
@@ -46,18 +47,7 @@ export const ReclamadoList: React.FC = () => {
   const canAdd = canAddRecord(user);
   const [novoAberto, setNovoAberto] = useNovoParam();
 
-  // Reclamado cujo relatório está sendo gerado agora; um por vez.
-  const { downloading: downloadingId, error: downloadError, download } = useReportDownload();
-
-  const handleProcessosPorReclamado = (e: React.MouseEvent, reclamadoId: string) => {
-    e.stopPropagation();
-    return download(
-      reclamadoId,
-      `/reports/processos-por-reclamado/${reclamadoId}`,
-      `processos_por_reclamado_${reclamadoId}.pdf`,
-      'Erro ao gerar relatório de processos por reclamado',
-    );
-  };
+  const relatorios = useReclamadoRelatorios();
 
   const columns: DataTableColumn<ReclamadoListItem>[] = [
     {
@@ -67,23 +57,10 @@ export const ReclamadoList: React.FC = () => {
     { header: 'Nome/Razão Social', cell: nomeExibido },
     { header: 'CPF/CNPJ', cell: documento },
     {
+      key: 'acoes',
       header: 'Ações',
       cell: (r) => (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/reclamados/${r.reclamado_id}`); }}>
-            Ver
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            aria-label={`Gerar Processos por Reclamado para ${nomeExibido(r)}`}
-            aria-busy={downloadingId === r.reclamado_id}
-            onClick={(e) => handleProcessosPorReclamado(e, r.reclamado_id)}
-            disabled={downloadingId !== null}
-          >
-            {downloadingId === r.reclamado_id ? 'Gerando...' : 'Processos por Reclamado'}
-          </Button>
-        </div>
+        <ActionMenu ariaLabel={`Gerar Documento para ${nomeExibido(r)}`} {...relatorios.menuFor(r.reclamado_id)} />
       ),
     },
   ];
@@ -111,8 +88,6 @@ export const ReclamadoList: React.FC = () => {
           <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Reclamado</Button>
         </div>
       )}
-
-      {downloadError && <p className="text-error text-sm" aria-live="polite">Erro: {downloadError}</p>}
 
       <DataTable
         ariaLabel="Reclamados"

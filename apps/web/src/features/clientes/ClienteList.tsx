@@ -1,17 +1,15 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { canAddRecord } from '../auth/permissions';
 import { useAuth } from '../auth/useAuth';
 import { useEntityList } from '../../hooks/useEntityList';
 import { useNovoParam } from '../../hooks/useNovoParam';
 import { listLoadError } from '../../lib/api';
-import { useReportDownload } from '../../hooks/useReportDownload';
 import { Area } from '../../types/api';
 import { clienteStatusTone } from './clienteStatus';
-import type { ClienteRef } from './ClienteReportDialog';
-import { ContratoPorClienteDialog } from './ContratoPorClienteDialog';
+import { useClienteRelatorios } from './clienteRelatorios';
 import { NovoClienteModal } from './NovoClienteModal';
-import { ProcessosPorClienteDialog } from './ProcessosPorClienteDialog';
+import { ActionMenu } from '../../ui/ActionMenu';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { ClearFiltersButton } from '../../ui/ClearFiltersButton';
@@ -39,33 +37,6 @@ const FILTERS = ['nome_completo', 'cpf', 'estado_civil', 'status', 'area'] as co
 
 const selectClientes = (body: ClientesListResponse) => body.clientes;
 
-type ReportKind = 'hipossuficiencia' | 'procuracao';
-
-// Relatórios PDF por cliente. O nome do arquivo vem do Content-Disposition do
-// backend; fallbackName só é usado se o header faltar.
-const REPORTS: Record<ReportKind, {
-  label: string;
-  path: (id: string) => string;
-  fallbackName: (id: string) => string;
-  errorMessage: string;
-}> = {
-  hipossuficiencia: {
-    label: 'Declaração de Hipossuficiência',
-    path: (id) => `/reports/hipossufencia/${id}`,
-    fallbackName: (id) => `declaracao_hipossufencia_${id}.pdf`,
-    errorMessage: 'Erro ao gerar declaração de hipossuficiência',
-  },
-  procuracao: {
-    label: 'Procuração por Cliente',
-    path: (id) => `/reports/procuracao/${id}`,
-    fallbackName: (id) => `procuracao_por_cliente_${id}.pdf`,
-    errorMessage: 'Erro ao gerar procuração por cliente',
-  },
-};
-
-// Relatórios gerados a partir de um diálogo de escolha (processo ou reclamado).
-type DialogKind = 'contrato' | 'processos';
-
 export const ClienteList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/clientes', filters: FILTERS, selectRows: selectClientes });
@@ -75,69 +46,7 @@ export const ClienteList: React.FC = () => {
   // Texto aplica após a pausa de digitação; seleções aplicam na hora (levando o texto pendente).
   const form = list.filterInputs;
 
-  // Qual relatório está sendo gerado agora (cliente + tipo); um por vez.
-  const { downloading, error: downloadError, download } =
-    useReportDownload<{ clienteId: string; report: ReportKind }>();
-  // Diálogo de relatório aberto (qual relatório + cliente); um por vez.
-  const [dialog, setDialog] = useState<{ kind: DialogKind; cliente: ClienteRef } | null>(null);
-  // O relatório do diálogo aberto está sendo gerado agora.
-  const [dialogGerando, setDialogGerando] = useState(false);
-  const reportBusy = downloading !== null || dialogGerando;
-
-  const handleReport = (e: React.MouseEvent, clienteId: string, report: ReportKind) => {
-    e.stopPropagation();
-    const { path, fallbackName, errorMessage } = REPORTS[report];
-    return download({ clienteId, report }, path(clienteId), fallbackName(clienteId), errorMessage);
-  };
-
-  const renderActions = (c: ClienteListItem) => {
-    const dialogBusy = (kind: DialogKind) =>
-      dialogGerando && dialog?.kind === kind && dialog.cliente.id === c.cliente_id;
-    const openDialog = (e: React.MouseEvent, kind: DialogKind) => {
-      e.stopPropagation();
-      setDialog({ kind, cliente: { id: c.cliente_id, nome: c.nome_completo } });
-    };
-    const contratoBusy = dialogBusy('contrato');
-    const processosBusy = dialogBusy('processos');
-    return (
-      <div className="flex flex-wrap gap-2">
-        <Button variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`/clientes/${c.cliente_id}`); }}>Ver</Button>
-        {(Object.keys(REPORTS) as ReportKind[]).map((report) => {
-          const busy = downloading?.clienteId === c.cliente_id && downloading?.report === report;
-          return (
-            <Button
-              key={report}
-              variant="secondary"
-              aria-label={`Gerar ${REPORTS[report].label} para ${c.nome_completo}`}
-              aria-busy={busy}
-              onClick={(e) => handleReport(e, c.cliente_id, report)}
-              disabled={reportBusy}
-            >
-              {busy ? 'Gerando...' : REPORTS[report].label}
-            </Button>
-          );
-        })}
-        <Button
-          variant="secondary"
-          aria-label={`Gerar Contrato por Cliente para ${c.nome_completo}`}
-          aria-busy={contratoBusy}
-          onClick={(e) => openDialog(e, 'contrato')}
-          disabled={reportBusy}
-        >
-          {contratoBusy ? 'Gerando...' : 'Contrato por Cliente'}
-        </Button>
-        <Button
-          variant="secondary"
-          aria-label={`Gerar Processos por Cliente para ${c.nome_completo}`}
-          aria-busy={processosBusy}
-          onClick={(e) => openDialog(e, 'processos')}
-          disabled={reportBusy}
-        >
-          {processosBusy ? 'Gerando...' : 'Processos por Cliente'}
-        </Button>
-      </div>
-    );
-  };
+  const relatorios = useClienteRelatorios();
 
   const columns: DataTableColumn<ClienteListItem>[] = [
     { header: 'Nome Completo', cell: (c) => c.nome_completo },
@@ -147,7 +56,16 @@ export const ClienteList: React.FC = () => {
       header: 'Status',
       cell: (c) => <Badge tone={clienteStatusTone(c.status)} data-testid="status-badge">{c.status}</Badge>,
     },
-    { header: 'Ações', cell: (c) => renderActions(c) },
+    {
+      key: 'acoes',
+      header: 'Ações',
+      cell: (c) => (
+        <ActionMenu
+          ariaLabel={`Gerar Documento para ${c.nome_completo}`}
+          {...relatorios.menuFor({ id: c.cliente_id, nome: c.nome_completo })}
+        />
+      ),
+    },
   ];
 
   return (
@@ -193,8 +111,6 @@ export const ClienteList: React.FC = () => {
         </div>
       )}
 
-      {downloadError && <p className="text-error text-sm">Erro: {downloadError}</p>}
-
       <DataTable
         ariaLabel="Clientes"
         columns={columns}
@@ -207,21 +123,7 @@ export const ClienteList: React.FC = () => {
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
 
-      {dialog?.kind === 'contrato' && (
-        <ContratoPorClienteDialog
-          cliente={dialog.cliente}
-          onClose={() => setDialog(null)}
-          onGeneratingChange={setDialogGerando}
-        />
-      )}
-
-      {dialog?.kind === 'processos' && (
-        <ProcessosPorClienteDialog
-          cliente={dialog.cliente}
-          onClose={() => setDialog(null)}
-          onGeneratingChange={setDialogGerando}
-        />
-      )}
+      {relatorios.dialogs}
 
       {canAdd && novoAberto && (
         <NovoClienteModal onSuccess={() => setNovoAberto(false)} onCancel={() => setNovoAberto(false)} />

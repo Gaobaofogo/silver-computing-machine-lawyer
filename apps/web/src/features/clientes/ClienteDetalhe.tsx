@@ -2,7 +2,8 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../../lib/api';
 import type { ClienteResponse } from '../../types/api';
-import { DescriptionList, DetailView } from '../../ui';
+import { ActionMenu, DescriptionList, DetailView } from '../../ui';
+import { useClienteRelatorios } from './clienteRelatorios';
 
 export const ClienteDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const { data: cliente, error } = useQuery({
@@ -11,6 +12,7 @@ export const ClienteDetalhe: React.FC<{ id: string }> = ({ id }) => {
   });
   const erro = error ? (error instanceof ApiError ? `Erro na API (${error.status}).` : 'Cliente não encontrado.') : null;
   const e = cliente?.endereco;
+  const relatorios = useClienteRelatorios();
 
   return (
     <DetailView
@@ -20,6 +22,14 @@ export const ClienteDetalhe: React.FC<{ id: string }> = ({ id }) => {
       loadingText="Carregando cliente…"
       error={erro}
     >
+      {cliente && (
+        <section aria-label="Ações" className="flex flex-wrap gap-2">
+          <ActionMenu
+            {...relatorios.menuFor({ id, nome: cliente.nome_completo })}
+          />
+        </section>
+      )}
+      {relatorios.dialogs}
       {cliente && e && (
         <DescriptionList
           items={[

@@ -16,3 +16,4 @@ export * from './Combobox';
 export * from './Badge';
 export * from './DataTable';
 export * from './DescriptionList';
+export * from './ActionMenu';

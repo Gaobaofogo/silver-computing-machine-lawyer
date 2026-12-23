@@ -2,7 +2,8 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../../lib/api';
 import type { ReclamadoResponse } from '../../types/api';
-import { DescriptionList, DetailView } from '../../ui';
+import { ActionMenu, DescriptionList, DetailView } from '../../ui';
+import { useReclamadoRelatorios } from './reclamadoRelatorios';
 
 export const ReclamadoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const { data: reclamado, error } = useQuery({
@@ -12,6 +13,7 @@ export const ReclamadoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const erro = error ? (error instanceof ApiError ? `Erro na API (${error.status}).` : 'Reclamado não encontrado.') : null;
   const pf = reclamado?.tipo === 'pf';
   const e = reclamado?.endereco;
+  const relatorios = useReclamadoRelatorios();
 
   return (
     <DetailView
@@ -21,6 +23,11 @@ export const ReclamadoDetalhe: React.FC<{ id: string }> = ({ id }) => {
       loadingText="Carregando reclamado…"
       error={erro}
     >
+      {reclamado && (
+        <section aria-label="Ações" className="flex flex-wrap gap-2">
+          <ActionMenu {...relatorios.menuFor(id)} />
+        </section>
+      )}
       {reclamado && e && (
         <DescriptionList
           items={[

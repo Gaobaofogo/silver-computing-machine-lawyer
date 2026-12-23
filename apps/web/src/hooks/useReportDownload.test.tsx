@@ -64,4 +64,17 @@ describe('useReportDownload', () => {
     expect(result.current.downloading).toEqual({ clienteId: 'c1', report: 'procuracao' });
     await act(async () => { resolve(); await pending; });
   });
+
+  test('onError recebe a mensagem de cada falha', async () => {
+    const onError = vi.fn();
+    download.mockRejectedValueOnce(new ApiError(404, { detail: 'Nenhum processo' }));
+    const { result } = renderHook(() => useReportDownload({ onError }));
+
+    await act(() => result.current.download('r1', '/x', 'x.pdf', 'Erro ao gerar'));
+    expect(onError).toHaveBeenCalledWith('Nenhum processo');
+
+    download.mockResolvedValueOnce(undefined);
+    await act(() => result.current.download('r1', '/x', 'x.pdf', 'Erro ao gerar'));
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
 });
