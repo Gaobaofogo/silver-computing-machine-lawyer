@@ -1,4 +1,6 @@
 """Issue 04d — POST /users e GET /users (admin-only, política de senha ADR-0006)."""
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
@@ -13,6 +15,7 @@ from apps.api.src.services.auth import create_user
 
 PW = "Admin#2026a"
 NEW_PW = "Nova#Senha2026"
+ESCRITORIO_ID = "00000000-0000-0000-0000-0000000000e1"
 
 
 @pytest.fixture()
@@ -33,6 +36,7 @@ def client():
         adv.oab_numero, adv.oab_uf = "123456", "CE"
         ass = create_user(s, "ass@test", "Assistente", Role.ASSISTENTE, PW)
         esc = Escritorio(
+            escritorio_id=UUID(ESCRITORIO_ID),
             razao_social="Escritório Teste", nome_fantasia="Teste", cnpj="11.111.111/1111-11",
             endereco="Rua de Teste, 123", telefone="(11) 11111-1111", email="a@b.com",
             responsavel_id=adm.user_id,
@@ -58,7 +62,8 @@ def _login(client, login):
 def test_post_users_admin_cria_sem_senha_hash(client):
     cookie = _login(client, "admin@test")
     r = client.post("/users", cookies={"access_token": cookie},
-                    json={"login": "novo@test", "nome": "Novo Usuario", "role": "advogado", "password": NEW_PW})
+                    json={"login": "novo@test", "nome": "Novo Usuario", "role": "advogado", "password": NEW_PW,
+                          "escritorio_id": ESCRITORIO_ID, "oab_numero": "654321", "oab_uf": "CE"})
     assert r.status_code == 201
     body = r.json()
     assert body["login"] == "novo@test"
@@ -71,7 +76,8 @@ def test_post_users_admin_cria_sem_senha_hash(client):
 def test_post_users_senha_fraca_422(client):
     cookie = _login(client, "admin@test")
     r = client.post("/users", cookies={"access_token": cookie},
-                    json={"login": "fraco@test", "nome": "Fraco", "role": "assistente", "password": "123"})
+                    json={"login": "fraco@test", "nome": "Fraco", "role": "assistente", "password": "123",
+                          "escritorio_id": ESCRITORIO_ID})
     assert r.status_code == 422
     assert isinstance(r.json()["detail"], list)
     assert len(r.json()["detail"]) > 0
@@ -80,14 +86,16 @@ def test_post_users_senha_fraca_422(client):
 def test_post_users_login_duplicado_409(client):
     cookie = _login(client, "admin@test")
     r = client.post("/users", cookies={"access_token": cookie},
-                    json={"login": "adv@test", "nome": "Dup", "role": "advogado", "password": NEW_PW})
+                    json={"login": "adv@test", "nome": "Dup", "role": "advogado", "password": NEW_PW,
+                          "escritorio_id": ESCRITORIO_ID, "oab_numero": "654321", "oab_uf": "CE"})
     assert r.status_code == 409
 
 
 def test_post_users_role_invalido_422(client):
     cookie = _login(client, "admin@test")
     r = client.post("/users", cookies={"access_token": cookie},
-                    json={"login": "x@test", "nome": "X", "role": "superadmin", "password": NEW_PW})
+                    json={"login": "x@test", "nome": "X", "role": "superadmin", "password": NEW_PW,
+                          "escritorio_id": ESCRITORIO_ID})
     assert r.status_code == 422
 
 
@@ -107,7 +115,8 @@ def test_get_users_admin_lista_sem_senha_hash(client):
 def test_post_users_nao_admin_403(client, login):
     cookie = _login(client, login)
     r = client.post("/users", cookies={"access_token": cookie},
-                    json={"login": "y@test", "nome": "Y", "role": "assistente", "password": NEW_PW})
+                    json={"login": "y@test", "nome": "Y", "role": "assistente", "password": NEW_PW,
+                          "escritorio_id": ESCRITORIO_ID})
     assert r.status_code == 403
 
 

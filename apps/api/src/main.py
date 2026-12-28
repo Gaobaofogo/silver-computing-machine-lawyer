@@ -61,7 +61,8 @@ from apps.api.src.services.auth import (
 )
 from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import (
-    LoginJaExiste, SenhaFraca, create_user_with_vinculo, get_usuario_visivel, usuarios_visiveis,
+    EscritorioObrigatorio, LoginJaExiste, PapelAdminNaoPermitido, SenhaFraca,
+    create_user_with_vinculo, get_usuario_visivel, usuarios_visiveis,
 )
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, UltimoVinculo, UsuarioNaoEncontrado, VinculoJaExiste,
@@ -822,8 +823,8 @@ def me(request: Request, db: Session = Depends(get_db)):
 @app.post("/users", status_code=201, response_model=UserCriadoOut,
           dependencies=[Depends(require_role("admin"))])
 def criar_usuario(payload: UserCreate, user=Depends(current_user), db: Session = Depends(get_db)):
-    """Cria o User e, para advogado/assistente com `escritorio_id`, o Vínculo
-    no mesmo commit (regras em `services/usuario.py`)."""
+    """Cria o User (advogado ou assistente) e o Vínculo no Escritório no mesmo
+    commit (regras em `services/usuario.py`)."""
     try:
         criado = create_user_with_vinculo(db, payload, user["user_id"])
     except SenhaFraca as exc:
@@ -833,7 +834,7 @@ def criar_usuario(payload: UserCreate, user=Depends(current_user), db: Session =
     except EscritorioNaoEncontrado:
         # ADR-0008 §5: escritório alheio responde como inexistente (anti-enumeração).
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
-    except OabObrigatoria as exc:
+    except (PapelAdminNaoPermitido, EscritorioObrigatorio, OabObrigatoria) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return UserCriadoOut.from_models(criado.user, criado.vinculo)
 

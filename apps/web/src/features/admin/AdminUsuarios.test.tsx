@@ -40,13 +40,10 @@ let vinculosNoServidor: VinculoFake[];
 /** Resposta de GET /vinculos/escritorio/{id} no lugar da padrão (demorada, erro). */
 let responderVinculos: (() => Promise<Response>) | null;
 
-/** Resposta do POST /users como o backend a devolve: o usuário e o vínculo criado (ou null). */
-const criado = (body: { login: string; nome: string; role: string; escritorio_id?: string }) => ({
-  status: 'ok',
+/** Resposta do POST /users como o backend a devolve: o usuário e o vínculo criado. */
+const criado = (body: { login: string; nome: string; role: string; escritorio_id: string }) => ({
   user_id: 'uuid-novo', login: body.login, nome: body.nome, role: body.role, ativo: true,
-  vinculo: body.escritorio_id && body.role !== 'admin'
-    ? { vinculo_id: 'vin-novo', user_id: 'uuid-novo', escritorio_id: body.escritorio_id, role: body.role, created_at: null }
-    : null,
+  vinculo: { vinculo_id: 'vin-novo', user_id: 'uuid-novo', escritorio_id: body.escritorio_id, role: body.role, created_at: null },
 });
 
 const renderIt = (url = '/admin/usuarios') => render(
@@ -407,11 +404,34 @@ describe('AdminUsuarios', () => {
     expect(noModal().getByText('O usuário será vinculado ao escritório Escritório A.')).toBeInTheDocument();
   });
 
-  test('sem escritório atual a nota avisa que o usuário será criado sem vínculo', async () => {
-    withOffice(null);
+  test('sem o nome do escritório, a nota e o aviso dizem "ao escritório ativo"', async () => {
+    withOffice(ESCRITORIO_A);
+    vi.mocked(useCurrentOffice).mockReturnValue({ ...useCurrentOffice(), currentOffice: null });
     renderIt();
     await abrir();
-    expect(noModal().getByText('Sem escritório ativo: o usuário será criado sem vínculo.')).toBeInTheDocument();
+    expect(noModal().getByText('O usuário será vinculado ao escritório ativo.')).toBeInTheDocument();
+    preencher('assistente');
+    criar();
+    expect(await within(notifications()).findByText('Usuário criado e vinculado ao escritório ativo.')).toBeInTheDocument();
+    expect(JSON.parse(postUsers()[1].body)).toHaveProperty('escritorio_id', 'esc-a');
+  });
+
+  test('sem escritório ativo, Novo Usuário fica desabilitado e a nota da página é a descrição dele', async () => {
+    withOffice(null);
+    renderIt();
+    const botao = await screen.findByRole('button', { name: 'Novo Usuário' });
+    expect(botao).toBeDisabled();
+    expect(botao).toHaveAccessibleDescription(
+      'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.');
+    fireEvent.click(botao);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('com escritório ativo, Novo Usuário fica habilitado e sem descrição', async () => {
+    renderIt();
+    const botao = await screen.findByRole('button', { name: 'Novo Usuário' });
+    expect(botao).toBeEnabled();
+    expect(botao).not.toHaveAccessibleDescription();
   });
 
   test('advogado exige OAB nº e UF da OAB: vazios mostram erro inline e não enviam', async () => {
@@ -457,28 +477,13 @@ describe('AdminUsuarios', () => {
     expect(body).not.toHaveProperty('oab_uf');
   });
 
-  test('admin é criado sem escritorio_id e a nota diz que administradores não recebem vínculo', async () => {
+  test('Papel oferece só Advogado e Assistente', async () => {
     renderIt();
-    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
     await abrir();
-    preencher('admin');
-    expect(noModal().getByText(/Administradores não recebem vínculo\./)).toBeInTheDocument();
-    criar();
-    await waitFor(() => expect(postUsers()).toBeTruthy());
-    expect(JSON.parse(postUsers()[1].body)).toEqual({ login: 'caio', nome: 'Caio Novo', role: 'admin', password: SENHA });
-    expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
-  });
-
-  test('sem escritório atual o assistente é criado sem escritorio_id', async () => {
-    withOffice(null);
-    renderIt();
-    await waitFor(() => expect(screen.getByText('Ana Admin')).toBeInTheDocument());
-    await abrir();
-    preencher('assistente');
-    criar();
-    await waitFor(() => expect(postUsers()).toBeTruthy());
-    expect(JSON.parse(postUsers()[1].body)).not.toHaveProperty('escritorio_id');
-    expect(await within(notifications()).findByText('Usuário criado.')).toBeInTheDocument();
+    const papel = noModal().getByLabelText(/^papel/i);
+    expect(within(papel).getAllByRole('option').map((o) => o.textContent)).toEqual(['Advogado', 'Assistente']);
+    expect(papel).toHaveValue('advogado');
+    expect(noModal().queryByText(/Administradores não recebem vínculo/)).not.toBeInTheDocument();
   });
 
   test.each([

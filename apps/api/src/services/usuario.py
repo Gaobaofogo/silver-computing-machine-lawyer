@@ -1,13 +1,15 @@
-"""Usuários: quem o admin pode ver e a criação com Vínculo opcional (`POST /users`).
+"""Usuários: quem o admin pode ver e a criação com Vínculo (`POST /users`).
 
 Visibilidade (ADR-0008 §5, spec docs/specs/usuarios-e-escritorios-do-admin.md):
 o admin vê os Users com Vínculo num Escritório que administra, mais a si mesmo
 (`usuarios_visiveis`, a consulta; `get_usuario_visivel`, a checagem de um só).
 Fora dela o User conta como inexistente.
 
-Criação (spec docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md; a rota só mapeia as exceções para HTTP):
+Criação (mesma spec; a rota só mapeia as exceções para HTTP):
+- advogado e assistente têm sempre ao menos um Vínculo (glossário): `escritorio_id`
+  é obrigatório;
+- papel admin não entra por aqui: só `scripts/manage.py create-admin` cria admins;
 - senha segue `password_policy`; login é único;
-- o admin global nunca recebe Vínculo (glossário): `escritorio_id` é ignorado;
 - ADR-0008 §5: o admin que cria só vincula a um Escritório que administra
   (`services/vinculo.py::admin_administra_escritorio`); os outros contam
   como inexistentes;
@@ -41,6 +43,14 @@ class LoginJaExiste(Exception):
     pass
 
 
+class PapelAdminNaoPermitido(ValueError):
+    pass
+
+
+class EscritorioObrigatorio(ValueError):
+    pass
+
+
 def usuarios_visiveis(admin_id: UUID):
     """Select dos Users que o admin pode ver."""
     vinculados = select(VinculoEscritorio.user_id).where(
@@ -57,36 +67,35 @@ def get_usuario_visivel(session: Session, admin_id: UUID, user_id: UUID) -> User
 @dataclass
 class UserCriado:
     user: User
-    vinculo: VinculoEscritorio | None
+    vinculo: VinculoEscritorio
 
 
 def create_user_with_vinculo(session: Session, data: UserCreate, admin_id) -> UserCriado:
+    role = Role(data.role)
+    if role == Role.ADMIN:
+        raise PapelAdminNaoPermitido("papel admin so pode ser criado por create-admin")
+    if data.escritorio_id is None:
+        raise EscritorioObrigatorio("escritorio obrigatorio")
     issues = password_policy(data.password)
     if issues:
         raise SenhaFraca(issues)
     if get_user_by_login(session, data.login) is not None:
         raise LoginJaExiste()
-    role = Role(data.role)
-    escritorio_id = data.escritorio_id if role != Role.ADMIN else None
-    if escritorio_id is not None and not admin_administra_escritorio(session, admin_id, escritorio_id):
+    if not admin_administra_escritorio(session, admin_id, data.escritorio_id):
         raise EscritorioNaoEncontrado()
 
     user = new_user(data.login, data.nome, role, data.password,
                     oab_numero=data.oab_numero, oab_uf=data.oab_uf)
-    vinculo = None
-    if escritorio_id is not None:
-        check_papel_permitido(user, role.value)
-        vinculo = VinculoEscritorio(user_id=user.user_id, escritorio_id=escritorio_id, role=role.value)
+    check_papel_permitido(user, role.value)
+    vinculo = VinculoEscritorio(user_id=user.user_id, escritorio_id=data.escritorio_id, role=role.value)
 
     session.add(user)
-    if vinculo is not None:
-        session.add(vinculo)
+    session.add(vinculo)
     try:
         session.commit()
     except IntegrityError:
         session.rollback()
         raise LoginJaExiste()
     session.refresh(user)
-    if vinculo is not None:
-        session.refresh(vinculo)
+    session.refresh(vinculo)
     return UserCriado(user=user, vinculo=vinculo)

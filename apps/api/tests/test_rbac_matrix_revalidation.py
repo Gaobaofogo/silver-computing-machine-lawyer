@@ -3,7 +3,7 @@ import pytest
 from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, create_engine
+from sqlmodel import Session, create_engine, select
 
 from apps.api.src.main import app
 from apps.api.src.infra import database
@@ -179,8 +179,10 @@ def test_auditoria_logs_permissao(client, login, expected):
 
 @pytest.mark.parametrize("login,expected", [("ass@test", 403), ("adv@test", 403), ("admin@test", 201)])
 def test_users_criar_permissao(client, login, expected):
+    with Session(database.engine) as s:
+        escritorio_id = s.exec(select(Escritorio.escritorio_id).where(Escritorio.nome_fantasia == "Um")).one()
     body = {"login": "novo" + uuid4().hex[:6] + "@test", "nome": "Novo AdminCriado",
-            "role": "assistente", "password": "Tmp#2026aZ1"}
+            "role": "assistente", "password": "Tmp#2026aZ1", "escritorio_id": str(escritorio_id)}
     r = client.post("/users", json=body, cookies=_login(client, login))
     assert r.status_code == expected
 

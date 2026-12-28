@@ -25,6 +25,7 @@ const FILTERS = ['busca', 'vinculo'] as const;
 type Filtros = EntityListFilters<(typeof FILTERS)[number]>;
 
 const NO_OFFICE_NOTE = 'Sem escritório ativo: vincule-se a um escritório para gerenciar vínculos.';
+const NO_OFFICE_NOTE_ID = 'usuarios-sem-escritorio';
 
 /** Valores do filtro "Neste escritório" (chave `vinculo` do endereço); qualquer outro é "Todos". */
 const VINCULO_FILTERS: ReadonlyArray<{ value: string; label: string; accepts: (v: Vinculo | undefined) => boolean }> = [
@@ -68,9 +69,9 @@ export const AdminUsuarios: React.FC = () => {
     void qc.invalidateQueries({ queryKey: ['entity-list', ENDPOINT] });
     void qc.invalidateQueries({ queryKey: ['users'] });
   };
-  const onUsuarioCriado = (vinculo: Vinculo | null) => {
+  const onUsuarioCriado = (vinculo: Vinculo) => {
     // O Vínculo primeiro: a linha nova já aparece vinculada.
-    if (vinculo) vinculos.onCreated(vinculo);
+    vinculos.onCreated(vinculo);
     refetchUsers();
     setNovoAberto(false);
   };
@@ -146,11 +147,7 @@ export const AdminUsuarios: React.FC = () => {
   return (
     <section className="p-6 space-y-4">
       <h1 className="text-2xl font-bold text-primary">Usuários</h1>
-      <p className="text-sm">
-        {office
-          ? <>Os vínculos são do escritório <OfficeName office={office} />.</>
-          : NO_OFFICE_NOTE}
-      </p>
+      {office && <p className="text-sm">Os vínculos são do escritório <OfficeName office={office} />.</p>}
       {senhaTemp && (
         <div role="status" className="border-2 border-warning bg-warning/10 p-3 rounded">
           <p className="font-bold">Senha temporária para {senhaTemp.login} (exibida uma única vez):</p>
@@ -170,8 +167,10 @@ export const AdminUsuarios: React.FC = () => {
         </label>
         <ClearFiltersButton onClick={list.clearFilters} />
       </div>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="primary" onClick={() => setNovoAberto(true)}>Novo Usuário</Button>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!office && <p id={NO_OFFICE_NOTE_ID} className="text-sm">{NO_OFFICE_NOTE}</p>}
+        <Button type="button" variant="primary" disabled={!office} aria-describedby={office ? undefined : NO_OFFICE_NOTE_ID}
+                onClick={() => setNovoAberto(true)}>Novo Usuário</Button>
       </div>
       {vinculos.status === 'error' && (
         <p role="alert" className="text-error text-sm p-2 bg-error/10 border border-error/30 rounded">Erro ao carregar vínculos.</p>
@@ -186,7 +185,7 @@ export const AdminUsuarios: React.FC = () => {
         emptyState={<EmptyState title="Nenhum usuário encontrado." />}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
-      {novoAberto && <NovoUsuarioModal onSuccess={onUsuarioCriado} onCancel={() => setNovoAberto(false)} />}
+      {novoAberto && office && <NovoUsuarioModal office={office} onSuccess={onUsuarioCriado} onCancel={() => setNovoAberto(false)} />}
       {linkingUser && office && (
         <VincularUsuarioModal
           user={linkingUser}
