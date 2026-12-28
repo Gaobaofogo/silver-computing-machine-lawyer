@@ -109,7 +109,12 @@ export const AdminUsuarios: React.FC = () => {
 
   const removeVinculo = useMutation({
     mutationFn: (v: Vinculo) => apiFetch(`/vinculos/${encodeURIComponent(v.vinculo_id)}`, { method: 'DELETE' }),
-    onSuccess: (_r, v) => { toast.success('Vínculo removido.'); vinculos.onRemoved(v); },
+    onSuccess: (_r, v) => {
+      toast.success('Vínculo removido.');
+      vinculos.onRemoved(v);
+      // Sem outro Vínculo num Escritório que o admin administra, o usuário sai da lista.
+      refetchUsers();
+    },
     onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
   const confirmRemoval = async (u: UserOut, vinculo: Vinculo) => {

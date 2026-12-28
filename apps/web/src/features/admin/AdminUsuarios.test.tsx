@@ -401,7 +401,7 @@ describe('AdminUsuarios', () => {
   test('nota no modal nomeia o escritório atual', async () => {
     renderIt();
     await abrir();
-    expect(noModal().getByText('O usuário será vinculado ao escritório Escritório A.')).toBeInTheDocument();
+    expect(noModal().getByText(/^O usuário será vinculado/)).toHaveTextContent('O usuário será vinculado ao escritório Escritório A.');
   });
 
   test('sem o nome do escritório, a nota e o aviso dizem "ao escritório ativo"', async () => {
@@ -851,6 +851,17 @@ describe('AdminUsuarios', () => {
         const bob = await linha('Bob Adv');
         expect(await within(bob).findByText('Sem vínculo')).toBeInTheDocument();
         expect(within(bob).getByRole('button', { name: 'Vincular' })).toBeInTheDocument();
+      });
+
+      test('usuário que só resta em escritórios de outros admins sai da lista', async () => {
+        const base = vi.mocked(global.fetch).getMockImplementation()!;
+        vi.mocked(global.fetch).mockImplementation((input: any, init?: any) =>
+          String(input) === '/users' && vinculosNoServidor.length === 0
+            ? Promise.resolve(okJson({ users: USERS.filter((u) => u.login !== 'bob') }))
+            : base(input, init));
+        renderIt();
+        fireEvent.click(within(await pedirRemocao()).getByRole('button', { name: 'Remover' }));
+        await waitFor(() => expect(nomes()).toEqual(['Ana Admin']));
       });
 
       test('cancelada, não envia nada', async () => {
