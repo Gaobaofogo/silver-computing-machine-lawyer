@@ -14,6 +14,7 @@ PYTHONPATH=. .venv/bin/pytest apps/api/tests/test_api_cliente.py -q       # one 
 PYTHONPATH=. .venv/bin/pytest apps/api/tests/test_api_cliente.py::test_x  # one test
 PYTHONPATH=. .venv/bin/uvicorn apps.api.src.main:app --reload             # API on :8000 (needs DATABASE_URL, APP_CRYPTO_KEY, DEV_MODE or SECRET_KEY)
 PYTHONPATH=. .venv/bin/python scripts/manage.py create-admin              # first admin (env ADMIN_LOGIN / ADMIN_PASSWORD) + "Escritório Principal"
+PYTHONPATH=. .venv/bin/python scripts/manage.py link-user --login X --escritorio ID --papel advogado  # links a User left without a Vínculo
 ```
 
 Frontend: `cd apps/web` and use the `package.json` scripts (`npm run dev` proxies API routes to `API_PROXY_TARGET`, default `localhost:8000`).
