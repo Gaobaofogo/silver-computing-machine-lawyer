@@ -846,12 +846,15 @@ describe('AdminUsuarios', () => {
         expect(within(await linha('Bob Adv')).getByText('Assistente')).toBeInTheDocument();
       });
 
-      test('erro da API aparece como aviso e a linha continua vinculada', async () => {
+      test.each([
+        [404, 'vinculo nao encontrado'],
+        [409, 'ultimo vinculo do usuario; desative o usuario'],
+      ])('recusa %i da API aparece como aviso e a linha continua vinculada', async (status, detail) => {
         renderIt();
         const dlg = await pedirRemocao();
-        vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ detail: 'vinculo nao encontrado' }, 404)));
+        vi.mocked(global.fetch).mockImplementationOnce(() => Promise.resolve(okJson({ detail }, status)));
         fireEvent.click(within(dlg).getByRole('button', { name: 'Remover' }));
-        expect(await within(notifications()).findByText('vinculo nao encontrado')).toBeInTheDocument();
+        expect(await within(notifications()).findByText(detail)).toBeInTheDocument();
         expect(within(await linha('Bob Adv')).getByText('Assistente')).toBeInTheDocument();
       });
     });
