@@ -11,6 +11,9 @@ Escritório conta como inexistente.
 Guarda de criação: vínculo com papel `advogado` exige `oab_numero` e `oab_uf`
 preenchidos no `User`. Vínculo `assistente` não exige OAB.
 
+Guarda de remoção (`delete_vinculo_as_admin`): advogado e assistente têm sempre ao
+menos um Vínculo, então o último não pode ser removido (o admin desativa o User).
+
 `POST /escritorios` vincula o Responsável ao Escritório criado (`vincular_responsavel`).
 
 `check_papel_permitido` levanta `OabObrigatoria`, que as rotas `POST /vinculos`
@@ -22,8 +25,10 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from apps.api.src.infra.database import get_vinculo_by_user_escritorio
-from apps.api.src.models.auth import User
+from apps.api.src.infra.database import (
+    delete_vinculo, get_vinculo, get_vinculo_by_user_escritorio, list_vinculos_by_user,
+)
+from apps.api.src.models.auth import Role, User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
 
@@ -41,6 +46,14 @@ class OabObrigatoria(ValueError):
 
 
 class VinculoJaExiste(Exception):
+    pass
+
+
+class VinculoNaoEncontrado(LookupError):
+    pass
+
+
+class UltimoVinculo(Exception):
     pass
 
 
@@ -105,6 +118,22 @@ def create_vinculo_as_admin(session: Session, admin_id, user_id, escritorio_id, 
     if not admin_administra_escritorio(session, admin_id, escritorio_id):
         raise EscritorioNaoEncontrado()
     return create_vinculo_checked(session, alvo, escritorio_id, papel)
+
+
+def delete_vinculo_as_admin(session: Session, admin_id, vinculo_id) -> None:
+    """`DELETE /vinculos/{id}`: admin administra o Escritório → não é o último Vínculo → remove.
+
+    O admin global é a exceção: o papel dele não depende de Vínculo.
+    """
+    vinculo = get_vinculo(session, vinculo_id)
+    if vinculo is None or not admin_administra_escritorio(session, admin_id, vinculo.escritorio_id):
+        raise VinculoNaoEncontrado()
+    # A trava no User impede que duas remoções simultâneas o deixem sem Vínculo (o SQLite a ignora).
+    alvo = session.get(User, vinculo.user_id, with_for_update=True)
+    if alvo is not None and alvo.role != Role.ADMIN and len(list_vinculos_by_user(session, alvo.user_id)) <= 1:
+        raise UltimoVinculo()
+    if not delete_vinculo(session, vinculo_id):
+        raise VinculoNaoEncontrado()
 
 
 def vincular_responsavel(session: Session, escritorio) -> VinculoEscritorio | None:

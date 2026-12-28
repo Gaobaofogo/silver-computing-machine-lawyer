@@ -116,12 +116,13 @@ dela o Escritório responde como inexistente (anti-enumeração).
 | 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` para User sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
 | 409 | `vinculo ja existe` | O User já tem Vínculo nesse Escritório | Conflito com o estado atual do recurso |
 
-**`DELETE /vinculos/{id}`** (só admin):
+**`DELETE /vinculos/{id}`** (só admin; checagens nesta ordem):
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
 | 404 | `vinculo nao encontrado` | Vínculo inexistente **ou** de Escritório que o admin não administra | Anti-enumeração |
+| 409 | `ultimo vinculo do usuario; desative o usuario` | Único Vínculo de um advogado ou assistente (o de um admin global pode ser removido) | Conflito com o estado atual do recurso; nada é removido |
 
 **`GET /vinculos/escritorio/{id}`** (qualquer usuário autenticado):
 

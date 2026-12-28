@@ -41,7 +41,7 @@ from apps.api.src.infra.database import (
     get_escritorio, list_vinculos_by_escritorio, list_vinculos_by_user,
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
     list_escritorios, update_escritorio, delete_escritorio, set_escritorio_logo,
-    create_vinculo, delete_vinculo, get_vinculo, get_user,
+    create_vinculo, get_user,
     list_secoes_documento, update_secoes_documento, documento_escritorio_to_dict,
     list_logs_acesso, log_acesso_to_dict,
     get_painel,
@@ -62,8 +62,9 @@ from apps.api.src.services.auth import (
 from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import LoginJaExiste, SenhaFraca, create_user_with_vinculo
 from apps.api.src.services.vinculo import (
-    EscritorioNaoEncontrado, OabObrigatoria, UsuarioNaoEncontrado, VinculoJaExiste,
-    admin_administra_escritorio, create_vinculo_as_admin, escritorios_administrados, pode_ver_escritorio,
+    EscritorioNaoEncontrado, OabObrigatoria, UltimoVinculo, UsuarioNaoEncontrado, VinculoJaExiste,
+    VinculoNaoEncontrado, admin_administra_escritorio, create_vinculo_as_admin, delete_vinculo_as_admin,
+    escritorios_administrados, pode_ver_escritorio,
     vincular_responsavel,
 )
 from apps.api.src.models.auth import User as _UserModel
@@ -743,14 +744,14 @@ def criar_vinculo(payload: VinculoEscritorioSchema, user=Depends(current_user), 
 
 @app.delete("/vinculos/{id}", dependencies=[Depends(require_role("admin"))])
 def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    # ADR-0008 §5: vínculo de escritório que o admin não administra responde
-    # 404 para não vazar existência.
-    row = get_vinculo(db, id)
-    if row is None or not admin_administra_escritorio(db, user["user_id"], row.escritorio_id):
+    """Regras em `services/vinculo.py::delete_vinculo_as_admin`."""
+    try:
+        delete_vinculo_as_admin(db, user["user_id"], id)
+    except VinculoNaoEncontrado:
+        # ADR-0008 §5: vínculo de escritório alheio responde como inexistente (anti-enumeração).
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
-    success = delete_vinculo(db, id)
-    if not success:
-        raise HTTPException(status_code=404, detail="vinculo nao encontrado")
+    except UltimoVinculo:
+        raise HTTPException(status_code=409, detail="ultimo vinculo do usuario; desative o usuario")
     return {"status": "deletado"}
 
 @app.post("/auth/login")
