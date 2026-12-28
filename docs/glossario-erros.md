@@ -259,6 +259,22 @@ parâmetros além do `escritorio_id`; para assistentes a resposta só não traz
 |--------|--------|----------------|-----------|
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
 
+## Escritórios
+
+Rotas de `/escritorios/{id}` (spec `docs/specs/usuarios-e-escritorios-do-admin.md`).
+Mesma regra única de posse dos Vínculos: o admin só consulta, edita e apaga os
+Escritórios que administra, e o mesmo vale para o logo e os Documentos do
+Escritório. `GET /escritorios` lista só esses. O não-admin lê (`GET
+/escritorios/{id}` e `GET /escritorios/{id}/logo`) os Escritórios em que tem
+Vínculo. O 404 vem antes de ler ou alterar qualquer coisa e antes da validação
+dos campos do corpo.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Não-admin numa rota só de admin (lista, edição, exclusão, envio e remoção do logo, Documentos) | Autorização recusada |
+| 404 | `escritorio nao encontrado` | Escritório inexistente, `id` fora do formato UUID, Escritório que o admin não administra ou, na leitura, de que o não-admin não é membro | Anti-enumeração |
+| 404 | `logo nao encontrado` | `GET /escritorios/{id}/logo` de um Escritório que o usuário pode ver, mas sem logo | Recurso inexistente |
+
 ## Documentos do Escritório (Seções)
 
 Rotas `GET` e `PUT /escritorios/{id}/documentos/{documento}` (só admin; spec
@@ -270,7 +286,7 @@ não altera o que estava salvo.
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
 | 404 | `documento nao encontrado` | `documento` fora dos três acima | Recurso inexistente |
-| 404 | `escritorio nao encontrado` | Escritório inexistente ou `id` fora do formato UUID | Recurso inexistente |
+| 404 | `escritorio nao encontrado` | Escritório inexistente, `id` fora do formato UUID **ou** Escritório que o admin não administra (ver Escritórios) | Anti-enumeração |
 | 422 | `contratado só é aceito no documento contrato` | `contratado` enviado para a Declaração ou a Procuração | Requisição semanticamente inválida |
 | 422 | `msg`: `no máximo 50 Seções por documento` | Mais de 50 Seções (`loc`: `["body", "secoes"]`) | Validação do corpo |
 | 422 | `msg`: `título da Seção acima de 200 caracteres` | Título aparado com mais de 200 caracteres (`loc`: `["body", "secoes", i, "titulo"]`) | Validação do corpo |

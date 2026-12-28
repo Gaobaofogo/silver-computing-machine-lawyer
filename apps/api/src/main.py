@@ -26,7 +26,7 @@ app.add_middleware(
 from apps.api.src.schemas.cliente import ClienteSchema
 from apps.api.src.schemas.escritorio import EscritorioSchema
 from apps.api.src.schemas.documento_escritorio import ContratadoForaDoContrato, DocumentoEscritorioSchema
-from apps.api.src.models.escritorio import DocumentoEscritorio
+from apps.api.src.models.escritorio import DocumentoEscritorio, Escritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
 from apps.api.src.schemas.reclamado import ReclamadoSchema
@@ -63,8 +63,8 @@ from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import LoginJaExiste, SenhaFraca, create_user_with_vinculo
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, UltimoVinculo, UsuarioNaoEncontrado, VinculoJaExiste,
-    VinculoNaoEncontrado, create_vinculo_as_admin, delete_vinculo_as_admin,
-    pode_listar_vinculos_escritorio,
+    VinculoNaoEncontrado, admin_administra_escritorio, create_vinculo_as_admin, delete_vinculo_as_admin,
+    escritorios_administrados, pode_ver_escritorio,
     vincular_responsavel,
 )
 from apps.api.src.models.auth import User as _UserModel
@@ -198,17 +198,26 @@ def _get_cliente_do_escritorio(db, cliente_uuid: UUID, user):
     return row
 
 
-def _membro_ou_admin(user, escritorio_id: str, db) -> bool:
-    """Admin global, ou usuário com vínculo (membro) no escritório."""
-    if user["role"] == "admin":
-        return True
-    from apps.api.src.models.vinculo import VinculoEscritorio
-    from apps.api.src.infra.database import list_vinculos_by_user
-    uid = user["user_id"]
-    for v in list_vinculos_by_user(db, uid):
-        if str(v.escritorio_id) == str(escritorio_id):
-            return True
-    return False
+# Escritório do caminho (ADR-0008 §5): quem não pode vê-lo recebe o mesmo 404 de um
+# inexistente, antes de qualquer leitura ou validação do corpo.
+def escritorio_administrado(
+    id: str, user=Depends(require_role("admin")), db: Session = Depends(get_db),
+) -> Escritorio:
+    """Dependency: Escritório do caminho que o admin administra, ou 404."""
+    if not admin_administra_escritorio(db, user["user_id"], id):
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    return get_escritorio(db, id)
+
+
+def escritorio_visivel(
+    id: str, user=Depends(current_user), db: Session = Depends(get_db),
+) -> Escritorio:
+    """Dependency: Escritório do caminho que o admin administra ou de que o usuário é membro, ou 404."""
+    row = get_escritorio(db, id)
+    if row is None or not pode_ver_escritorio(db, user, id):
+        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+    return row
+
 
 # Rotas Cliente — tenant resolve do vínculo do usuário logado
 @app.post("/clientes", status_code=201, dependencies=[Depends(require_vinculo())])
@@ -576,19 +585,13 @@ def criar_escritorio(payload: EscritorioSchema, db: Session = Depends(get_db)):
     vincular_responsavel(db, row)
     return {"status": "criado", "escritorio": {**escritorio_to_dict(row), "id": str(row.escritorio_id)}}
 
-@app.get("/escritorios/{id}", dependencies=[Depends(current_user)])
-def consultar_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    row = get_escritorio(db, id)
-    if row is None or not _membro_ou_admin(user, id, db):
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+@app.get("/escritorios/{id}")
+def consultar_escritorio(row: Escritorio = Depends(escritorio_visivel)):
     return {"status": "consultado", "escritorio": escritorio_to_dict(row)}
 
-@app.get("/vinculos/escritorio/{id}", dependencies=[Depends(current_user)])
-def listar_vinculos_escritorio(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    # ADR-0008 §5: regra em `services/vinculo.py::pode_listar_vinculos_escritorio`.
-    if not pode_listar_vinculos_escritorio(db, user, id):
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
-    rows = list_vinculos_by_escritorio(db, id)
+@app.get("/vinculos/escritorio/{id}")
+def listar_vinculos_escritorio(escritorio: Escritorio = Depends(escritorio_visivel), db: Session = Depends(get_db)):
+    rows = list_vinculos_by_escritorio(db, escritorio.escritorio_id)
     return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
 
 @app.get("/vinculos/me", dependencies=[Depends(current_user)])
@@ -598,23 +601,24 @@ def listar_vinculos_me(user=Depends(current_user), db: Session = Depends(get_db)
 
 @app.get("/escritorios", dependencies=[Depends(require_role("admin"))])
 def listar_escritorios(user=Depends(current_user), db: Session = Depends(get_db)):
-    rows = list_escritorios(db)
+    rows = list_escritorios(db, escritorios_administrados(user["user_id"]))
     return {"status": "listado", "escritorios": [escritorio_to_dict(r) for r in rows]}
 
-@app.put("/escritorios/{id}", dependencies=[Depends(require_role("admin"))])
-def atualizar_escritorio(id: str, payload: EscritorioSchema, db: Session = Depends(get_db)):
-    row = update_escritorio(db, id, payload)
-    if row is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+@app.put("/escritorios/{id}")
+def atualizar_escritorio(
+    payload: EscritorioSchema, row: Escritorio = Depends(escritorio_administrado), db: Session = Depends(get_db),
+):
+    row = update_escritorio(db, row.escritorio_id, payload)
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
-@app.delete("/escritorios/{id}", dependencies=[Depends(require_role("admin"))])
-def deletar_escritorio(id: str, db: Session = Depends(get_db), store: ObjectStore = Depends(get_object_store)):
-    row = get_escritorio(db, id)
-    logo_key = row.logo if row is not None else None
-    success = delete_escritorio(db, id)
-    if not success:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
+@app.delete("/escritorios/{id}")
+def deletar_escritorio(
+    row: Escritorio = Depends(escritorio_administrado),
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
+):
+    logo_key = row.logo
+    delete_escritorio(db, row.escritorio_id)
     if logo_key:
         try:
             store.delete(logo_key)
@@ -628,30 +632,32 @@ def deletar_escritorio(id: str, db: Session = Depends(get_db), store: ObjectStor
 _STORAGE_DOWN = "armazenamento indisponivel"
 
 
-def _documento_do_escritorio(db, id: str, documento: str):
-    """(Escritório, Documento do Escritório) do caminho, ou 404."""
+def _documento_do_escritorio(documento: str) -> DocumentoEscritorio:
+    """Dependency: Documento do Escritório do caminho, ou 404."""
     doc = DocumentoEscritorio.from_slug(documento)
     if doc is None:
         raise HTTPException(status_code=404, detail="documento nao encontrado")
-    escritorio = get_escritorio(db, id)
-    if escritorio is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
-    return escritorio, doc
+    return doc
 
 
-@app.get("/escritorios/{id}/documentos/{documento}", dependencies=[Depends(require_role("admin"))])
-def consultar_documento_escritorio(id: str, documento: str, db: Session = Depends(get_db)):
+@app.get("/escritorios/{id}/documentos/{documento}")
+def consultar_documento_escritorio(
+    escritorio: Escritorio = Depends(escritorio_administrado),
+    doc: DocumentoEscritorio = Depends(_documento_do_escritorio),
+    db: Session = Depends(get_db),
+):
     """Seções do Documento do Escritório (e o CONTRATADO, no Contrato), na ordem."""
-    escritorio, doc = _documento_do_escritorio(db, id, documento)
     return documento_escritorio_to_dict(escritorio, doc, list_secoes_documento(db, escritorio.escritorio_id, doc))
 
 
-@app.put("/escritorios/{id}/documentos/{documento}", dependencies=[Depends(require_role("admin"))])
+@app.put("/escritorios/{id}/documentos/{documento}")
 def atualizar_documento_escritorio(
-    id: str, documento: str, payload: DocumentoEscritorioSchema, db: Session = Depends(get_db),
+    payload: DocumentoEscritorioSchema,
+    escritorio: Escritorio = Depends(escritorio_administrado),
+    doc: DocumentoEscritorio = Depends(_documento_do_escritorio),
+    db: Session = Depends(get_db),
 ):
     """Troca a lista inteira de Seções (e o CONTRATADO, no Contrato); devolve o estado salvo."""
-    escritorio, doc = _documento_do_escritorio(db, id, documento)
     try:
         payload.check_documento(doc)
     except ContratadoForaDoContrato as exc:
@@ -662,16 +668,13 @@ def atualizar_documento_escritorio(
     return documento_escritorio_to_dict(escritorio, doc, secoes)
 
 
-@app.put("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])
+@app.put("/escritorios/{id}/logo")
 async def enviar_logo_escritorio(
-    id: str,
     arquivo: UploadFile = File(...),
+    row: Escritorio = Depends(escritorio_administrado),
     db: Session = Depends(get_db),
     store: ObjectStore = Depends(get_object_store),
 ):
-    row = get_escritorio(db, id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     try:
         logo = await read_logo(arquivo)
     except LogoTooLarge as e:
@@ -687,13 +690,12 @@ async def enviar_logo_escritorio(
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
 
-@app.delete("/escritorios/{id}/logo", dependencies=[Depends(require_role("admin"))])
+@app.delete("/escritorios/{id}/logo")
 def remover_logo_escritorio(
-    id: str, db: Session = Depends(get_db), store: ObjectStore = Depends(get_object_store),
+    row: Escritorio = Depends(escritorio_administrado),
+    db: Session = Depends(get_db),
+    store: ObjectStore = Depends(get_object_store),
 ):
-    row = get_escritorio(db, id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     if row.logo:
         try:
             store.delete(row.logo)
@@ -705,13 +707,10 @@ def remover_logo_escritorio(
 
 @app.get("/escritorios/{id}/logo")
 def obter_logo_escritorio(
-    id: str,
-    user=Depends(current_user),
-    db: Session = Depends(get_db),
+    row: Escritorio = Depends(escritorio_visivel),
     store: ObjectStore = Depends(get_object_store),
 ):
-    row = get_escritorio(db, id)
-    if row is None or not _membro_ou_admin(user, id, db) or not row.logo:
+    if not row.logo:
         raise HTTPException(status_code=404, detail="logo nao encontrado")
     try:
         obj = store.get(row.logo)

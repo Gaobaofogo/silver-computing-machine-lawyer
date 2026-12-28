@@ -1038,17 +1038,13 @@ def set_escritorio_logo(session, row, logo_key: str | None):
     return row
 
 
-def list_escritorios(session, ids=None) -> list:
+def list_escritorios(session, ids) -> list:
+    """Escritórios de `ids` (lista de UUID ou subconsulta de `escritorio_id`)."""
     from apps.api.src.models.escritorio import Escritorio
     from sqlmodel import select
-    if ids is not None:
-        from uuid import UUID
-        try:
-            uuids = [UUID(str(i)) for i in ids]
-        except Exception:
-            return []
-        return list(session.exec(select(Escritorio).where(Escritorio.escritorio_id.in_(uuids))))
-    return list(session.exec(select(Escritorio)))
+    return list(session.exec(
+        select(Escritorio).where(Escritorio.escritorio_id.in_(ids))
+    ))
 
 
 def escritorio_to_dict(row) -> dict:
