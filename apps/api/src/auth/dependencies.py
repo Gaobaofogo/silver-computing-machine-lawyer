@@ -70,6 +70,11 @@ def require_role(*allowed: str):
     return check
 
 
+def current_admin_id(user=Depends(require_role("admin"))) -> UUID:
+    """Dependency: id do admin global logado; 403 para os outros papéis."""
+    return UUID(user["user_id"])
+
+
 NO_VINCULO_DETAIL = "sem vínculo com o escritório"
 
 

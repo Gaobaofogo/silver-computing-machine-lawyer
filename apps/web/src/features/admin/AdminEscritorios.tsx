@@ -106,7 +106,7 @@ export const AdminEscritorios: React.FC = () => {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-primary">Escritórios</h1>
-          <p className="text-sm text-muted">Escritórios cadastrados no sistema.</p>
+          <p className="text-sm text-muted">Escritórios que você administra.</p>
         </div>
         <Link to={officeLink('/admin/escritorios/new')} className="rounded-md bg-primary text-on-primary px-4 py-2 text-sm font-medium">
           Novo escritório

@@ -5,11 +5,12 @@ ser o Responsável ou ter Vínculo; fora disso o Escritório responde como
 inexistente (404) em toda rota de `/escritorios`. O membro continua lendo o seu.
 """
 import io
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from apps.api.src.infra import database
 from apps.api.src.main import app
@@ -59,7 +60,8 @@ def env():
         for user in (membro, adv):
             s.add(VinculoEscritorio(user_id=user.user_id, escritorio_id=meu.escritorio_id, role="advogado"))
         s.commit()
-        ids = {"meu": str(meu.escritorio_id), "alheio": str(alheio.escritorio_id), "resp": str(resp.user_id)}
+        ids = {"meu": str(meu.escritorio_id), "alheio": str(alheio.escritorio_id), "resp": str(resp.user_id),
+               "membro": str(membro.user_id), "estranho": str(estranho.user_id)}
     client = TestClient(app)
     dono = _login(client, "resp@test")
     assert _enviar_logo(client, ids["meu"], dono, LOGO).status_code == 200
@@ -78,10 +80,14 @@ def _consultar(client, eid, cookies):
     return client.get(f"/escritorios/{eid}", cookies=cookies)
 
 
-def _editar(client, eid, cookies):
+def _editar(client, eid, cookies, responsavel_id=None):
+    """Sem `responsavel_id`, manda o atual (ou um inexistente, se quem edita não vê o Escritório)."""
+    if responsavel_id is None:
+        atual = _consultar(client, eid, cookies).json().get("escritorio", {})
+        responsavel_id = atual.get("responsavel_id", INEXISTENTE)
     return client.put(f"/escritorios/{eid}", cookies=cookies, json={
         "razao_social": "Editado Ltda", "nome_fantasia": "Editado", "cnpj": "11.111.111/0001-11",
-        "endereco": "Rua B, 200", "responsavel_id": INEXISTENTE,
+        "endereco": "Rua B, 200", "responsavel_id": responsavel_id,
     })
 
 
@@ -183,3 +189,134 @@ def test_membro_de_escritorio_apagado_recebe_404(env):
     for rota in (_consultar, _ler_logo):
         r = rota(client, ids["meu"], adv)
         assert (r.status_code, r.json()) == NAO_ENCONTRADO
+
+
+# --- POST /escritorios: vários admins administram o mesmo Escritório ---------
+
+def _pedir_criacao(client, cookies, responsavel_id):
+    return client.post("/escritorios", cookies=cookies, json={
+        "razao_social": "Novo Ltda", "nome_fantasia": "Novo", "cnpj": "33.333.333/0001-33",
+        "endereco": "Rua C, 300", "responsavel_id": responsavel_id,
+    })
+
+
+def _criar(client, cookies, responsavel_id):
+    r = _pedir_criacao(client, cookies, responsavel_id)
+    assert r.status_code == 201
+    return r.json()["escritorio"]["id"]
+
+
+def _papeis(client, eid, cookies):
+    """(user_id, papel) de cada Vínculo do Escritório."""
+    r = client.get(f"/vinculos/escritorio/{eid}", cookies=cookies)
+    assert r.status_code == 200
+    return sorted((v["user_id"], v["role"]) for v in r.json()["vinculos"])
+
+
+@pytest.mark.parametrize("oab, papel", [(("12345", "CE"), "advogado"), ((None, None), "assistente")])
+def test_criador_que_nao_e_o_responsavel_tambem_administra_o_escritorio(env, oab, papel):
+    client, ids = env
+    with Session(database.engine) as s:
+        criador = create_user(s, "criador@test", "Admin Criador", Role.ADMIN, PW)
+        criador.oab_numero, criador.oab_uf = oab
+        # O Responsável escolhido precisa ser visível a quem cria.
+        do_criador = _escritorio("Do Criador", "44.444.444/0001-44", criador.user_id)
+        s.add_all([criador, do_criador])
+        s.flush()
+        s.add(VinculoEscritorio(user_id=UUID(ids["resp"]), escritorio_id=do_criador.escritorio_id, role="assistente"))
+        s.commit()
+        criador_id = str(criador.user_id)
+    do_criador, do_responsavel = _login(client, "criador@test"), _login(client, "resp@test")
+
+    novo = _criar(client, do_criador, ids["resp"])
+
+    esperado = sorted([(criador_id, papel), (ids["resp"], "assistente")])
+    for cookies, logo in [(do_criador, LOGO), (do_responsavel, OUTRO_LOGO)]:
+        assert _papeis(client, novo, cookies) == esperado
+        lista = client.get("/escritorios", cookies=cookies).json()["escritorios"]
+        assert novo in [e["escritorio_id"] for e in lista]
+        assert _enviar_logo(client, novo, cookies, logo).status_code == 200
+        assert _ler_logo(client, novo, cookies).content == logo
+
+
+def test_criador_que_e_o_responsavel_ganha_um_so_vinculo(env):
+    client, ids = env
+    dono = _login(client, "resp@test")
+    novo = _criar(client, dono, ids["resp"])
+    assert _papeis(client, novo, dono) == [(ids["resp"], "assistente")]
+
+
+def test_dois_admins_vinculados_administram_o_mesmo_escritorio(env):
+    """Nenhum dos dois é o Responsável: basta o Vínculo."""
+    client, ids = env
+    with Session(database.engine) as s:
+        outro = create_user(s, "membro2@test", "Outro Membro", Role.ADMIN, PW)
+        s.add(VinculoEscritorio(user_id=outro.user_id, escritorio_id=UUID(ids["meu"]), role="assistente"))
+        s.commit()
+    for login in ("membro@test", "membro2@test"):
+        cookies = _login(client, login)
+        assert _editar(client, ids["meu"], cookies).status_code == 200
+        assert _gravar_documento(client, ids["meu"], cookies, SECOES).status_code == 200
+        assert [e["escritorio_id"] for e in client.get("/escritorios", cookies=cookies).json()["escritorios"]] == [ids["meu"]]
+
+
+# --- Responsável: só um User que o admin vê -----------------------------------
+
+RESPONSAVEL_RECUSADO = (422, {"detail": "responsavel nao encontrado"})
+
+
+def _linhas():
+    """Ids de todos os Escritórios e Vínculos gravados."""
+    with Session(database.engine) as s:
+        return (set(s.exec(select(Escritorio.escritorio_id))), set(s.exec(select(VinculoEscritorio.vinculo_id))))
+
+
+def test_criar_escritorio_nao_da_acesso_a_um_user_alheio(env):
+    """Criar um Escritório em nome de um User alheio o tornaria visível a quem cria,
+    que então poderia desativá-lo ou resetar a senha dele."""
+    client, ids = env
+    dono, alvo, antes = _login(client, "resp@test"), ids["estranho"], _linhas()
+
+    r = _pedir_criacao(client, dono, alvo)
+
+    assert (r.status_code, r.json()) == RESPONSAVEL_RECUSADO
+    assert _linhas() == antes
+    r = client.post(f"/users/{alvo}/resetar-senha", cookies=dono)
+    assert (r.status_code, r.json()) == (404, {"detail": "usuario nao encontrado"})
+
+
+def test_criar_escritorio_com_responsavel_inexistente_responde_igual_ao_invisivel(env):
+    client, _ = env
+    antes = _linhas()
+    r = _pedir_criacao(client, _login(client, "resp@test"), INEXISTENTE)
+    assert (r.status_code, r.json()) == RESPONSAVEL_RECUSADO
+    assert _linhas() == antes
+
+
+@pytest.mark.parametrize("novo", ["estranho", None])
+def test_trocar_o_responsavel_por_user_invisivel_ou_inexistente_e_recusado(env, novo):
+    client, ids = env
+    dono = _login(client, "resp@test")
+    antes = _consultar(client, ids["meu"], dono).json()
+    r = _editar(client, ids["meu"], dono, ids[novo] if novo else INEXISTENTE)
+    assert (r.status_code, r.json()) == RESPONSAVEL_RECUSADO
+    assert _consultar(client, ids["meu"], dono).json() == antes
+
+
+def test_trocar_o_responsavel_por_user_visivel(env):
+    client, ids = env
+    r = _editar(client, ids["meu"], _login(client, "resp@test"), ids["membro"])
+    assert r.status_code == 200
+    assert r.json()["escritorio"]["responsavel_id"] == ids["membro"]
+
+
+@pytest.mark.parametrize("legado", ["estranho", None])
+def test_responsavel_antigo_invisivel_ou_inexistente_continua_aceito_na_edicao(env, legado):
+    client, ids = env
+    atual = ids[legado] if legado else INEXISTENTE
+    with Session(database.engine) as s:
+        s.get(Escritorio, UUID(ids["meu"])).responsavel_id = UUID(atual)
+        s.commit()
+    r = _editar(client, ids["meu"], _login(client, "membro@test"), atual)
+    assert r.status_code == 200
+    assert (r.json()["escritorio"]["nome_fantasia"], r.json()["escritorio"]["responsavel_id"]) == ("Editado", atual)

@@ -2,7 +2,7 @@
 
 Fronteira de isolamento (ADR-0008): todo dado sensível (Processo, CadastroCliente,
 Reclamado, MovimentoProcessual) pertence a exatamente um Escritório.
-Cada Escritório pertence a exatamente um Admin criador.
+Cada Escritório tem um só Responsável; vários admins podem administrá-lo (Vínculo).
 """
 from datetime import datetime, timezone
 from enum import Enum

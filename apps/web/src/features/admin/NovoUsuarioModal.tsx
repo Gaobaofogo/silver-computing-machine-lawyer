@@ -17,7 +17,7 @@ import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
 import type { Vinculo } from '../../contexts/OfficeContext';
 import { validarSenhaPolitica } from '../../lib/validators';
-import type { ActiveOffice } from './activeOffice';
+import { OfficeName, type ActiveOffice } from './activeOffice';
 import { SenhaPolicyChecklist } from './SenhaPolicyChecklist';
 
 interface FormValues { login: string; nome: string; role: Vinculo['role']; password: string; oab_numero: string; oab_uf: string }
@@ -116,7 +116,7 @@ export const NovoUsuarioModal: React.FC<NovoUsuarioModalProps> = ({ office, onSu
               </>
             )}
           </div>
-          <p className="text-sm text-muted">O usuário será vinculado ao escritório {office.name ?? 'ativo'}.</p>
+          <p className="text-sm text-muted">O usuário será vinculado ao escritório <OfficeName office={office} />.</p>
           {apiError && <p role="alert" className="text-error text-sm">{apiError}</p>}
         </form>
       </FormProvider>

@@ -41,7 +41,7 @@ from apps.api.src.infra.database import (
     get_escritorio, list_vinculos_by_escritorio, list_vinculos_by_user,
     create_escritorio, escritorio_to_dict, vinculo_to_dict,
     list_escritorios, update_escritorio, delete_escritorio, set_escritorio_logo,
-    create_vinculo, get_user,
+    get_user,
     list_secoes_documento, update_secoes_documento, documento_escritorio_to_dict,
     list_logs_acesso, log_acesso_to_dict,
     get_painel,
@@ -49,7 +49,7 @@ from apps.api.src.infra.database import (
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import (
-    current_user, middleware_log, require_vinculo_role, require_role, require_vinculo,
+    current_admin_id, current_user, middleware_log, require_vinculo_role, require_role, require_vinculo,
     resolve_escritorio_ativo,
 )
 from apps.api.src.models.processo import Processo
@@ -62,13 +62,14 @@ from apps.api.src.services.auth import (
 from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import (
     EscritorioObrigatorio, LoginJaExiste, PapelAdminNaoPermitido, SenhaFraca,
-    create_user_with_vinculo, get_usuario_visivel, usuarios_visiveis,
+    create_user_with_vinculo,
 )
 from apps.api.src.services.vinculo import (
-    EscritorioNaoEncontrado, OabObrigatoria, UltimoVinculo, UsuarioNaoEncontrado, VinculoJaExiste,
-    VinculoNaoEncontrado, admin_administra_escritorio, create_vinculo_as_admin, delete_vinculo_as_admin,
-    escritorios_administrados, pode_ver_escritorio,
-    vincular_responsavel,
+    EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
+    VinculoJaExiste, VinculoNaoEncontrado, admin_administra_escritorio, check_responsavel,
+    create_vinculo_as_admin, delete_vinculo_as_admin,
+    escritorios_administrados, get_usuario_visivel, list_usuarios_visiveis, pode_ver_escritorio,
+    vincular_criador, vincular_responsavel,
 )
 from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
@@ -204,10 +205,10 @@ def _get_cliente_do_escritorio(db, cliente_uuid: UUID, user):
 # Escritório do caminho (ADR-0008 §5): quem não pode vê-lo recebe o mesmo 404 de um
 # inexistente, antes de qualquer leitura ou validação do corpo.
 def escritorio_administrado(
-    id: str, user=Depends(require_role("admin")), db: Session = Depends(get_db),
+    id: str, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
 ) -> Escritorio:
     """Dependency: Escritório do caminho que o admin administra, ou 404."""
-    if not admin_administra_escritorio(db, user["user_id"], id):
+    if not admin_administra_escritorio(db, admin_id, id):
         raise HTTPException(status_code=404, detail="escritorio nao encontrado")
     return get_escritorio(db, id)
 
@@ -581,11 +582,19 @@ def painel(user=Depends(current_user), db: Session = Depends(get_db)):
         numeros.pop("valor_ativo", None)
     return {"status": "ok", **numeros}
 
-# Rotas Escritório/Vínculo (ADR-0008) — admin global OU membro do escritório
+# Rotas Escritório/Vínculo (ADR-0008 §5) — o admin só alcança os Escritórios que administra;
+# os outros usuários só leem aqueles de que são membros
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])
-def criar_escritorio(payload: EscritorioSchema, db: Session = Depends(get_db)):
+def criar_escritorio(
+    payload: EscritorioSchema, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
+):
+    try:
+        check_responsavel(db, admin_id, payload.responsavel_id)
+    except ResponsavelNaoEncontrado as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     row = create_escritorio(db, payload)
     vincular_responsavel(db, row)
+    vincular_criador(db, row, admin_id)
     return {"status": "criado", "escritorio": {**escritorio_to_dict(row), "id": str(row.escritorio_id)}}
 
 @app.get("/escritorios/{id}")
@@ -603,14 +612,19 @@ def listar_vinculos_me(user=Depends(current_user), db: Session = Depends(get_db)
     return {"status": "listado", "vinculos": [vinculo_to_dict(r) for r in rows]}
 
 @app.get("/escritorios", dependencies=[Depends(require_role("admin"))])
-def listar_escritorios(user=Depends(current_user), db: Session = Depends(get_db)):
-    rows = list_escritorios(db, escritorios_administrados(user["user_id"]))
+def listar_escritorios(admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db)):
+    rows = list_escritorios(db, escritorios_administrados(admin_id))
     return {"status": "listado", "escritorios": [escritorio_to_dict(r) for r in rows]}
 
 @app.put("/escritorios/{id}")
 def atualizar_escritorio(
-    payload: EscritorioSchema, row: Escritorio = Depends(escritorio_administrado), db: Session = Depends(get_db),
+    payload: EscritorioSchema, row: Escritorio = Depends(escritorio_administrado),
+    admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
 ):
+    try:
+        check_responsavel(db, admin_id, payload.responsavel_id, atual=row.responsavel_id)
+    except ResponsavelNaoEncontrado as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     row = update_escritorio(db, row.escritorio_id, payload)
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
@@ -635,7 +649,7 @@ def deletar_escritorio(
 _STORAGE_DOWN = "armazenamento indisponivel"
 
 
-def _documento_do_escritorio(documento: str) -> DocumentoEscritorio:
+def documento_do_caminho(documento: str) -> DocumentoEscritorio:
     """Dependency: Documento do Escritório do caminho, ou 404."""
     doc = DocumentoEscritorio.from_slug(documento)
     if doc is None:
@@ -646,7 +660,7 @@ def _documento_do_escritorio(documento: str) -> DocumentoEscritorio:
 @app.get("/escritorios/{id}/documentos/{documento}")
 def consultar_documento_escritorio(
     escritorio: Escritorio = Depends(escritorio_administrado),
-    doc: DocumentoEscritorio = Depends(_documento_do_escritorio),
+    doc: DocumentoEscritorio = Depends(documento_do_caminho),
     db: Session = Depends(get_db),
 ):
     """Seções do Documento do Escritório (e o CONTRATADO, no Contrato), na ordem."""
@@ -657,7 +671,7 @@ def consultar_documento_escritorio(
 def atualizar_documento_escritorio(
     payload: DocumentoEscritorioSchema,
     escritorio: Escritorio = Depends(escritorio_administrado),
-    doc: DocumentoEscritorio = Depends(_documento_do_escritorio),
+    doc: DocumentoEscritorio = Depends(documento_do_caminho),
     db: Session = Depends(get_db),
 ):
     """Troca a lista inteira de Seções (e o CONTRATADO, no Contrato); devolve o estado salvo."""
@@ -728,11 +742,13 @@ def obter_logo_escritorio(
     )
 
 @app.post("/vinculos", status_code=201, dependencies=[Depends(require_role("admin"))])
-def criar_vinculo(payload: VinculoEscritorioSchema, user=Depends(current_user), db: Session = Depends(get_db)):
+def criar_vinculo(
+    payload: VinculoEscritorioSchema, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
+):
     """Regras em `services/vinculo.py::create_vinculo_as_admin`."""
     try:
         row = create_vinculo_as_admin(
-            db, user["user_id"], payload.user_id, payload.escritorio_id, payload.role
+            db, admin_id, payload.user_id, payload.escritorio_id, payload.role
         )
     except UsuarioNaoEncontrado:
         raise HTTPException(status_code=404, detail="usuario nao encontrado")
@@ -746,10 +762,10 @@ def criar_vinculo(payload: VinculoEscritorioSchema, user=Depends(current_user), 
     return {"status": "criado", "vinculo": vinculo_to_dict(row)}
 
 @app.delete("/vinculos/{id}", dependencies=[Depends(require_role("admin"))])
-def deletar_vinculo(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+def deletar_vinculo(id: str, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db)):
     """Regras em `services/vinculo.py::delete_vinculo_as_admin`."""
     try:
-        delete_vinculo_as_admin(db, user["user_id"], id)
+        delete_vinculo_as_admin(db, admin_id, id)
     except VinculoNaoEncontrado:
         # ADR-0008 §5: vínculo de escritório alheio responde como inexistente (anti-enumeração).
         raise HTTPException(status_code=404, detail="vinculo nao encontrado")
@@ -822,11 +838,11 @@ def me(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/users", status_code=201, response_model=UserCriadoOut,
           dependencies=[Depends(require_role("admin"))])
-def criar_usuario(payload: UserCreate, user=Depends(current_user), db: Session = Depends(get_db)):
+def criar_usuario(payload: UserCreate, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db)):
     """Cria o User (advogado ou assistente) e o Vínculo no Escritório no mesmo
     commit (regras em `services/usuario.py`)."""
     try:
-        criado = create_user_with_vinculo(db, payload, user["user_id"])
+        criado = create_user_with_vinculo(db, payload, admin_id)
     except SenhaFraca as exc:
         raise HTTPException(status_code=422, detail=exc.issues)
     except LoginJaExiste:
@@ -839,19 +855,21 @@ def criar_usuario(payload: UserCreate, user=Depends(current_user), db: Session =
     return UserCriadoOut.from_models(criado.user, criado.vinculo)
 
 @app.get("/users", dependencies=[Depends(require_role("admin"))])
-def listar_usuarios(user=Depends(current_user), db: Session = Depends(get_db)):
-    """Só os Users que o admin pode ver (`services/usuario.py::usuarios_visiveis`)."""
-    rows = db.exec(usuarios_visiveis(UUID(user["user_id"])).order_by(_UserModel.login)).all()
+def listar_usuarios(admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db)):
+    """Só os Users que o admin pode ver (`services/vinculo.py::usuarios_visiveis`)."""
+    rows = list_usuarios_visiveis(db, admin_id)
     return {"users": [
         UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
         for row in rows
     ]}
 
-def _usuario_visivel(id: str, user=Depends(current_user), db: Session = Depends(get_db)) -> _UserModel:
+def _usuario_visivel(
+    id: str, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
+) -> _UserModel:
     """User do path que o admin pode ver. ADR-0008 §5: os outros respondem como
     inexistentes (anti-enumeração)."""
     try:
-        row = get_usuario_visivel(db, UUID(user["user_id"]), UUID(id))
+        row = get_usuario_visivel(db, admin_id, UUID(id))
     except ValueError:
         row = None
     if row is None:

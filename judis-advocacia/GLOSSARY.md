@@ -20,7 +20,7 @@ O `JudisAdvocacia` é operado por profissionais autorizados autenticados via JWT
 |---|---|---|---|
 | <b>Advogado</b> | `advogado` | Desktop / notebook; frequência alta (múltiplos processos por dia) | Criar, editar, consultar processos; acessar CPF completo; decidir sobre movimentações. |
 | <b>Assistente</b> | `assistente` | Desktop / tablet; frequência média | Consultar processos; visualizar CPF pseudonimizado; registrar observações; **não pode alterar nem cadastrar `valorCausa`**. |
-| <b>Administrador</b> | `admin` | Desktop; frequência baixa | Auditar logs de acesso; configurar roles; acessar todos os dados. |
+| <b>Administrador</b> | `admin` | Desktop; frequência baixa | Auditar logs de acesso; configurar roles; acessar os dados dos Escritórios que administra (é o Responsável ou tem Vínculo; ADR-0008). |
 
 > Observação: `Advogado` acumula capacidades de `Assistente`; a separação exata de permissões por endpoint fica no middleware FastAPI, não no modelo de domínio. A restrição de domínio para `Assistente` é: não pode alterar nem cadastrar o atributo `valorCausa` do agregado `Processo`. Esta regra é refletida como uma restrição de aplicação, mas está registrada no domínio como uma limitação funcional da persona.
 
@@ -32,7 +32,7 @@ flowchart TB
         direction TB
         advogado(["👔 <b>Advogado</b><br/><small>Cria, edita, consulta completo; CPF claro</small>"])
         assistente(["🧑‍💻 <b>Assistente</b><br/><small>Consulta; CPF mascarado; observações</small>"])
-        admin(["🛡️ <b>Admin</b><br/><small>Audita logs; gerencia roles; visão global</small>"])
+        admin(["🛡️ <b>Admin</b><br/><small>Audita logs; gerencia roles; vê os Escritórios que administra</small>"])
     end
 
     subgraph sistema["JudisAdvocacia"]
@@ -250,9 +250,9 @@ classDiagram
 ## 6.1 Escritório como fronteira de tenant (multi-tenancy)
 
 - **Escritório** é a **entidade raiz** do novo agrupamento de domínio. Todo dado sensível (`Processo`, `CadastroCliente`, `Reclamado`, `MovimentoProcessual`) pertence a exatamente um Escritório.
-- **Admin** é uma **persona global** que administra N escritórios; cada Escritório pertence a exatamente um Admin criador.
-- **Admin** vê apenas os dados dos escritórios que administra (Q18-a), isto é, aqueles de que é o Responsável ou em que tem **Vínculo**, e apenas os Users com Vínculo em algum deles, mais a si mesmo (ADR-0008 §5, emenda de 2026-12-28).
-- **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação. Todo User `advogado` ou `assistente` tem sempre **ao menos um** Vínculo: nasce vinculado ao Escritório ativo do admin que o cria, e o último Vínculo não pode ser removido (o admin desativa o User). Admins globais são criados só no servidor, com `scripts/manage.py create-admin`. Um User que ficou sem Vínculo é recuperado no servidor com `scripts/manage.py link-user --login <login> --escritorio <escritorio_id> --papel <advogado|assistente>`, que segue as regras da API (**Oab** para `advogado`, sem Vínculo repetido).
+- **Admin** é uma **persona global** que administra N escritórios; cada Escritório tem exatamente um **Responsável** e pode ter **vários Admins** que o administram, cada um por Vínculo. Ao criar um Escritório, o Responsável e, se for outro, o Admin que o criou ganham Vínculo nele: `advogado` com **Oab** completa, senão `assistente`.
+- **Admin** vê apenas os dados dos escritórios que administra (Q18-a), isto é, aqueles de que é o Responsável ou em que tem **Vínculo**, e apenas os Users com Vínculo em algum deles, mais a si mesmo (ADR-0008 §5, emenda de 2026-12-28). Só pode vincular a um Escritório os Users que vê.
+- **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação. Todo User `advogado` ou `assistente` tem sempre **ao menos um** Vínculo: nasce vinculado ao Escritório ativo do admin que o cria, e o último Vínculo não pode ser removido (o admin desativa o User). Vínculo de Escritório já excluído não conta. Admins globais são criados só no servidor, com `scripts/manage.py create-admin`. Um User que ficou sem Vínculo é recuperado no servidor com `scripts/manage.py link-user --login <login> --escritorio <escritorio_id> --papel <advogado|assistente>`, que segue as regras da API (**Oab** para `advogado`, sem Vínculo repetido).
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9). A **Oab principal** é a impressa nos documentos; as **Oabs suplementares** servem à busca de Publicações. Só o admin as edita.
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
 - **Partes** é o nome da tela que reúne os **Clientes** e os **Reclamados** de um Escritório, cada um na sua aba. É só um nome de tela: não é entidade, e Cliente e Reclamado continuam cadastros separados.
@@ -279,7 +279,7 @@ As **Seções** e o `contratado` são **texto formatado** sem cifra (texto padr�
 | `endereco` | String | 1 | 3..200 | Endereço. Timbre dos relatórios. |
 | `telefone` | String | 0..1 | 8..20 | Telefone. Timbre dos relatórios. |
 | `email` | String | 0..1 | 5..120 | E-mail. Timbre dos relatórios. |
-| `responsavelId` | UUID | 1 | — | Admin criador/responsável pelo Escritório. |
+| `responsavelId` | UUID | 1 | — | Responsável pelo Escritório: um só, não necessariamente o Admin que o criou nem o único que o administra (seção 6.1). |
 | `logo` | Imagem | 0..1 | PNG ou JPEG, ≤ 2 MB | **Logo** do Escritório: timbre de todos os relatórios. Guardado no armazenamento de objetos (ADR-0013) sob a chave `escritorios/<escritorioId>/logo` (o banco guarda só a chave); a API o serve só a membros do Escritório e ao admin. Enviado, substituído e removido pelo admin no formulário do Escritório. |
 | `contratado` | Texto formatado | 0..1 | — | **Contrato por Cliente**: corpo de "CONTRATADO" (qualificação do Contratado). |
 | `secoes` | Seção | 0..50 por Documento | título ≤ 200 | Lista ordenada de **Seções** de cada **Documento do Escritório** (Declaração de Hipossuficiência, Procuração por Cliente, Contrato por Cliente). |

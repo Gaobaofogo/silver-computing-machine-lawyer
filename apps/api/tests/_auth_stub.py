@@ -1,6 +1,6 @@
 """Helpers para testes de rotas — seed de admin + vínculo real (ADR-0008 v. a).
 
-O stub não inventa `escritorio_id`: ele persiste o Escritório e o
+O stub não inventa `escritorio_id`: ele persiste o User admin, o Escritório e o
 VinculoEscritorio no banco em memória, no mesmo padrão da rotina de login real.
 """
 from uuid import UUID
@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 
 from apps.api.src.auth.dependencies import current_user
 from apps.api.src.main import app
+from apps.api.src.models.auth import Role, User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.vinculo import VinculoEscritorio
 
@@ -28,6 +29,10 @@ def _seed_vinculo():
     from apps.api.src.infra import database
 
     with Session(database.engine) as s:
+        if s.get(User, UUID(_ADMIN_USER_ID)) is None:
+            # Login próprio: há testes que criam o seu `admin@test`.
+            s.add(User(user_id=UUID(_ADMIN_USER_ID), login="admin-stub@test", nome=_ADMIN["nome"],
+                       senha_hash="$2b$12$" + "x" * 53, role=Role.ADMIN))
         esc = s.get(Escritorio, UUID(TEST_ESCRITORIO_ID))
         if esc is None:
             esc = Escritorio(

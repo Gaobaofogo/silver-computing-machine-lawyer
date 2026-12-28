@@ -79,10 +79,13 @@ def test_consultar_escritorio_com_schema_desatualizado_nao_responde_404():
 # Responsável ganha Vínculo no Escritório que acabou de ser criado: sem ele, o
 # Escritório nunca aparece no seletor (ADR-0008 §6) e não há como vinculá-lo pela UI.
 def _criar_user(oab: bool):
-    from uuid import uuid4
+    """Admin que o admin do stub vê: tem Vínculo no Escritório dele."""
+    from uuid import UUID, uuid4
     from sqlmodel import Session
     from apps.api.src.infra import database
     from apps.api.src.models.auth import User
+    from apps.api.src.models.vinculo import VinculoEscritorio
+    from apps.api.tests._auth_stub import TEST_ESCRITORIO_ID
 
     with Session(database.engine) as s:
         u = User(
@@ -90,6 +93,8 @@ def _criar_user(oab: bool):
             oab_numero="12345" if oab else None, oab_uf="RN" if oab else None,
         )
         s.add(u)
+        s.flush()
+        s.add(VinculoEscritorio(user_id=u.user_id, escritorio_id=UUID(TEST_ESCRITORIO_ID), role="assistente"))
         s.commit()
         s.refresh(u)
         return str(u.user_id)

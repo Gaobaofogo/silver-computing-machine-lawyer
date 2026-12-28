@@ -1,11 +1,7 @@
-"""Usuários: quem o admin pode ver e a criação com Vínculo (`POST /users`).
+"""Usuários: criação com Vínculo (`POST /users`).
 
-Visibilidade (ADR-0008 §5, spec docs/specs/usuarios-e-escritorios-do-admin.md):
-o admin vê os Users com Vínculo num Escritório que administra, mais a si mesmo
-(`usuarios_visiveis`, a consulta; `get_usuario_visivel`, a checagem de um só).
-Fora dela o User conta como inexistente.
-
-Criação (mesma spec; a rota só mapeia as exceções para HTTP):
+Regras (spec docs/specs/usuarios-e-escritorios-do-admin.md; a rota só mapeia as
+exceções para HTTP). Quem o admin pode ver está em `services/vinculo.py::usuarios_visiveis`.
 - advogado e assistente têm sempre ao menos um Vínculo (glossário): `escritorio_id`
   é obrigatório;
 - papel admin não entra por aqui: só `scripts/manage.py create-admin` cria admins;
@@ -19,9 +15,8 @@ Criação (mesma spec; a rota só mapeia as exceções para HTTP):
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from apps.api.src.models.auth import Role, User
 from apps.api.src.models.vinculo import VinculoEscritorio
@@ -29,7 +24,6 @@ from apps.api.src.schemas.user import UserCreate
 from apps.api.src.services.auth import get_user_by_login, new_user, password_policy
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, admin_administra_escritorio, check_papel_permitido,
-    escritorios_administrados,
 )
 
 
@@ -51,26 +45,13 @@ class EscritorioObrigatorio(ValueError):
     pass
 
 
-def usuarios_visiveis(admin_id: UUID):
-    """Select dos Users que o admin pode ver."""
-    vinculados = select(VinculoEscritorio.user_id).where(
-        VinculoEscritorio.escritorio_id.in_(escritorios_administrados(admin_id))
-    )
-    return select(User).where(or_(User.user_id == admin_id, User.user_id.in_(vinculados)))
-
-
-def get_usuario_visivel(session: Session, admin_id: UUID, user_id: UUID) -> User | None:
-    """O User, se o admin pode vê-lo; senão `None`, igual a um id desconhecido."""
-    return session.exec(usuarios_visiveis(admin_id).where(User.user_id == user_id)).first()
-
-
 @dataclass
 class UserCriado:
     user: User
     vinculo: VinculoEscritorio
 
 
-def create_user_with_vinculo(session: Session, data: UserCreate, admin_id) -> UserCriado:
+def create_user_with_vinculo(session: Session, data: UserCreate, admin_id: UUID) -> UserCriado:
     role = Role(data.role)
     if role == Role.ADMIN:
         raise PapelAdminNaoPermitido("papel admin so pode ser criado por create-admin")
@@ -93,9 +74,9 @@ def create_user_with_vinculo(session: Session, data: UserCreate, admin_id) -> Us
     session.add(vinculo)
     try:
         session.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         session.rollback()
-        raise LoginJaExiste()
+        raise LoginJaExiste() from exc
     session.refresh(user)
     session.refresh(vinculo)
     return UserCriado(user=user, vinculo=vinculo)
