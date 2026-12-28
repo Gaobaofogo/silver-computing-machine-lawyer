@@ -25,6 +25,7 @@ from uuid import UUID
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
+from sqlmodel.sql.expression import SelectOfScalar
 
 from apps.api.src.infra.database import (
     delete_vinculo, get_vinculo, get_vinculo_by_user_escritorio, list_vinculos_by_user,
@@ -65,20 +66,19 @@ def _uuid(valor) -> UUID | None:
         return None
 
 
-def escritorios_administrados(admin_id):
+def escritorios_administrados(admin_id: UUID) -> SelectOfScalar[UUID]:
     """Select dos ids dos Escritórios em que o admin é o responsável ou tem Vínculo.
 
     Única definição da regra de posse: compõe-se em outras consultas
     (`Escritorio.escritorio_id.in_(escritorios_administrados(admin_id))`).
     """
-    uid = _uuid(admin_id)
-    com_vinculo = select(VinculoEscritorio.escritorio_id).where(VinculoEscritorio.user_id == uid)
+    com_vinculo = select(VinculoEscritorio.escritorio_id).where(VinculoEscritorio.user_id == admin_id)
     return select(Escritorio.escritorio_id).where(
-        or_(Escritorio.responsavel_id == uid, Escritorio.escritorio_id.in_(com_vinculo))
+        or_(Escritorio.responsavel_id == admin_id, Escritorio.escritorio_id.in_(com_vinculo))
     )
 
 
-def admin_administra_escritorio(session: Session, admin_id, escritorio_id) -> bool:
+def admin_administra_escritorio(session: Session, admin_id: UUID, escritorio_id) -> bool:
     """O Escritório existe e o admin é o responsável ou tem Vínculo nele."""
     administrado = escritorios_administrados(admin_id).where(Escritorio.escritorio_id == _uuid(escritorio_id))
     return session.exec(administrado).first() is not None
@@ -87,7 +87,7 @@ def admin_administra_escritorio(session: Session, admin_id, escritorio_id) -> bo
 def pode_ver_escritorio(session: Session, user: dict, escritorio_id) -> bool:
     """Ler o Escritório, o logo e os Vínculos: admin segue a regra de posse; os demais só como membro."""
     if user["role"] == "admin":
-        return admin_administra_escritorio(session, user["user_id"], escritorio_id)
+        return admin_administra_escritorio(session, UUID(user["user_id"]), escritorio_id)
     return get_vinculo_by_user_escritorio(session, user["user_id"], escritorio_id) is not None
 
 
@@ -104,14 +104,14 @@ def create_vinculo_checked(session: Session, user: User, escritorio_id, papel: s
     session.add(vin)
     try:
         session.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         session.rollback()
-        raise VinculoJaExiste()
+        raise VinculoJaExiste() from exc
     session.refresh(vin)
     return vin
 
 
-def create_vinculo_as_admin(session: Session, admin_id, user_id, escritorio_id, papel: str) -> VinculoEscritorio:
+def create_vinculo_as_admin(session: Session, admin_id: UUID, user_id, escritorio_id, papel: str) -> VinculoEscritorio:
     """`POST /vinculos`: User existe → admin administra o Escritório → OAB → duplicado."""
     alvo = session.get(User, user_id)
     if alvo is None:
@@ -121,7 +121,7 @@ def create_vinculo_as_admin(session: Session, admin_id, user_id, escritorio_id, 
     return create_vinculo_checked(session, alvo, escritorio_id, papel)
 
 
-def delete_vinculo_as_admin(session: Session, admin_id, vinculo_id) -> None:
+def delete_vinculo_as_admin(session: Session, admin_id: UUID, vinculo_id) -> None:
     """`DELETE /vinculos/{id}`: admin administra o Escritório → não é o último Vínculo → remove.
 
     O admin global é a exceção: o papel dele não depende de Vínculo.

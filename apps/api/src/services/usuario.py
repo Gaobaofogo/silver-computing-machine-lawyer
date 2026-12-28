@@ -2,7 +2,8 @@
 
 Visibilidade (ADR-0008 §5, spec docs/specs/usuarios-e-escritorios-do-admin.md):
 o admin vê os Users com Vínculo num Escritório que administra, mais a si mesmo
-(`usuarios_visiveis`, a consulta; `get_usuario_visivel`, a checagem de um só).
+(`usuarios_visiveis`, a consulta; `list_usuarios_visiveis`, a lista;
+`get_usuario_visivel`, a checagem de um só).
 Fora dela o User conta como inexistente.
 
 Criação (mesma spec; a rota só mapeia as exceções para HTTP):
@@ -22,6 +23,7 @@ from uuid import UUID
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
+from sqlmodel.sql.expression import SelectOfScalar
 
 from apps.api.src.models.auth import Role, User
 from apps.api.src.models.vinculo import VinculoEscritorio
@@ -51,12 +53,17 @@ class EscritorioObrigatorio(ValueError):
     pass
 
 
-def usuarios_visiveis(admin_id: UUID):
+def usuarios_visiveis(admin_id: UUID) -> SelectOfScalar[User]:
     """Select dos Users que o admin pode ver."""
     vinculados = select(VinculoEscritorio.user_id).where(
         VinculoEscritorio.escritorio_id.in_(escritorios_administrados(admin_id))
     )
     return select(User).where(or_(User.user_id == admin_id, User.user_id.in_(vinculados)))
+
+
+def list_usuarios_visiveis(session: Session, admin_id: UUID) -> list[User]:
+    """Os Users que o admin pode ver, por login."""
+    return list(session.exec(usuarios_visiveis(admin_id).order_by(User.login)))
 
 
 def get_usuario_visivel(session: Session, admin_id: UUID, user_id: UUID) -> User | None:
@@ -70,7 +77,7 @@ class UserCriado:
     vinculo: VinculoEscritorio
 
 
-def create_user_with_vinculo(session: Session, data: UserCreate, admin_id) -> UserCriado:
+def create_user_with_vinculo(session: Session, data: UserCreate, admin_id: UUID) -> UserCriado:
     role = Role(data.role)
     if role == Role.ADMIN:
         raise PapelAdminNaoPermitido("papel admin so pode ser criado por create-admin")
@@ -93,9 +100,9 @@ def create_user_with_vinculo(session: Session, data: UserCreate, admin_id) -> Us
     session.add(vinculo)
     try:
         session.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         session.rollback()
-        raise LoginJaExiste()
+        raise LoginJaExiste() from exc
     session.refresh(user)
     session.refresh(vinculo)
     return UserCriado(user=user, vinculo=vinculo)
