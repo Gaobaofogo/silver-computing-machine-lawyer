@@ -167,7 +167,7 @@ curl -b "access_token=<jwt>" -o processo.pdf "http://localhost:8000/reports/proc
 - **ReportLab Documentation**: https://libreportlab.readthedocs.io/
 - **Padrão técnico**: este documento é a fonte canônica de geração de relatórios (ver Seção 13 de `docs/backend-patterns.md`, que mantém apenas um ponteiro para cá).
 - **Vocabulário de domínio**: `GLOSSARY.md` — `Cliente`, `Processo`, `Reclamado`, `Area`, `Rito`, `EstadoCivil`.
-- **Isolamento tenant**: `docs/adr/...` — regras de `_tenant_matches` e `_membro_ou_admin`.
+- **Isolamento tenant**: `docs/adr/...` — regras de `_tenant_matches` e `escritorio_visivel`.
 
 ---
 

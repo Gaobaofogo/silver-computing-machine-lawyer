@@ -4,7 +4,8 @@ Regra única de posse (ADR-0008 §5, spec docs/specs/vinculos-escritorio-atual.m
 o admin administra um Escritório quando é o responsável ou tem Vínculo nele
 (`escritorios_administrados`, a consulta; `admin_administra_escritorio`, a
 checagem de um só). Vale para `POST /users`, `POST /vinculos`,
-`DELETE /vinculos/{id}` e `GET /vinculos/escritorio/{id}` (admin); fora dela o
+`DELETE /vinculos/{id}`, `GET /vinculos/escritorio/{id}` (admin) e as rotas de
+`/escritorios` (spec docs/specs/usuarios-e-escritorios-do-admin.md); fora dela o
 Escritório conta como inexistente.
 
 Guarda de criação: vínculo com papel `advogado` exige `oab_numero` e `oab_uf`
@@ -69,8 +70,8 @@ def admin_administra_escritorio(session: Session, admin_id, escritorio_id) -> bo
     return session.exec(administrado).first() is not None
 
 
-def pode_listar_vinculos_escritorio(session: Session, user: dict, escritorio_id) -> bool:
-    """`GET /vinculos/escritorio/{id}`: admin segue a regra de posse; os demais só como membro."""
+def pode_ver_escritorio(session: Session, user: dict, escritorio_id) -> bool:
+    """Ler o Escritório, o logo e os Vínculos: admin segue a regra de posse; os demais só como membro."""
     if user["role"] == "admin":
         return admin_administra_escritorio(session, user["user_id"], escritorio_id)
     return get_vinculo_by_user_escritorio(session, user["user_id"], escritorio_id) is not None
