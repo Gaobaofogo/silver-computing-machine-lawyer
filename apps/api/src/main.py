@@ -60,7 +60,9 @@ from apps.api.src.services.auth import (
     password_policy, create_user,
 )
 from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
-from apps.api.src.services.usuario import LoginJaExiste, SenhaFraca, create_user_with_vinculo
+from apps.api.src.services.usuario import (
+    LoginJaExiste, SenhaFraca, create_user_with_vinculo, get_usuario_visivel, usuarios_visiveis,
+)
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, UsuarioNaoEncontrado, VinculoJaExiste,
     admin_administra_escritorio, create_vinculo_as_admin, pode_listar_vinculos_escritorio,
@@ -836,12 +838,25 @@ def criar_usuario(payload: UserCreate, user=Depends(current_user), db: Session =
     return UserCriadoOut.from_models(criado.user, criado.vinculo)
 
 @app.get("/users", dependencies=[Depends(require_role("admin"))])
-def listar_usuarios(db: Session = Depends(get_db)):
-    rows = db.exec(select(_UserModel).order_by(_UserModel.login)).all()
+def listar_usuarios(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Só os Users que o admin pode ver (`services/usuario.py::usuarios_visiveis`)."""
+    rows = db.exec(usuarios_visiveis(UUID(user["user_id"])).order_by(_UserModel.login)).all()
     return {"users": [
         UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
         for row in rows
     ]}
+
+def _usuario_visivel(id: str, user=Depends(current_user), db: Session = Depends(get_db)) -> _UserModel:
+    """User do path que o admin pode ver. ADR-0008 §5: os outros respondem como
+    inexistentes (anti-enumeração)."""
+    try:
+        row = get_usuario_visivel(db, UUID(user["user_id"]), UUID(id))
+    except ValueError:
+        row = None
+    if row is None:
+        raise HTTPException(status_code=404, detail="usuario nao encontrado")
+    return row
+
 
 def _gerar_senha_temporaria() -> str:
     """Senha temporária que sempre passa por password_policy (ADR-0006 §5)."""
@@ -852,16 +867,9 @@ def _gerar_senha_temporaria() -> str:
 
 
 @app.patch("/users/{id}/desativar", dependencies=[Depends(require_role("admin"))])
-def desativar_usuario(id: str, db: Session = Depends(get_db)):
+def desativar_usuario(row: _UserModel = Depends(_usuario_visivel), db: Session = Depends(get_db)):
     """Desativa usuário (ativo=false; nunca DELETE físico). Bloqueia a desativação
     do último admin ativo (409) — inclusive auto-desativação — para evitar lockout."""
-    try:
-        uid = UUID(id)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="usuario nao encontrado")
-    row = db.get(_UserModel, uid)
-    if row is None:
-        raise HTTPException(status_code=404, detail="usuario nao encontrado")
     if row.role == UserRole.ADMIN and row.ativo:
         outros = db.exec(
             select(_UserModel).where(_UserModel.role == UserRole.ADMIN, _UserModel.ativo.is_(True))
@@ -875,15 +883,8 @@ def desativar_usuario(id: str, db: Session = Depends(get_db)):
 
 
 @app.post("/users/{id}/resetar-senha", dependencies=[Depends(require_role("admin"))])
-def resetar_senha_usuario(id: str, db: Session = Depends(get_db)):
+def resetar_senha_usuario(row: _UserModel = Depends(_usuario_visivel), db: Session = Depends(get_db)):
     """Redefine senha com temporária válida pela policy; senha retornada uma única vez."""
-    try:
-        uid = UUID(id)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="usuario nao encontrado")
-    row = db.get(_UserModel, uid)
-    if row is None:
-        raise HTTPException(status_code=404, detail="usuario nao encontrado")
     temp = _gerar_senha_temporaria()
     row.senha_hash = hash_password(temp)
     db.commit()

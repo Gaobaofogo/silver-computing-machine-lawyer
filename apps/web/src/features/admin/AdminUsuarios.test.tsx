@@ -684,6 +684,16 @@ describe('AdminUsuarios', () => {
         expect(await screen.findByText('inicio-page')).toBeInTheDocument();
       });
 
+      test('Sem vínculo mostra quem é de outro escritório meu e não está no ativo', async () => {
+        // Cleo está na lista por ter Vínculo em outro Escritório do admin, não no ativo.
+        vinculosNoServidor = [VINCULO_BOB, { ...VINCULO_CLEO, escritorio_id: 'esc-b' }];
+        renderIt('/admin/usuarios?vinculo=sem');
+        await waitFor(() => expect(nomes()).toEqual(['Ana Admin', 'Cleo Lima']));
+        const cleo = await linha('Cleo Lima');
+        expect(within(cleo).getByText('Sem vínculo')).toBeInTheDocument();
+        expect(within(cleo).getByRole('button', { name: 'Vincular' })).toBeInTheDocument();
+      });
+
       test('combina com a busca, e Limpar filtros esvazia os dois', async () => {
         renderIt('/admin/usuarios?vinculo=vinculados&busca=cleo&page=2');
         fireEvent.change(screen.getByLabelText('Filtrar usuários'), { target: { value: 'b' } });

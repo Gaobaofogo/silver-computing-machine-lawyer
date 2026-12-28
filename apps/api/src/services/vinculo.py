@@ -4,7 +4,8 @@ Regra única de posse (ADR-0008 §5, spec docs/specs/vinculos-escritorio-atual.m
 o admin administra um Escritório quando é o responsável ou tem Vínculo nele
 (`escritorios_administrados`, a consulta; `admin_administra_escritorio`, a
 checagem de um só). Vale para `POST /users`, `POST /vinculos`,
-`DELETE /vinculos/{id}` e `GET /vinculos/escritorio/{id}` (admin); fora dela o
+`DELETE /vinculos/{id}`, `GET /vinculos/escritorio/{id}` (admin) e para os Users que
+o admin vê (`services/usuario.py::usuarios_visiveis`); fora dela o
 Escritório conta como inexistente.
 
 Guarda de criação: vínculo com papel `advogado` exige `oab_numero` e `oab_uf`

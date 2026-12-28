@@ -102,7 +102,7 @@ Racional:
 
 Rotas `POST /vinculos`, `DELETE /vinculos/{id}` e `GET /vinculos/escritorio/{id}`
 (spec `docs/specs/vinculos-escritorio-atual.md`). Regra única de posse
-(ADR-0008 §5, `services/vinculo.py::admin_administra_escritorio`): o admin
+(ADR-0008 §5, `services/vinculo.py::escritorios_administrados`): o admin
 administra um Escritório quando é o responsável **ou** tem Vínculo nele. Fora
 dela o Escritório responde como inexistente (anti-enumeração).
 
@@ -147,6 +147,21 @@ abaixo não grava nem um nem outro.
 
 O papel `admin` nunca recebe Vínculo: `escritorio_id` é ignorado e nenhum dos
 erros de escritório/OAB acima se aplica.
+
+## Usuários (lista e ações)
+
+Rotas `GET /users`, `PATCH /users/{id}/desativar` e `POST /users/{id}/resetar-senha`
+(só admin; spec `docs/specs/usuarios-e-escritorios-do-admin.md`). O admin vê os
+Users com Vínculo num Escritório que administra (regra única de posse, ver
+Vínculos), mais a si mesmo (ADR-0008 §5, `services/usuario.py::usuarios_visiveis`).
+`GET /users` devolve só esses; as duas ações conferem a visibilidade antes de
+qualquer outra regra.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
+| 404 | `usuario nao encontrado` | `id` inexistente, malformado **ou** de um User que o admin não pode ver | Anti-enumeração: User alheio responde como inexistente |
+| 409 | `ultimo admin ativo nao pode ser desativado` | Só em desativar: o User é o último admin ativo | Conflito com o estado atual do recurso |
 
 ## Relatórios (Procuração por Cliente)
 

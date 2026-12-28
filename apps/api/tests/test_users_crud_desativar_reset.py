@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, create_engine
+from sqlmodel import Session, create_engine, select
 
 from apps.api.src.main import app
 from apps.api.src.infra import database
@@ -105,9 +105,11 @@ def test_desativar_ultimo_admin_ativo_409(client):
 
 def test_desativar_admin_com_outro_admin_ativo_ok(client):
     cookie = _login(client, "admin@test")
-    r = client.post("/users", cookies={"access_token": cookie},
-                    json={"login": "admin2@test", "nome": "Admin Dois", "role": "admin", "password": NEW_PW})
-    assert r.status_code == 201
+    with Session(database.engine) as s:
+        adm2 = create_user(s, "admin2@test", "Admin Dois", Role.ADMIN, NEW_PW)
+        esc = s.exec(select(Escritorio)).one()
+        s.add(VinculoEscritorio(user_id=adm2.user_id, escritorio_id=esc.escritorio_id, role="assistente"))
+        s.commit()
     uid2 = _id_from_db("admin2@test")
     r2 = client.patch(f"/users/{uid2}/desativar", cookies={"access_token": cookie})
     assert r2.status_code == 200

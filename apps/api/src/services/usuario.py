@@ -1,8 +1,11 @@
-"""Criação de User com Vínculo opcional no Escritório atual (`POST /users`).
+"""Usuários: quem o admin pode ver e a criação com Vínculo opcional (`POST /users`).
 
-Spec: docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md.
+Visibilidade (ADR-0008 §5, spec docs/specs/usuarios-e-escritorios-do-admin.md):
+o admin vê os Users com Vínculo num Escritório que administra, mais a si mesmo
+(`usuarios_visiveis`, a consulta; `get_usuario_visivel`, a checagem de um só).
+Fora dela o User conta como inexistente.
 
-Regras (a rota só mapeia as exceções para HTTP):
+Criação (spec docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md; a rota só mapeia as exceções para HTTP):
 - senha segue `password_policy`; login é único;
 - o admin global nunca recebe Vínculo (glossário): `escritorio_id` é ignorado;
 - ADR-0008 §5: o admin que cria só vincula a um Escritório que administra
@@ -12,9 +15,11 @@ Regras (a rota só mapeia as exceções para HTTP):
 - User e Vínculo são gravados no mesmo commit: falha em um não grava o outro.
 """
 from dataclasses import dataclass
+from uuid import UUID
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from apps.api.src.models.auth import Role, User
 from apps.api.src.models.vinculo import VinculoEscritorio
@@ -22,6 +27,7 @@ from apps.api.src.schemas.user import UserCreate
 from apps.api.src.services.auth import get_user_by_login, new_user, password_policy
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, admin_administra_escritorio, check_papel_permitido,
+    escritorios_administrados,
 )
 
 
@@ -33,6 +39,19 @@ class SenhaFraca(ValueError):
 
 class LoginJaExiste(Exception):
     pass
+
+
+def usuarios_visiveis(admin_id: UUID):
+    """Select dos Users que o admin pode ver."""
+    vinculados = select(VinculoEscritorio.user_id).where(
+        VinculoEscritorio.escritorio_id.in_(escritorios_administrados(admin_id))
+    )
+    return select(User).where(or_(User.user_id == admin_id, User.user_id.in_(vinculados)))
+
+
+def get_usuario_visivel(session: Session, admin_id: UUID, user_id: UUID) -> User | None:
+    """O User, se o admin pode vê-lo; senão `None`, igual a um id desconhecido."""
+    return session.exec(usuarios_visiveis(admin_id).where(User.user_id == user_id)).first()
 
 
 @dataclass
