@@ -3,7 +3,9 @@
 
 Comandos:
   create-admin   Cria/atualiza o primeiro usuário admin via env ADMIN_LOGIN/ADMIN_PASSWORD
-                 e cria/associa o Escritório "Escritório Principal"."""
+                 e cria/associa o Escritório "Escritório Principal".
+  link-user      Vincula um User (pelo login) a um Escritório, com as mesmas regras da API
+                 (OAB para advogado, sem Vínculo repetido). Recupera quem ficou sem Vínculo."""
 import argparse
 import os
 import sys
@@ -122,14 +124,52 @@ def cmd_create_admin(args):
     return 0
 
 
+def cmd_link_user(args):
+    from apps.api.src.infra.database import get_escritorio
+    from apps.api.src.services.auth import get_user_by_login
+    from apps.api.src.services.vinculo import OabObrigatoria, VinculoJaExiste, create_vinculo_checked
+    from sqlmodel import Session
+
+    engine = _connect()
+    _all_models()
+    with Session(engine) as s:
+        user = get_user_by_login(s, args.login)
+        if user is None:
+            print(f"usuario nao encontrado (login={args.login})")
+            return 1
+        escritorio = get_escritorio(s, args.escritorio)
+        if escritorio is None:
+            print(f"escritorio nao encontrado (id={args.escritorio})")
+            return 1
+        try:
+            vinculo = create_vinculo_checked(s, user, escritorio.escritorio_id, args.papel)
+        except OabObrigatoria as exc:
+            print(exc)
+            return 1
+        except VinculoJaExiste:
+            print("vinculo ja existe")
+            return 1
+        print(
+            f"Vínculo criado (id={vinculo.vinculo_id}): login={user.login} user_id={vinculo.user_id} "
+            f"escritorio_id={vinculo.escritorio_id} papel={vinculo.role}"
+        )
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(prog="manage.py", description="Utilitário administrativo")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("create-admin", help="Cria o primeiro user admin e o Escritório Principal")
+    link_user = sub.add_parser("link-user", help="Vincula um User existente a um Escritório")
+    link_user.add_argument("--login", required=True, help="login do User")
+    link_user.add_argument("--escritorio", required=True, metavar="ESCRITORIO_ID", help="id do Escritório")
+    link_user.add_argument("--papel", required=True, choices=["advogado", "assistente"])
 
     args = parser.parse_args()
     if args.command == "create-admin":
         sys.exit(cmd_create_admin(args))
+    elif args.command == "link-user":
+        sys.exit(cmd_link_user(args))
     else:
         parser.print_help()
         sys.exit(0)

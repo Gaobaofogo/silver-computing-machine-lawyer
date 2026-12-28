@@ -252,7 +252,7 @@ classDiagram
 - **Escritório** é a **entidade raiz** do novo agrupamento de domínio. Todo dado sensível (`Processo`, `CadastroCliente`, `Reclamado`, `MovimentoProcessual`) pertence a exatamente um Escritório.
 - **Admin** é uma **persona global** que administra N escritórios; cada Escritório pertence a exatamente um Admin criador.
 - **Admin** vê apenas os dados dos escritórios que administra (Q18-a).
-- **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação.
+- **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação. Um User que ficou sem Vínculo é recuperado no servidor com `scripts/manage.py link-user --login <login> --escritorio <escritorio_id> --papel <advogado|assistente>`, que segue as regras da API (**Oab** para `advogado`, sem Vínculo repetido).
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9). A **Oab principal** é a impressa nos documentos; as **Oabs suplementares** servem à busca de Publicações. Só o admin as edita.
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
 - **Partes** é o nome da tela que reúne os **Clientes** e os **Reclamados** de um Escritório, cada um na sua aba. É só um nome de tela: não é entidade, e Cliente e Reclamado continuam cadastros separados.
