@@ -20,7 +20,7 @@ O `JudisAdvocacia` é operado por profissionais autorizados autenticados via JWT
 |---|---|---|---|
 | <b>Advogado</b> | `advogado` | Desktop / notebook; frequência alta (múltiplos processos por dia) | Criar, editar, consultar processos; acessar CPF completo; decidir sobre movimentações. |
 | <b>Assistente</b> | `assistente` | Desktop / tablet; frequência média | Consultar processos; visualizar CPF pseudonimizado; registrar observações; **não pode alterar nem cadastrar `valorCausa`**. |
-| <b>Administrador</b> | `admin` | Desktop; frequência baixa | Auditar logs de acesso; configurar roles; acessar todos os dados. |
+| <b>Administrador</b> | `admin` | Desktop; frequência baixa | Auditar logs de acesso; configurar roles; acessar os dados dos Escritórios que administra (é o Responsável ou tem Vínculo; ADR-0008). |
 
 > Observação: `Advogado` acumula capacidades de `Assistente`; a separação exata de permissões por endpoint fica no middleware FastAPI, não no modelo de domínio. A restrição de domínio para `Assistente` é: não pode alterar nem cadastrar o atributo `valorCausa` do agregado `Processo`. Esta regra é refletida como uma restrição de aplicação, mas está registrada no domínio como uma limitação funcional da persona.
 
@@ -32,7 +32,7 @@ flowchart TB
         direction TB
         advogado(["👔 <b>Advogado</b><br/><small>Cria, edita, consulta completo; CPF claro</small>"])
         assistente(["🧑‍💻 <b>Assistente</b><br/><small>Consulta; CPF mascarado; observações</small>"])
-        admin(["🛡️ <b>Admin</b><br/><small>Audita logs; gerencia roles; visão global</small>"])
+        admin(["🛡️ <b>Admin</b><br/><small>Audita logs; gerencia roles; vê os Escritórios que administra</small>"])
     end
 
     subgraph sistema["JudisAdvocacia"]
