@@ -95,8 +95,8 @@ Racional:
   nomeia o requisito do papel.
 - A guarda vive no serviço (`services/vinculo.py::check_papel_permitido`,
   usada por `create_vinculo_checked` e por `services/usuario.py`) e levanta
-  `ValueError`; as rotas `POST /vinculos` e `POST /users` (com
-  `escritorio_id`) mapeiam esse erro para `422`.
+  `ValueError`; as rotas `POST /vinculos` e `POST /users` mapeiam esse
+  erro para `422`.
 
 ## Vínculos
 
@@ -133,21 +133,20 @@ dela o Escritório responde como inexistente (anti-enumeração).
 ## Usuários (cadastro)
 
 Rota `POST /users` (só admin; spec
-`docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md`). Com
-`escritorio_id`, cria o `User` e o Vínculo no mesmo commit; qualquer erro
-abaixo não grava nem um nem outro.
+`docs/specs/usuarios-e-escritorios-do-admin.md`). Cria o `User` (advogado ou
+assistente) e o Vínculo no Escritório de `escritorio_id` no mesmo commit;
+qualquer erro abaixo não grava nem um nem outro.
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
-| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de um Escritório que o admin não administra (regra única de posse, ver Vínculos) | Anti-enumeração: escritório alheio responde como inexistente |
-| 409 | `login ja existe` | `login` já cadastrado | Conflito com o estado atual do recurso |
-| 422 | lista de regras da senha | Senha fora de `password_policy` | Requisição semanticamente inválida |
-| 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` com `escritorio_id` e sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
 | 422 | (validação do Pydantic) | `oab_numero` vazio ou só com espaços; `oab_uf` fora de duas letras | Requisição semanticamente inválida |
-
-O papel `admin` nunca recebe Vínculo: `escritorio_id` é ignorado e nenhum dos
-erros de escritório/OAB acima se aplica.
+| 422 | `papel admin so pode ser criado por create-admin` | Papel `admin`, com ou sem `escritorio_id` | Admins globais são criados só no servidor, com `scripts/manage.py create-admin` |
+| 422 | `escritorio obrigatorio` | Sem `escritorio_id` (ou nulo) | Advogado e assistente têm sempre ao menos um Vínculo |
+| 422 | lista de regras da senha | Senha fora de `password_policy` | Requisição semanticamente inválida |
+| 409 | `login ja existe` | `login` já cadastrado | Conflito com o estado atual do recurso |
+| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de um Escritório que o admin não administra (regra única de posse, ver Vínculos) | Anti-enumeração: escritório alheio responde como inexistente |
+| 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
 
 ## Usuários (lista e ações)
 

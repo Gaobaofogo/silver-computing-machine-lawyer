@@ -1,6 +1,7 @@
 """POST /users cria o User e o Vínculo no Escritório atual numa só operação.
 
-Spec: docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md (Backend).
+Specs: docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md (Backend) e
+docs/specs/usuarios-e-escritorios-do-admin.md (Escritório obrigatório, sem papel admin).
 """
 from uuid import UUID
 
@@ -122,20 +123,25 @@ def test_escritorio_inexistente_404_e_nao_grava_user(ctx):
     assert _user(ctx, "novo@test") is None
 
 
-def test_admin_com_escritorio_nao_recebe_vinculo(ctx):
-    r = _post_user(ctx, role="admin", escritorio_id=ctx["escritorio_id"])
-    assert r.status_code == 201
-    assert r.json()["vinculo"] is None
-    assert _user(ctx, "novo@test") is not None
-    assert _vinculos_de(ctx, "novo@test") == []
+@pytest.mark.parametrize("com_escritorio", [True, False])
+def test_papel_admin_422_e_nao_grava_user(ctx, com_escritorio):
+    extra = {"escritorio_id": ctx["escritorio_id"]} if com_escritorio else {}
+    r = _post_user(ctx, role="admin", **extra)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "papel admin so pode ser criado por create-admin"
+    assert _user(ctx, "novo@test") is None
 
 
-def test_sem_escritorio_cria_user_sem_vinculo(ctx):
-    r = _post_user(ctx, role="assistente")
-    assert r.status_code == 201
-    assert r.json()["vinculo"] is None
-    assert _user(ctx, "novo@test") is not None
-    assert _vinculos_de(ctx, "novo@test") == []
+@pytest.mark.parametrize("extra", [{}, {"escritorio_id": None}])
+@pytest.mark.parametrize("papel", [
+    {"role": "assistente"},
+    {"role": "advogado", "oab_numero": "123456", "oab_uf": "CE"},
+])
+def test_sem_escritorio_422_e_nao_grava_user(ctx, papel, extra):
+    r = _post_user(ctx, **papel, **extra)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "escritorio obrigatorio"
+    assert _user(ctx, "novo@test") is None
 
 
 def test_login_duplicado_409_nao_cria_vinculo(ctx):

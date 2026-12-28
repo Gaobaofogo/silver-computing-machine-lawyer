@@ -81,7 +81,8 @@ def test_post_users_returns_user_id_uuid(client):
     """POST /users should return UserOut with user_id (UUID) field."""
     cookie = _login(client, "admin@test")
     r = client.post("/users", cookies={"access_token": cookie},
-                    json={"login": "novo@test", "nome": "Novo Usuario", "role": "advogado", "password": "Nova#Senha2026"})
+                    json={"login": "novo@test", "nome": "Novo Usuario", "role": "advogado", "password": "Nova#Senha2026",
+                          "escritorio_id": str(ESCRITORIO_ID), "oab_numero": "123456", "oab_uf": "CE"})
     assert r.status_code == 201
     body = r.json()
     assert "user_id" in body, "user_id field missing in POST /users response"
