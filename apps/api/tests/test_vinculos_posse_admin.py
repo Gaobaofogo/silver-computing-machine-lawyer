@@ -52,7 +52,9 @@ def env():
         v_membro = VinculoEscritorio(user_id=membro.user_id, escritorio_id=e.escritorio_id, role="advogado")
         v_ass = VinculoEscritorio(user_id=ass.user_id, escritorio_id=e.escritorio_id, role="assistente")
         v_fora = VinculoEscritorio(user_id=fora.user_id, escritorio_id=e_outro.escritorio_id, role="assistente")
-        s.add_all([v_membro, v_ass, v_fora])
+        # Segundo Vínculo: o último de um assistente não pode ser removido.
+        v_ass_outro = VinculoEscritorio(user_id=ass.user_id, escritorio_id=e_outro.escritorio_id, role="assistente")
+        s.add_all([v_membro, v_ass, v_fora, v_ass_outro])
         s.commit()
         ids = {
             "e": str(e.escritorio_id), "e_outro": str(e_outro.escritorio_id),

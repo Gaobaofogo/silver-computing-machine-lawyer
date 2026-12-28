@@ -4,6 +4,8 @@ RBAC (ADR-0007): só o admin global gerencia vínculos.
 Tenant (ADR-0008 §5): o admin só administra os escritórios dos quais é
 responsável ou em que tem Vínculo; vínculo de escritório alheio responde 404
 (não vaza existência).
+Invariante (spec usuarios-e-escritorios-do-admin): advogado e assistente têm
+sempre ao menos um Vínculo; remover o último responde 409.
 """
 import pytest
 from fastapi.testclient import TestClient
@@ -54,13 +56,23 @@ def env():
         v_adm = VinculoEscritorio(user_id=adm.user_id, escritorio_id=e_meu.escritorio_id, role="advogado")
         v_meu = VinculoEscritorio(user_id=adv.user_id, escritorio_id=e_meu.escritorio_id, role="advogado")
         v_alheio = VinculoEscritorio(user_id=adv.user_id, escritorio_id=e_alheio.escritorio_id, role="advogado")
-        s.add_all([v_adm, v_meu, v_alheio])
+        so_adv = create_user(s, "soadv@test", "Só Advogado", Role.ADVOGADO, PW)
+        so_ass = create_user(s, "soass@test", "Só Assistente", Role.ASSISTENTE, PW)
+        so_alheio = create_user(s, "soalheio@test", "Só Alheio", Role.ASSISTENTE, PW)
+        v_so_adv = VinculoEscritorio(user_id=so_adv.user_id, escritorio_id=e_meu.escritorio_id, role="advogado")
+        v_so_ass = VinculoEscritorio(user_id=so_ass.user_id, escritorio_id=e_meu.escritorio_id, role="assistente")
+        v_so_alheio = VinculoEscritorio(user_id=so_alheio.user_id, escritorio_id=e_alheio.escritorio_id, role="assistente")
+        s.add_all([v_adm, v_meu, v_alheio, v_so_adv, v_so_ass, v_so_alheio])
         s.commit()
         ids = {
             "e_meu": str(e_meu.escritorio_id),
             "e_alheio": str(e_alheio.escritorio_id),
             "v_meu": str(v_meu.vinculo_id),
             "v_alheio": str(v_alheio.vinculo_id),
+            "v_adm": str(v_adm.vinculo_id),
+            "v_so_adv": str(v_so_adv.vinculo_id),
+            "v_so_ass": str(v_so_ass.vinculo_id),
+            "v_so_alheio": str(v_so_alheio.vinculo_id),
         }
 
     def override_db():
@@ -114,3 +126,31 @@ def test_remover_vinculo_inexistente_responde_404(env):
         "/vinculos/00000000-0000-0000-0000-00000000abcd", cookies=_login(client, "admin@test")
     )
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize("vinculo", ["v_so_adv", "v_so_ass"])
+def test_ultimo_vinculo_de_advogado_ou_assistente_responde_409(env, vinculo):
+    client, ids = env
+    cookies = _login(client, "admin@test")
+    r = client.delete(f"/vinculos/{ids[vinculo]}", cookies=cookies)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "ultimo vinculo do usuario; desative o usuario"
+    assert ids[vinculo] in _vinculo_ids(client, ids["e_meu"], cookies)
+
+
+def test_ultimo_vinculo_de_admin_global_pode_ser_removido(env):
+    client, ids = env
+    cookies = _login(client, "admin@test")
+    r = client.delete(f"/vinculos/{ids['v_adm']}", cookies=cookies)
+    assert r.status_code == 200
+    # Continua administrando o Escritório como Responsável.
+    assert ids["v_adm"] not in _vinculo_ids(client, ids["e_meu"], cookies)
+
+
+def test_ultimo_vinculo_em_escritorio_alheio_responde_404_e_nao_409(env):
+    client, ids = env
+    r = client.delete(f"/vinculos/{ids['v_so_alheio']}", cookies=_login(client, "admin@test"))
+    assert r.status_code == 404
+    assert r.json()["detail"] == "vinculo nao encontrado"
+    dono = _login(client, "admin2@test")
+    assert ids["v_so_alheio"] in _vinculo_ids(client, ids["e_alheio"], dono)
