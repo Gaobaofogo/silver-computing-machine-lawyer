@@ -47,7 +47,9 @@ def env():
         fora = create_user(s, "fora@test", "De Fora", Role.ASSISTENTE, PW)
         e = _escritorio("Escritório", "11.111.111/0001-11", resp.user_id)
         e_outro = _escritorio("Outro", "22.222.222/0001-22", estranho.user_id)
-        s.add_all([e, e_outro])
+        # Onde resp@ e membro@ já veem o Advogado e o Sem OAB (só User visível pode ser vinculado).
+        e_visivel = _escritorio("Visível", "33.333.333/0001-33", resp.user_id)
+        s.add_all([e, e_outro, e_visivel])
         s.flush()
         v_membro = VinculoEscritorio(user_id=membro.user_id, escritorio_id=e.escritorio_id, role="advogado")
         v_ass = VinculoEscritorio(user_id=ass.user_id, escritorio_id=e.escritorio_id, role="assistente")
@@ -55,11 +57,14 @@ def env():
         # Segundo Vínculo: o último de um assistente não pode ser removido.
         v_ass_outro = VinculoEscritorio(user_id=ass.user_id, escritorio_id=e_outro.escritorio_id, role="assistente")
         s.add_all([v_membro, v_ass, v_fora, v_ass_outro])
+        for user, esc, papel in [(membro, e_visivel, "advogado"), (adv, e_visivel, "advogado"),
+                                 (adv, e_outro, "advogado"), (sem_oab, e_visivel, "assistente")]:
+            s.add(VinculoEscritorio(user_id=user.user_id, escritorio_id=esc.escritorio_id, role=papel))
         s.commit()
         ids = {
             "e": str(e.escritorio_id), "e_outro": str(e_outro.escritorio_id),
             "adv": str(adv.user_id), "sem_oab": str(sem_oab.user_id), "ass": str(ass.user_id),
-            "v_ass": str(v_ass.vinculo_id),
+            "fora": str(fora.user_id), "resp": str(resp.user_id), "v_ass": str(v_ass.vinculo_id),
         }
 
     def override_db():
@@ -130,6 +135,21 @@ def test_usuario_inexistente_responde_404(env):
     r = _vincular(client, "resp@test", INEXISTENTE, ids["e"])
     assert r.status_code == 404
     assert r.json()["detail"] == "usuario nao encontrado"
+
+
+def test_usuario_que_o_admin_nao_ve_responde_igual_ao_inexistente(env):
+    client, ids = env
+    r = _vincular(client, "resp@test", ids["fora"], ids["e"], role="assistente")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "usuario nao encontrado"
+    assert ids["fora"] not in _users_do_escritorio(client, ids["e"])
+
+
+def test_admin_vincula_a_si_mesmo(env):
+    client, ids = env
+    r = _vincular(client, "resp@test", ids["resp"], ids["e"], role="assistente")
+    assert r.status_code == 201
+    assert ids["resp"] in _users_do_escritorio(client, ids["e"])
 
 
 def test_advogado_sem_oab_responde_422(env):

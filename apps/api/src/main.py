@@ -62,13 +62,13 @@ from apps.api.src.services.auth import (
 from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import (
     EscritorioObrigatorio, LoginJaExiste, PapelAdminNaoPermitido, SenhaFraca,
-    create_user_with_vinculo, get_usuario_visivel, list_usuarios_visiveis,
+    create_user_with_vinculo,
 )
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, UltimoVinculo, UsuarioNaoEncontrado, VinculoJaExiste,
     VinculoNaoEncontrado, admin_administra_escritorio, create_vinculo_as_admin, delete_vinculo_as_admin,
-    escritorios_administrados, pode_ver_escritorio,
-    vincular_responsavel,
+    escritorios_administrados, get_usuario_visivel, list_usuarios_visiveis, pode_ver_escritorio,
+    vincular_criador, vincular_responsavel,
 )
 from apps.api.src.models.auth import User as _UserModel
 from decimal import Decimal
@@ -584,9 +584,12 @@ def painel(user=Depends(current_user), db: Session = Depends(get_db)):
 # Rotas Escritório/Vínculo (ADR-0008 §5) — o admin só alcança os Escritórios que administra;
 # os outros usuários só leem aqueles de que são membros
 @app.post("/escritorios", status_code=201, dependencies=[Depends(require_role("admin"))])
-def criar_escritorio(payload: EscritorioSchema, db: Session = Depends(get_db)):
+def criar_escritorio(
+    payload: EscritorioSchema, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
+):
     row = create_escritorio(db, payload)
     vincular_responsavel(db, row)
+    vincular_criador(db, row, admin_id)
     return {"status": "criado", "escritorio": {**escritorio_to_dict(row), "id": str(row.escritorio_id)}}
 
 @app.get("/escritorios/{id}")
@@ -843,7 +846,7 @@ def criar_usuario(payload: UserCreate, admin_id: UUID = Depends(current_admin_id
 
 @app.get("/users", dependencies=[Depends(require_role("admin"))])
 def listar_usuarios(admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db)):
-    """Só os Users que o admin pode ver (`services/usuario.py::usuarios_visiveis`)."""
+    """Só os Users que o admin pode ver (`services/vinculo.py::usuarios_visiveis`)."""
     rows = list_usuarios_visiveis(db, admin_id)
     return {"users": [
         UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()

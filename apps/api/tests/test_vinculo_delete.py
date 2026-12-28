@@ -178,3 +178,14 @@ def test_vinculo_removido_por_pedido_simultaneo_responde_404_e_nao_409(env, monk
     r = client.delete(f"/vinculos/{ids['v_meu']}", cookies=cookies)
     assert r.status_code == 404
     assert r.json()["detail"] == "vinculo nao encontrado"
+
+
+def test_vinculo_em_escritorio_apagado_nao_conta_como_outro_vinculo(env):
+    client, ids = env
+    dono = _login(client, "admin2@test")
+    assert client.delete(f"/escritorios/{ids['e_alheio']}", cookies=dono).status_code == 200
+    cookies = _login(client, "admin@test")
+    r = client.delete(f"/vinculos/{ids['v_meu']}", cookies=cookies)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "ultimo vinculo do usuario; desative o usuario"
+    assert ids["v_meu"] in _vinculo_ids(client, ids["e_meu"], cookies)

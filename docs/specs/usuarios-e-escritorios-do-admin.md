@@ -1,7 +1,7 @@
 # Spec: Admins see only the Usuários and Escritórios they administer
 
 > **Status:** `ready-for-agent`
-> **Area:** backend (`GET /users`, `POST /users`, `PATCH /users/{id}/desativar`, `POST /users/{id}/resetar-senha`, `DELETE /vinculos/{id}`, every `/escritorios` admin route, a new Alembic migration, a new `manage.py` command) and frontend (Usuários page, "Novo usuário" modal, "Remover vínculo").
+> **Area:** backend (`GET /users`, `POST /users`, `PATCH /users/{id}/desativar`, `POST /users/{id}/resetar-senha`, `POST /vinculos`, `DELETE /vinculos/{id}`, every `/escritorios` admin route, a new Alembic migration, a new `manage.py` command) and frontend (Usuários page, "Novo usuário" modal, "Remover vínculo").
 > **Builds on:** `docs/specs/vinculos-escritorio-atual.md`. That spec introduced the ownership rule (the admin is the Escritório's Responsável or has a Vínculo in it) for the Vínculo routes and left the `/escritorios` routes out of scope. This spec extends the same rule to Usuários and Escritórios.
 > **Decisions:** ADR-0008 §2 (Vínculo N:N with papel), §5 ("Admin enxerga apenas seus escritórios") and §6 (activating an Escritório requires a Vínculo). This spec amends §5 (see Implementation Decisions).
 
@@ -84,14 +84,19 @@ Making the Usuários list depend on Vínculos creates one more problem. A User w
 **Backend: removing Vínculos**
 
 - `DELETE /vinculos/{id}`: if the Vínculo's User has papel advogado or assistente and this is their only Vínculo → 409 `ultimo vinculo do usuario; desative o usuario`, and nothing is deleted. The ownership 404 comes first.
+  - *Decided in review (2026-12-28):* only Vínculos in Escritórios that still exist count. Deleting an Escritório leaves its Vínculos in the database (`DELETE /escritorios` is unchanged), and those don't count as another Vínculo.
 - A global admin's last Vínculo can still be removed, because the invariant covers only advogado and assistente. That admin then disappears from other admins' lists, but keeps their global role and the Escritórios where they are Responsável.
+
+**Backend: creating Vínculos** (*decided in review, 2026-12-28*)
+
+- `POST /vinculos`: the target User must be visible to the calling admin. Any other User answers 404 `usuario nao encontrado`, the same as an unknown id. Otherwise an admin who knows the id of another admin's User could link them and then deactivate them or reset their password. Admins can still link themselves, and `link-user` has no such check.
 
 **Backend: Escritórios**
 
 - `GET /escritorios`: lists only the Escritórios the admin administers.
 - `GET /escritorios/{id}` already allows members. For an admin caller it uses the ownership rule instead of "any admin passes". `GET /escritorios/{id}/logo` follows the same rule. The existing `_membro_ou_admin` check is the place to change.
 - `PUT /escritorios/{id}`, `DELETE /escritorios/{id}`, `PUT` and `DELETE /escritorios/{id}/logo`, and `GET` and `PUT /escritorios/{id}/documentos/{documento}` use the ownership rule. Outside it they answer 404 `escritorio nao encontrado`, before reading or changing anything.
-- `POST /escritorios` is unchanged (it already links the Responsável).
+- `POST /escritorios` already links the Responsável. *Decided in review (2026-12-28):* it also links the admin who creates it, when they aren't the Responsável, with the same papel rule (advogado with a complete OAB, otherwise assistente). Without that Vínculo the creator couldn't list the Escritório or upload its logo. An Escritório can have several admins linked to administer it.
 - Add one dependency or helper for "Escritório from the path that this admin administers, or 404" and reuse it on every route. The routes must not repeat the check inline.
 
 **Backend: data migration**
@@ -177,7 +182,7 @@ Test external behaviour only. For the backend that means HTTP status, response b
 - A "criado por" field on User, or any other way to see Users who have no Vínculo in the UI.
 - Creating global admins from the UI, or listing all global admins.
 - Changing who may deactivate a User shared between admins (either admin may).
-- Changing `POST /escritorios`, the sidebar selector, `GET /vinculos/me`, `GET /me` or the JWT.
+- Changing the sidebar selector, `GET /vinculos/me`, `GET /me` or the JWT.
 - Moving an Escritório to another Responsável and linking the new one automatically when the Responsável is edited.
 
 ## Further Notes

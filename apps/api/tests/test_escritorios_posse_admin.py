@@ -5,6 +5,7 @@ ser o Responsável ou ter Vínculo; fora disso o Escritório responde como
 inexistente (404) em toda rota de `/escritorios`. O membro continua lendo o seu.
 """
 import io
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -183,3 +184,64 @@ def test_membro_de_escritorio_apagado_recebe_404(env):
     for rota in (_consultar, _ler_logo):
         r = rota(client, ids["meu"], adv)
         assert (r.status_code, r.json()) == NAO_ENCONTRADO
+
+
+# --- POST /escritorios: vários admins administram o mesmo Escritório ---------
+
+def _criar(client, cookies, responsavel_id):
+    r = client.post("/escritorios", cookies=cookies, json={
+        "razao_social": "Novo Ltda", "nome_fantasia": "Novo", "cnpj": "33.333.333/0001-33",
+        "endereco": "Rua C, 300", "responsavel_id": responsavel_id,
+    })
+    assert r.status_code == 201
+    return r.json()["escritorio"]["id"]
+
+
+def _papeis(client, eid, cookies):
+    """(user_id, papel) de cada Vínculo do Escritório."""
+    r = client.get(f"/vinculos/escritorio/{eid}", cookies=cookies)
+    assert r.status_code == 200
+    return sorted((v["user_id"], v["role"]) for v in r.json()["vinculos"])
+
+
+@pytest.mark.parametrize("oab, papel", [(("12345", "CE"), "advogado"), ((None, None), "assistente")])
+def test_criador_que_nao_e_o_responsavel_tambem_administra_o_escritorio(env, oab, papel):
+    client, ids = env
+    with Session(database.engine) as s:
+        criador = create_user(s, "criador@test", "Admin Criador", Role.ADMIN, PW)
+        criador.oab_numero, criador.oab_uf = oab
+        s.add(criador)
+        s.commit()
+        criador_id = str(criador.user_id)
+    do_criador, do_responsavel = _login(client, "criador@test"), _login(client, "resp@test")
+
+    novo = _criar(client, do_criador, ids["resp"])
+
+    esperado = sorted([(criador_id, papel), (ids["resp"], "assistente")])
+    for cookies, logo in [(do_criador, LOGO), (do_responsavel, OUTRO_LOGO)]:
+        assert _papeis(client, novo, cookies) == esperado
+        lista = client.get("/escritorios", cookies=cookies).json()["escritorios"]
+        assert novo in [e["escritorio_id"] for e in lista]
+        assert _enviar_logo(client, novo, cookies, logo).status_code == 200
+        assert _ler_logo(client, novo, cookies).content == logo
+
+
+def test_criador_que_e_o_responsavel_ganha_um_so_vinculo(env):
+    client, ids = env
+    dono = _login(client, "resp@test")
+    novo = _criar(client, dono, ids["resp"])
+    assert _papeis(client, novo, dono) == [(ids["resp"], "assistente")]
+
+
+def test_dois_admins_vinculados_administram_o_mesmo_escritorio(env):
+    """Nenhum dos dois é o Responsável: basta o Vínculo."""
+    client, ids = env
+    with Session(database.engine) as s:
+        outro = create_user(s, "membro2@test", "Outro Membro", Role.ADMIN, PW)
+        s.add(VinculoEscritorio(user_id=outro.user_id, escritorio_id=UUID(ids["meu"]), role="assistente"))
+        s.commit()
+    for login in ("membro@test", "membro2@test"):
+        cookies = _login(client, login)
+        assert _editar(client, ids["meu"], cookies).status_code == 200
+        assert _gravar_documento(client, ids["meu"], cookies, SECOES).status_code == 200
+        assert [e["escritorio_id"] for e in client.get("/escritorios", cookies=cookies).json()["escritorios"]] == [ids["meu"]]

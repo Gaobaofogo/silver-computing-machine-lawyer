@@ -111,7 +111,7 @@ dela o Escritório responde como inexistente (anti-enumeração).
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
-| 404 | `usuario nao encontrado` | `user_id` inexistente | Recurso inexistente |
+| 404 | `usuario nao encontrado` | `user_id` inexistente **ou** de um User que o admin não pode ver (ver Usuários, lista e ações); o próprio admin sempre pode | Anti-enumeração |
 | 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de Escritório que o admin não administra | Anti-enumeração |
 | 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` para User sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
 | 409 | `vinculo ja existe` | O User já tem Vínculo nesse Escritório | Conflito com o estado atual do recurso |
@@ -122,7 +122,7 @@ dela o Escritório responde como inexistente (anti-enumeração).
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
 | 404 | `vinculo nao encontrado` | Vínculo inexistente **ou** de Escritório que o admin não administra | Anti-enumeração |
-| 409 | `ultimo vinculo do usuario; desative o usuario` | Único Vínculo de um advogado ou assistente (o de um admin global pode ser removido) | Conflito com o estado atual do recurso; nada é removido |
+| 409 | `ultimo vinculo do usuario; desative o usuario` | Único Vínculo de um advogado ou assistente (o de um admin global pode ser removido); Vínculos de Escritórios já excluídos não contam | Conflito com o estado atual do recurso; nada é removido |
 
 **`GET /vinculos/escritorio/{id}`** (qualquer usuário autenticado):
 
@@ -153,7 +153,7 @@ qualquer erro abaixo não grava nem um nem outro.
 Rotas `GET /users`, `PATCH /users/{id}/desativar` e `POST /users/{id}/resetar-senha`
 (só admin; spec `docs/specs/usuarios-e-escritorios-do-admin.md`). O admin vê os
 Users com Vínculo num Escritório que administra (regra única de posse, ver
-Vínculos), mais a si mesmo (ADR-0008 §5, `services/usuario.py::usuarios_visiveis`).
+Vínculos), mais a si mesmo (ADR-0008 §5, `services/vinculo.py::usuarios_visiveis`).
 `GET /users` devolve só esses; as duas ações conferem a visibilidade antes de
 qualquer outra regra.
 
