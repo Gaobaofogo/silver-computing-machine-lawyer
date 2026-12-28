@@ -143,6 +143,25 @@ describe('AdminEscritorioForm — edição', () => {
     expect(screen.queryByRole('option', { name: /Davi Assistente/ })).not.toBeInTheDocument();
   });
 
+  it('responsável atual que não está em /users continua selecionado e o PUT o reenvia sem mudança', async () => {
+    const atual = { ...ESCRITORIO, responsavel_id: 'u-de-outro-admin' };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      url === '/users' ? okJson(USERS, 200) : okJson({ status: 'consultado', escritorio: atual }, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    renderEdit();
+
+    const razao = await screen.findByDisplayValue('Silva & Associados Ltda');
+    expect(screen.getByRole('combobox', { name: 'Responsável' })).toHaveValue('u-de-outro-admin');
+    fireEvent.change(razao, { target: { value: 'Silva Renomeado Ltda' } });
+    fireEvent.click(screen.getByRole('button', { name: /^(Salvar|Salvando\.\.\.)$/ }));
+
+    await screen.findByRole('heading', { name: 'Lista de Escritórios' });
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+      razao_social: 'Silva Renomeado Ltda', responsavel_id: 'u-de-outro-admin',
+    });
+  });
+
   it('preenche o formulário com os valores atuais do Escritório', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) =>
       url === '/users' ? okJson(USERS, 200) : okJson({ status: 'consultado', escritorio: ESCRITORIO }, 200)));

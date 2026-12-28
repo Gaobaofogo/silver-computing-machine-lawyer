@@ -12,8 +12,8 @@ Escritório conta como inexistente. Um Escritório pode ter vários admins que o
 Visibilidade de Users (mesma regra): o admin vê os Users com Vínculo num Escritório
 que administra, mais a si mesmo (`usuarios_visiveis`, a consulta;
 `list_usuarios_visiveis`, a lista; `get_usuario_visivel`, a checagem de um só). Vale
-para `GET /users`, as ações sobre um User e `POST /vinculos`; fora dela o User conta
-como inexistente.
+para `GET /users`, as ações sobre um User, `POST /vinculos` e o Responsável escolhido
+para um Escritório (`check_responsavel`); fora dela o User conta como inexistente.
 
 Guarda de criação: vínculo com papel `advogado` exige `oab_numero` e `oab_uf`
 preenchidos no `User`. Vínculo `assistente` não exige OAB.
@@ -48,6 +48,10 @@ class UsuarioNaoEncontrado(LookupError):
 
 
 class EscritorioNaoEncontrado(LookupError):
+    pass
+
+
+class ResponsavelNaoEncontrado(LookupError):
     pass
 
 
@@ -108,6 +112,17 @@ def list_usuarios_visiveis(session: Session, admin_id: UUID) -> list[User]:
 def get_usuario_visivel(session: Session, admin_id: UUID, user_id: UUID) -> User | None:
     """O User, se o admin pode vê-lo; senão `None`, igual a um id desconhecido."""
     return session.exec(usuarios_visiveis(admin_id).where(User.user_id == user_id)).first()
+
+
+def check_responsavel(session: Session, admin_id: UUID, responsavel_id: UUID, atual: UUID | None = None) -> None:
+    """O Responsável escolhido é um User que o admin vê; levanta `ResponsavelNaoEncontrado` se não for.
+
+    Vale para `POST /escritorios` e, quando muda, `PUT /escritorios/{id}`: o Responsável
+    e quem cria ganham Vínculo no Escritório, o que tornaria visível um User alheio. Na
+    edição, `atual` continua aceito mesmo que não seja (mais) um User visível.
+    """
+    if responsavel_id != atual and get_usuario_visivel(session, admin_id, responsavel_id) is None:
+        raise ResponsavelNaoEncontrado("responsavel nao encontrado")
 
 
 def pode_ver_escritorio(session: Session, user: dict, escritorio_id) -> bool:

@@ -275,7 +275,7 @@ parâmetros além do `escritorio_id`; para assistentes a resposta só não traz
 
 ## Escritórios
 
-Rotas de `/escritorios/{id}` (spec `docs/specs/usuarios-e-escritorios-do-admin.md`).
+Rotas `POST /escritorios` e `/escritorios/{id}` (spec `docs/specs/usuarios-e-escritorios-do-admin.md`).
 Mesma regra única de posse dos Vínculos: o admin só consulta, edita e apaga os
 Escritórios que administra, e o mesmo vale para o logo e os Documentos do
 Escritório. `GET /escritorios` lista só esses. O não-admin lê (`GET
@@ -287,6 +287,7 @@ dos campos do corpo.
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Não-admin numa rota só de admin (lista, edição, exclusão, envio e remoção do logo, Documentos) | Autorização recusada |
 | 404 | `escritorio nao encontrado` | Escritório inexistente, `id` fora do formato UUID, Escritório que o admin não administra ou, na leitura, de que o não-admin não é membro | Anti-enumeração |
+| 422 | `responsavel nao encontrado` | `POST /escritorios`, ou `PUT /escritorios/{id}` que troca o Responsável, com `responsavel_id` inexistente **ou** de um User que o admin não pode ver (ver Usuários, lista e ações). Na edição, o Responsável atual é sempre aceito | Anti-enumeração: User alheio responde como inexistente; nada é gravado |
 | 404 | `logo nao encontrado` | `GET /escritorios/{id}/logo` de um Escritório que o usuário pode ver, mas sem logo | Recurso inexistente |
 
 ## Documentos do Escritório (Seções)

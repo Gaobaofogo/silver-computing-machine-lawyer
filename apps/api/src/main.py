@@ -65,8 +65,9 @@ from apps.api.src.services.usuario import (
     create_user_with_vinculo,
 )
 from apps.api.src.services.vinculo import (
-    EscritorioNaoEncontrado, OabObrigatoria, UltimoVinculo, UsuarioNaoEncontrado, VinculoJaExiste,
-    VinculoNaoEncontrado, admin_administra_escritorio, create_vinculo_as_admin, delete_vinculo_as_admin,
+    EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
+    VinculoJaExiste, VinculoNaoEncontrado, admin_administra_escritorio, check_responsavel,
+    create_vinculo_as_admin, delete_vinculo_as_admin,
     escritorios_administrados, get_usuario_visivel, list_usuarios_visiveis, pode_ver_escritorio,
     vincular_criador, vincular_responsavel,
 )
@@ -587,6 +588,10 @@ def painel(user=Depends(current_user), db: Session = Depends(get_db)):
 def criar_escritorio(
     payload: EscritorioSchema, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
 ):
+    try:
+        check_responsavel(db, admin_id, payload.responsavel_id)
+    except ResponsavelNaoEncontrado as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     row = create_escritorio(db, payload)
     vincular_responsavel(db, row)
     vincular_criador(db, row, admin_id)
@@ -613,8 +618,13 @@ def listar_escritorios(admin_id: UUID = Depends(current_admin_id), db: Session =
 
 @app.put("/escritorios/{id}")
 def atualizar_escritorio(
-    payload: EscritorioSchema, row: Escritorio = Depends(escritorio_administrado), db: Session = Depends(get_db),
+    payload: EscritorioSchema, row: Escritorio = Depends(escritorio_administrado),
+    admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
 ):
+    try:
+        check_responsavel(db, admin_id, payload.responsavel_id, atual=row.responsavel_id)
+    except ResponsavelNaoEncontrado as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     row = update_escritorio(db, row.escritorio_id, payload)
     return {"status": "atualizado", "escritorio": escritorio_to_dict(row)}
 
