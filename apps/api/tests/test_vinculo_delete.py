@@ -7,8 +7,11 @@ responsável ou em que tem Vínculo; vínculo de escritório alheio responde 404
 Invariante (spec usuarios-e-escritorios-do-admin): advogado e assistente têm
 sempre ao menos um Vínculo; remover o último responde 409.
 """
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
@@ -154,3 +157,24 @@ def test_ultimo_vinculo_em_escritorio_alheio_responde_404_e_nao_409(env):
     assert r.json()["detail"] == "vinculo nao encontrado"
     dono = _login(client, "admin2@test")
     assert ids["v_so_alheio"] in _vinculo_ids(client, ids["e_alheio"], dono)
+
+
+def test_vinculo_removido_por_pedido_simultaneo_responde_404_e_nao_409(env, monkeypatch):
+    """O mesmo DELETE repetido em paralelo: o primeiro grava enquanto o segundo
+    espera a trava no User, depois de já ter lido o Vínculo."""
+    client, ids = env
+    cookies = _login(client, "admin@test")
+    ler = Session.get
+
+    def outro_pedido_grava_durante_a_espera(session, entity, ident, **kw):
+        if kw.get("with_for_update"):
+            session.connection().execute(
+                delete(VinculoEscritorio.__table__)
+                .where(VinculoEscritorio.__table__.c.vinculo_id == UUID(ids["v_meu"]))
+            )
+        return ler(session, entity, ident, **kw)
+
+    monkeypatch.setattr(Session, "get", outro_pedido_grava_durante_a_espera)
+    r = client.delete(f"/vinculos/{ids['v_meu']}", cookies=cookies)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "vinculo nao encontrado"

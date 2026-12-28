@@ -131,7 +131,11 @@ def delete_vinculo_as_admin(session: Session, admin_id, vinculo_id) -> None:
         raise VinculoNaoEncontrado()
     # A trava no User impede que duas remoções simultâneas o deixem sem Vínculo (o SQLite a ignora).
     alvo = session.get(User, vinculo.user_id, with_for_update=True)
-    if alvo is not None and alvo.role != Role.ADMIN and len(list_vinculos_by_user(session, alvo.user_id)) <= 1:
+    # Relê os Vínculos com a trava na mão: outro pedido pode ter removido este durante a espera.
+    vinculos = list_vinculos_by_user(session, vinculo.user_id)
+    if vinculo.vinculo_id not in {v.vinculo_id for v in vinculos}:
+        raise VinculoNaoEncontrado()
+    if alvo is not None and alvo.role != Role.ADMIN and len(vinculos) <= 1:
         raise UltimoVinculo()
     if not delete_vinculo(session, vinculo_id):
         raise VinculoNaoEncontrado()
