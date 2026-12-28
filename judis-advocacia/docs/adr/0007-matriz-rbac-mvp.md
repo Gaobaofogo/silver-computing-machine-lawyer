@@ -27,7 +27,7 @@ ADR-0006 firma a autenticação (JWT HS256 + bcrypt). A persona exige acesso gra
 | Resetar senha de outro usuário | ✘ | ✘ | ✔ |
 | Configuração de roles | ✘ | ✘ | ✔ |
 
-`assistente` nunca vê CPF em texto puro. `advogado` e `administrador` veem CPF. `Administrador` audita logs de acesso a CPF/CNPJ; `Assistente` não tem acesso a logs.
+`assistente` nunca vê CPF em texto puro (exceção: o teor das Publicações do DJEN, ADR-0017). `advogado` e `administrador` veem CPF. `Administrador` audita logs de acesso a CPF/CNPJ; `Assistente` não tem acesso a logs.
 
 ### Implementação
 1. FastAPI dependencies `require_role(role: str | list[str])` injetáveis em todos os decorators de rota que exijam permissão específica. Erro `403` se o role não corresponde (`HTTPException`).

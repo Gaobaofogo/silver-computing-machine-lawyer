@@ -103,6 +103,7 @@ flowchart TB
 |---|---|---|---|---|---|
 | Processos | `Processo` | Entidade interna (raiz) | `Processo` | `JudisAdvocacia` | Controle do processo judicial. |
 | Processos | `MovimentoProcessual` | Entidade interna | `Processo` | `JudisAdvocacia` | Movimentações dentro do processo. |
+| Processos | `Publicacao` | Entidade interna | `Processo` | `JudisAdvocacia` | Publicações do DJEN sobre o processo. |
 | Clientes | `CadastroCliente` | Entidade cadastral (raiz) | `CadastroCliente` | `JudisAdvocacia` | Dados pessoais do cliente/reclamado. |
 | Clientes | `Reclamado` | Entidade cadastral | — | `JudisAdvocacia` | Parte adversa, referenciada por `ReclamadoId`. |
 | SistemaCore | `User` | Entidade | — | `JudisAdvocacia` | Usuário do sistema (admin, advogado, assistente). |
@@ -241,7 +242,8 @@ classDiagram
 - **CadastroCliente** pertence a exatamente um **Escritório**.
 - **Reclamado** pertence a exatamente um **Escritório**.
 - **MovimentoProcessual** pertence a exatamente um **Processo**.
-- **Oab** pertence a exatamente um **User**.
+- **Publicação** pertence a exatamente um **Processo** e gera no máximo um **MovimentoProcessual**.
+- **Oab** pertence a exatamente um **User**; um User pode ter várias (a principal e as suplementares, de outras seccionais).
 - **Area**, **Rito**, **EstadoCivil**, **UF**: catálogos **globais** (compartilhados entre escritórios).
 - **Associatividade**: `User` ↔ `Escritório` via `VinculoEscritorio` (N:N com papel `advogado` ou `assistente`).
 
@@ -251,7 +253,7 @@ classDiagram
 - **Admin** é uma **persona global** que administra N escritórios; cada Escritório pertence a exatamente um Admin criador.
 - **Admin** vê apenas os dados dos escritórios que administra (Q18-a).
 - **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação.
-- **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9).
+- **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9). A **Oab principal** é a impressa nos documentos; as **Oabs suplementares** servem à busca de Publicações. Só o admin as edita.
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
 - **Partes** é o nome da tela que reúne os **Clientes** e os **Reclamados** de um Escritório, cada um na sua aba. É só um nome de tela: não é entidade, e Cliente e Reclamado continuam cadastros separados.
 - **Seção** é um par título + corpo em texto formatado, escrito pelo **Escritório**, que um **Documento do Escritório** imprime depois dos seus blocos fixos. Cada Escritório tem **uma lista ordenada de Seções por Documento**. O título é opcional: com título, a Seção sai como "N - TÍTULO" (maiúsculas, numeração automática pela posição, continuando a numeração fixa do Documento); sem título, sai só o corpo e não consome número. Corpo vazio imprime só o título; Seção sem título e sem corpo não existe. _Evitar_: cláusula, bloco de texto, texto do Escritório.
@@ -428,6 +430,30 @@ stateDiagram-v2
 | `createdAt` | DateTime | 1 | — | Timestamp de criação. |
 | `updatedAt` | DateTime | 1 | — | Timestamp de atualização. |
 
+#### 6.2.4 Publicações do DJEN
+
+**DJEN**: Diário de Justiça Eletrônico Nacional, do CNJ. É a origem das Publicações. Não inclui o STF.
+
+**Publicação**: o que um tribunal disponibilizou no DJEN sobre um **Processo** cadastrado: teor, órgão, tipo, destinatários e advogados. Pertence a exatamente um Processo e, por ele, a um Escritório; o mesmo ato em dois Escritórios são duas Publicações. O que o DJEN traz de processos não cadastrados não é Publicação: não é guardado nem mostrado. Uma Publicação nunca altera o `StatusProcesso`. _Evitar_: comunicação (nome usado pela API do DJEN), intimação (é só um dos tipos), notificação, andamento.
+
+**Tipo da Publicação**: Intimação, Citação, Edital, Pauta de julgamento, Lista de distribuição ou Ata de sessão. Todos entram no sistema.
+
+**Data de disponibilização**: dia em que o DJEN disponibilizou a Publicação. É a única data que o DJEN informa; **não** é a data de publicação para contagem de prazo, que a norma do CNJ coloca no dia útil seguinte. _Evitar_: data da publicação.
+
+**Lida**: Publicação que **um usuário** já abriu. É individual: a leitura de um não vale para os outros.
+
+**Tratada**: Publicação da qual **o Escritório** já cuidou, sem nada a fazer. Vale para todos do Escritório, registra quem marcou e quando, aceita uma nota e pode ser desfeita. Pode ser marcada por qualquer **Vínculo**. _Evitar_: resolvida, concluída, arquivada.
+
+**Pendente**: Publicação que ainda não é Tratada, tenha sido Lida ou não.
+
+**Publicação cancelada**: Publicação que o tribunal cancelou depois de disponibilizar. Continua visível, com o motivo e o teor original, e volta a ser Pendente se já estava Tratada.
+
+**Histórico**: Publicações de mais de 30 dias trazidas quando um Processo é cadastrado ou recebe seu número CNJ. Chegam já Tratadas, não contam como não lidas e não geram Movimentação.
+
+Quando o número CNJ de um Processo é trocado, as Publicações do número antigo pertencem a outro caso e são removidas, com suas Movimentações do DJEN.
+
+**Movimentação do DJEN**: `MovimentoProcessual` criado automaticamente por uma Publicação que não é Histórico, uma para cada Publicação, de qualquer tipo. Conta como Movimentação para a regra de **Processo parado**.
+
 ### 6.3 Modelo detalhado — namespace `Clientes`
 
 ```mermaid
@@ -581,8 +607,10 @@ classDiagram
 
 ## 7. Segurança, LGPD e Auditoria
 
-- **CPF/CNPJ** (e `Oab`) são armazenados **criptografados** (AES-256 via pgcrypto) e **nunca retornados em texto puro** para `assistente`.
+- **CPF/CNPJ** são armazenados **criptografados** (AES-256 na aplicação, ADR-0009) e **nunca retornados em texto puro** para `assistente`.
 - **Auditoria LGPD**: a tabela `logs_acesso` registra operação (leitura, escrita, exclusão), usuário, tabela, registro e timestamp para todos os acessos a dados sensíveis (clientes, reclamados, processos com observação).
+- **Oab** é informação pública e fica em texto claro.
+- **Exceção do teor das Publicações**: o teor de uma **Publicação** já é público no DJEN; fica sem cifra e é mostrado como publicado a qualquer Vínculo, mesmo que contenha CPF ou CNPJ (ADR-0017).
 - **Middleware LGPD**: registra leitura/escrita a CPF/CNPJ com hora, IP, userId e role.
 - **Pseudonimização**: em ambientes de teste, CPF é substituído por valor fictício (ex.: `***.***.***-XX`).
 - **Formato de campo frontend**: os componentes de campo com máscara (`CpfField`, `CnpjField`, etc.) armazenam o valor já formatado (ex.: `000.000.000-00` para CPF, `00.000.000/0000-00` para CNPJ). Isso garante consistência com o contrato de API do backend, que espera valores formatados. A validação de check digit (módulo 11) ocorre no frontend antes do submit, espelhando as regras de negócio. Em ambientes de teste, valores fictícios seguem o mesmo formato (ex.: `***.***.***-XX` ou `000.000.000-00`).

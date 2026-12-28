@@ -36,6 +36,8 @@ verificou-se, com fatos de código (issue 03, seção "Fonte"):
 5. **Pseudonimização**: apenas em dev/test (CPFs de teste já são fictícios);
    nenhuma seed com CPF real é criada — verificado por `git grep`.
 
+**Emenda (2026-12-28):** CPF/CNPJ que apareçam no teor de uma Publicação do DJEN não são cifrados (ADR-0017).
+
 ## Alternativas consideradas
 
 - **pgcrypto (especificação literal)**: descartada — exige extensão Postgres,
