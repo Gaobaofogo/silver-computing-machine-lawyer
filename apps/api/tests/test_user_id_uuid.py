@@ -1,4 +1,6 @@
 """Test GET /users returns UserOut with user_id (UUID) field — Issue 01."""
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
@@ -7,9 +9,12 @@ from sqlmodel import Session, create_engine
 from apps.api.src.main import app
 from apps.api.src.infra import database
 from apps.api.src.models.auth import Role
+from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.services.auth import create_user
 
 PW = "Admin#2026a"
+ESCRITORIO_ID = UUID("00000000-0000-0000-0000-0000000000e1")
 
 
 @pytest.fixture()
@@ -25,9 +30,17 @@ def client():
 
     app.dependency_overrides[database.get_db] = override_db
     with Session(engine) as s:
-        create_user(s, "admin@test", "Administrador", Role.ADMIN, PW)
-        create_user(s, "adv@test", "Advogado", Role.ADVOGADO, PW)
-        create_user(s, "ass@test", "Assistente", Role.ASSISTENTE, PW)
+        adm = create_user(s, "admin@test", "Administrador", Role.ADMIN, PW)
+        adv = create_user(s, "adv@test", "Advogado", Role.ADVOGADO, PW)
+        ass = create_user(s, "ass@test", "Assistente", Role.ASSISTENTE, PW)
+        s.add(Escritorio(
+            escritorio_id=ESCRITORIO_ID, razao_social="Escritório Teste", nome_fantasia="Teste",
+            cnpj="11.111.111/1111-11", endereco="Rua de Teste, 123", telefone="(11) 11111-1111",
+            email="a@b.com", responsavel_id=adm.user_id,
+        ))
+        for u, papel in ((adv, "advogado"), (ass, "assistente")):
+            s.add(VinculoEscritorio(user_id=u.user_id, escritorio_id=ESCRITORIO_ID, role=papel))
+        s.commit()
 
     try:
         yield TestClient(app)
@@ -86,7 +99,8 @@ def test_patch_user_desativar_returns_user_id_uuid(client):
     cookie = _login(client, "admin@test")
     # First, create a user to desativar
     r_create = client.post("/users", cookies={"access_token": cookie},
-                           json={"login": "paradesativar@test", "nome": "Para Desativar", "role": "assistente", "password": "Nova#Senha2026"})
+                           json={"login": "paradesativar@test", "nome": "Para Desativar", "role": "assistente", "password": "Nova#Senha2026",
+                                 "escritorio_id": str(ESCRITORIO_ID)})
     assert r_create.status_code == 201
     created_user_id = r_create.json()["user_id"]
 

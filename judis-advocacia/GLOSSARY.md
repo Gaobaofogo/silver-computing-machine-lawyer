@@ -251,7 +251,7 @@ classDiagram
 
 - **Escritório** é a **entidade raiz** do novo agrupamento de domínio. Todo dado sensível (`Processo`, `CadastroCliente`, `Reclamado`, `MovimentoProcessual`) pertence a exatamente um Escritório.
 - **Admin** é uma **persona global** que administra N escritórios; cada Escritório pertence a exatamente um Admin criador.
-- **Admin** vê apenas os dados dos escritórios que administra (Q18-a).
+- **Admin** vê apenas os dados dos escritórios que administra (Q18-a), isto é, aqueles de que é o Responsável ou em que tem **Vínculo**, e apenas os Users com Vínculo em algum deles, mais a si mesmo (ADR-0008 §5, emenda de 2026-12-28).
 - **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação. Um User que ficou sem Vínculo é recuperado no servidor com `scripts/manage.py link-user --login <login> --escritorio <escritorio_id> --papel <advogado|assistente>`, que segue as regras da API (**Oab** para `advogado`, sem Vínculo repetido).
 - **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9). A **Oab principal** é a impressa nos documentos; as **Oabs suplementares** servem à busca de Publicações. Só o admin as edita.
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
@@ -631,7 +631,7 @@ Entidades subordinadas: `MovimentoProcessual`, `Cpf`, `Cnpj`, `Observacao`, `Num
 - **Escritório “Escritório Principal”** — será criado automaticamente no primeiro `create-admin` e associado a todos os registros existentes na migration (Q19).
 - **Como o backend sabe o "escritório ativo"?** — pelo parâmetro de query `escritorio_id`, conferido com os Vínculos do usuário a cada requisição; sem o parâmetro, vale o Vínculo mais antigo (emenda de 2026-12-17 ao ADR-0008).
 - **`logs_acesso` ganha `escritorioId`?** — Sim; guarda o Escritório ativo da requisição. Nulo em operações globais de admin (criar escritório, gerenciar usuários) (Q17), em requisições de quem não tem Vínculo e nas recusadas pelo `escritorio_id` (o id recusado não é registrado; ADR-0008, emenda de 2026-12-17).
-- **Admin vê quais escritórios?** — Apenas os que criou (Q18-a); não vê escritórios de outros admins.
+- **Admin vê quais escritórios?** — Apenas os que administra: é o Responsável ou tem Vínculo neles (Q18-a; ADR-0008, emenda de 2026-12-28); não vê escritórios de outros admins.
 - **RBAC por escritório** — será implementado via middleware FastAPI com `require_vinculo(escritorio_id, role)` (Q16-a).
 - **Como o admin-advogado se autovincula?** — via endpoint `/vinculos` com OAB preenchida; sem OAB, criação falha.
 

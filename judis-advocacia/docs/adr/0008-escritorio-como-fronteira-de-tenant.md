@@ -16,7 +16,7 @@ Durante a entrevista (`grill-with-docs`) e revisão do modelo de domínio (`doma
 
 4. **Catálogos globais**: `Area`, `Rito`, `EstadoCivil`, `UF` são **compartilhados** entre escritórios (catálogos de domínio, não de negócio).
 
-5. **Admin enxerga apenas seus escritórios**: Admin (papel `admin`) administra N escritórios e tem acesso apenas aos dados desses escritórios. Não vê escritórios de outros admins.
+5. **Admin enxerga apenas seus escritórios**: Admin (papel `admin`) administra N escritórios e tem acesso apenas aos dados desses escritórios. Não vê escritórios de outros admins. *(Definição de “administra” e alcance: emenda de 2026-12-28.)*
 
 6. **Auto-vinculação de admin como advogado**: Admin pode se vincular como `advogado` em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
 
@@ -61,3 +61,12 @@ Spec `docs/specs/unificar-paginas.md`. Substitui a correção de 2026-11-16, em 
 - O papel exigido para emitir Contrato e Procuração é o do Vínculo no Escritório ativo.
 - `logs_acesso.escritorio_id` guarda o Escritório ativo e fica vazio nas requisições recusadas (caso 2), além das feitas por quem não tem Vínculo. O id recusado não é registrado.
 - Uma única função, `auth/dependencies.py::resolve_escritorio_ativo`, aplica a regra para `current_user`, a auditoria e `GET /me`.
+
+## Emenda (2026-12-28): o que o admin administra e enxerga
+
+Spec `docs/specs/usuarios-e-escritorios-do-admin.md`. Precisa a §5, que valia só para as rotas de Vínculo.
+
+- O admin **administra** um Escritório quando é o Responsável **ou** tem Vínculo nele. É a única regra de posse, definida em `services/vinculo.py::escritorios_administrados`, e não depende do Escritório ativo.
+- **Escritórios:** o admin lista, consulta, edita e exclui só os que administra, e o mesmo vale para o logo e os Documentos do Escritório.
+- **Usuários:** o admin vê só os Users com Vínculo em ao menos um Escritório que administra, mais a si mesmo. Desativar e resetar a senha valem só para eles. Outro admin global só aparece se tiver Vínculo num desses Escritórios; um User compartilhado com o Escritório de outro admin pode ser desativado ou ter a senha resetada por qualquer um dos dois.
+- O que fica fora disso responde **404**, igual a um id inexistente, para não revelar quais Escritórios e Users existem.
