@@ -2,7 +2,8 @@
 
 Regra única de posse (ADR-0008 §5, spec docs/specs/vinculos-escritorio-atual.md):
 o admin administra um Escritório quando é o responsável ou tem Vínculo nele
-(`admin_administra_escritorio`). Vale para `POST /users`, `POST /vinculos`,
+(`escritorios_administrados`, a consulta; `admin_administra_escritorio`, a
+checagem de um só). Vale para `POST /users`, `POST /vinculos`,
 `DELETE /vinculos/{id}` e `GET /vinculos/escritorio/{id}` (admin); fora dela o
 Escritório conta como inexistente.
 
@@ -14,11 +15,15 @@ preenchidos no `User`. Vínculo `assistente` não exige OAB.
 `check_papel_permitido` levanta `OabObrigatoria`, que as rotas `POST /vinculos`
 e `POST /users` mapeiam para HTTP 422 (ver docs/glossario-erros.md).
 """
-from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
+from uuid import UUID
 
-from apps.api.src.infra.database import get_escritorio, get_vinculo_by_user_escritorio
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+from apps.api.src.infra.database import get_vinculo_by_user_escritorio
 from apps.api.src.models.auth import User
+from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
 
 
@@ -38,14 +43,30 @@ class VinculoJaExiste(Exception):
     pass
 
 
+def _uuid(valor) -> UUID | None:
+    try:
+        return UUID(str(valor))
+    except ValueError:
+        return None
+
+
+def escritorios_administrados(admin_id):
+    """Select dos ids dos Escritórios em que o admin é o responsável ou tem Vínculo.
+
+    Única definição da regra de posse: compõe-se em outras consultas
+    (`Escritorio.escritorio_id.in_(escritorios_administrados(admin_id))`).
+    """
+    uid = _uuid(admin_id)
+    com_vinculo = select(VinculoEscritorio.escritorio_id).where(VinculoEscritorio.user_id == uid)
+    return select(Escritorio.escritorio_id).where(
+        or_(Escritorio.responsavel_id == uid, Escritorio.escritorio_id.in_(com_vinculo))
+    )
+
+
 def admin_administra_escritorio(session: Session, admin_id, escritorio_id) -> bool:
     """O Escritório existe e o admin é o responsável ou tem Vínculo nele."""
-    escritorio = get_escritorio(session, str(escritorio_id))
-    if escritorio is None:
-        return False
-    if str(escritorio.responsavel_id) == str(admin_id):
-        return True
-    return get_vinculo_by_user_escritorio(session, admin_id, escritorio.escritorio_id) is not None
+    administrado = escritorios_administrados(admin_id).where(Escritorio.escritorio_id == _uuid(escritorio_id))
+    return session.exec(administrado).first() is not None
 
 
 def pode_listar_vinculos_escritorio(session: Session, user: dict, escritorio_id) -> bool:
