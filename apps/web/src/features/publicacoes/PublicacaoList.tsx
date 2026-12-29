@@ -1,12 +1,16 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useEntityList } from '../../hooks/useEntityList';
-import { listLoadError } from '../../lib/api';
+import { apiFetch, listLoadError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import type { MeResponse } from '../../types/api';
 import { Badge } from '../../ui/Badge';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { BuscaStatusBar } from './BuscaStatusBar';
+import { PublicacaoFiltros } from './PublicacaoFiltros';
+import { erroDoPeriodo, FILTERS, filtrosAtivos } from './filtrosDaLista';
 import { isNaoLida, type PublicacaoItem } from './publicacaoData';
 import { SituacaoBadge } from './SituacaoBadge';
 
@@ -15,9 +19,6 @@ interface PublicacoesListResponse {
   publicacoes: PublicacaoItem[];
   total: number;
 }
-
-// Nomes = chave na URL = parâmetro de GET /publicacoes.
-const FILTERS = [] as const;
 
 const selectPublicacoes = (body: PublicacoesListResponse) => body.publicacoes;
 
@@ -41,10 +42,32 @@ const columns: DataTableColumn<PublicacaoItem>[] = [
   },
 ];
 
-/** As Publicações pendentes do Escritório ativo; as que este usuário não abriu, em negrito. */
+/** Por que a lista está vazia. Sem OAB válida, "Minhas" nunca traz nada, e a pessoa precisa saber. */
+const ListaVazia: React.FC<{ filtrada: boolean; minhas: boolean }> = ({ filtrada, minhas }) => {
+  // Pergunta na hora: um admin pode ter cadastrado a OAB depois do login.
+  const { data: me } = useQuery({
+    queryKey: ['me'], queryFn: () => apiFetch<MeResponse>('/me'), enabled: minhas,
+  });
+  if (minhas && me?.tem_oab_valida === false) {
+    return (
+      <EmptyState
+        title="Você não tem uma OAB válida cadastrada."
+        description="“Minhas” mostra as publicações que citam a sua OAB. Peça a um administrador para cadastrá-la."
+      />
+    );
+  }
+  return (
+    <EmptyState title={filtrada ? 'Nenhuma publicação encontrada para os filtros informados.' : 'Nenhuma publicação pendente.'} />
+  );
+};
+
+/** As Publicações do Escritório ativo, sem filtro só as pendentes; as que este usuário não abriu, em negrito. */
 export const PublicacaoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/publicacoes', filters: FILTERS, selectRows: selectPublicacoes });
+
+  const erro = erroDoPeriodo(list.filters)
+    ?? (list.error ? listLoadError(list.error, 'publicações') : null);
 
   return (
     <section className="p-6 space-y-4">
@@ -54,6 +77,8 @@ export const PublicacaoList: React.FC = () => {
         Confira também os sites dos tribunais. A busca não inclui o STF nem processos não cadastrados.
       </p>
 
+      <PublicacaoFiltros list={list} />
+
       <DataTable
         ariaLabel="Publicações"
         columns={columns}
@@ -62,8 +87,10 @@ export const PublicacaoList: React.FC = () => {
         onRowClick={(p) => navigate(`/publicacoes/${p.publicacao_id}`)}
         isEmphasized={isNaoLida}
         isLoading={list.isLoading}
-        error={list.error ? listLoadError(list.error, 'publicações') : null}
-        emptyState={<EmptyState title="Nenhuma publicação pendente." />}
+        error={erro}
+        emptyState={(
+          <ListaVazia filtrada={filtrosAtivos(list.filters).length > 0} minhas={list.filters.minhas === 'true'} />
+        )}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
     </section>

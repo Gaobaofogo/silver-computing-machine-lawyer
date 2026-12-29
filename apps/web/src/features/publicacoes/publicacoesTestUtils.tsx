@@ -2,7 +2,7 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { vi } from 'vitest';
 import { ConfirmProvider } from '../../ui/useConfirm';
 import { ToastProvider } from '../../ui/Toast';
@@ -88,7 +88,13 @@ export const servidorFalso = (rotas: Record<string, (pedido: Pedido) => Response
 
 const Endereco: React.FC = () => {
   const { pathname, search } = useLocation();
-  return <div data-testid="endereco">{decodeURIComponent(pathname + search)}</div>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <div data-testid="endereco">{decodeURIComponent(pathname + search)}</div>
+      <button type="button" onClick={() => navigate(-1)}>Voltar do navegador</button>
+    </>
+  );
 };
 
 /** Abre a lista ou a página de uma Publicação, sem o resto do App. */
