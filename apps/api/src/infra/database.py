@@ -94,13 +94,13 @@ engine = create_engine(
 
 def init_db() -> None:
     """Cria todas as tabelas registradas nos modelos SQLModel."""
-    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit  # noqa: F401
+    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit, publicacao  # noqa: F401
 
     SQLModel.metadata.create_all(engine)
 
 
 def drop_db() -> None:
-    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit  # noqa: F401
+    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit, publicacao  # noqa: F401
 
     SQLModel.metadata.drop_all(engine)
 

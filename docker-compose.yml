@@ -58,6 +58,27 @@ services:
       timeout: 5s
       retries: 5
 
+  # Busca diária de Publicações no DJEN (ADR-0016): mesmo código e imagem da api. É o
+  # único serviço que fala com o DJEN; nunca suba mais de um por instalação.
+  worker:
+    build: ./apps/api
+    environment:
+      DATABASE_URL: postgresql+psycopg2://judis:judisdev@db:5432/judis_adv
+      # Chave da busca. DESLIGADA em desenvolvimento, para não mandar dados de teste ao
+      # DJEN de verdade; em produção, defina DJEN_BUSCA_LIGADA=true no ambiente.
+      DJEN_BUSCA_LIGADA: ${DJEN_BUSCA_LIGADA:-false}
+      DJEN_URL: ${DJEN_URL:-https://comunicaapi.pje.jus.br/api/v1}
+      PYTHONPATH: /app
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./apps/api/src:/app/apps/api/src
+    depends_on:
+      # A api só fica saudável depois de aplicar as migrações.
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    command: python -m apps.api.src.worker
+
   # Armazenamento de objetos S3-compatível (ADR-0013): master, volume, filer e
   # gateway S3 num só container. A porta S3 NÃO é publicada no host: só a api a
   # alcança pela rede do compose (o navegador recebe os arquivos via API).
