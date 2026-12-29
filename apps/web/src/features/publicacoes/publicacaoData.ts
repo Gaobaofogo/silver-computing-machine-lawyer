@@ -32,6 +32,8 @@ export interface Publicacao extends Omit<PublicacaoItem, 'trecho' | 'lida'> {
   tratada_por: string | null;
   nota: string | null;
   motivo_cancelamento: string | null;
+  /** A pendente que vem depois desta na ordem da lista. */
+  proxima_pendente_id: string | null;
 }
 
 /** Só as pendentes contam como não lidas (glossário §6.2.4). */

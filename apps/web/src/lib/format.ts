@@ -20,34 +20,35 @@ export function formatDate(iso?: string | null): string {
   return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString('pt-BR');
 }
 
-const emSaoPaulo = new Intl.DateTimeFormat('pt-BR', {
-  timeZone: 'America/Sao_Paulo', hourCycle: 'h23',
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+const DATA_HORA_SAO_PAULO = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short',
 });
 
-/** Dia, ano e hora do instante em São Paulo, qualquer que seja o fuso do navegador. */
-const partesEmSaoPaulo = (instante: Date) => {
-  const p = Object.fromEntries(emSaoPaulo.formatToParts(instante).map(({ type, value }) => [type, value]));
-  return { diaMes: `${p.day}/${p.month}`, ano: p.year, hora: `${p.hour}:${p.minute}` };
-};
-
-/** Dia de um instante da API em São Paulo: "27/12", com o ano se não for o atual. Vazio vira "—". */
-export function formatDiaMes(iso?: string | null): string {
+/** Data-hora da API como "28/12/2026 às 09:30", no fuso de São Paulo. Vazio e inválido como em `formatDate`. */
+export function formatDateTime(iso?: string | null): string {
   if (!iso) return '—';
-  const { diaMes, ano } = partesEmSaoPaulo(new Date(iso));
-  return ano === partesEmSaoPaulo(new Date()).ano ? diaMes : `${diaMes}/${ano}`;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return DATA_HORA_SAO_PAULO.format(parsed).replace(', ', ' às ');
 }
 
-/** Instante da API em São Paulo: "hoje às 05:06", "ontem às 05:06" ou "27/12 às 05:06". Vazio vira "—". */
+/** Como `formatDateTime`, sem o ano se for o atual: "27/12 às 05:06". */
+const semAnoAtual = (dataHora: string): string => {
+  const anoAtual = formatDateTime(new Date().toISOString()).slice(5, 10);
+  return dataHora.slice(5, 10) === anoAtual ? dataHora.slice(0, 5) + dataHora.slice(10) : dataHora;
+};
+
+/** Dia de uma data-hora da API em São Paulo: "27/12", com o ano se não for o atual. */
+export const formatDiaMes = (iso?: string | null): string => semAnoAtual(formatDateTime(iso)).split(' às ')[0];
+
+/** Data-hora da API em São Paulo: "hoje às 05:06", "ontem às 05:06" ou "27/12 às 05:06". */
 export function formatMomento(iso?: string | null): string {
-  if (!iso) return '—';
-  const { diaMes, ano, hora } = partesEmSaoPaulo(new Date(iso));
-  const haDias = (dias: number) => {
-    const dia = partesEmSaoPaulo(new Date(Date.now() - dias * 86_400_000));
-    return dia.diaMes === diaMes && dia.ano === ano;
-  };
-  const quando = haDias(0) ? 'hoje' : haDias(1) ? 'ontem' : formatDiaMes(iso);
-  return `${quando} às ${hora}`;
+  const dataHora = formatDateTime(iso);
+  const [dia, hora] = dataHora.split(' às ');
+  const diaHa = (dias: number) => formatDateTime(new Date(Date.now() - dias * 86_400_000).toISOString()).split(' às ')[0];
+  if (dia === diaHa(0)) return `hoje às ${hora}`;
+  if (dia === diaHa(1)) return `ontem às ${hora}`;
+  return semAnoAtual(dataHora);
 }
 
 /**

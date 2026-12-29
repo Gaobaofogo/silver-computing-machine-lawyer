@@ -48,6 +48,7 @@ export const publicacao = (campos: Partial<Publicacao> = {}): Publicacao => ({
   cancelada_em: null,
   motivo_cancelamento: null,
   historico: false,
+  proxima_pendente_id: null,
   ...campos,
 });
 
