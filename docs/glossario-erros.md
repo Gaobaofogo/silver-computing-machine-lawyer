@@ -265,7 +265,7 @@ ou `status` também é inválido.
 
 ## Publicações
 
-Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `POST /publicacoes/{id}/tratar` e
+Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET /publicacoes/busca`, `POST /publicacoes/{id}/tratar` e
 `POST /publicacoes/{id}/reabrir` (spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
 respostas (ADR-0017).
 
@@ -288,6 +288,11 @@ não tem OAB válida também vem vazia; `GET /me` traz `tem_oab_valida`, e a tel
 O 409 aparece na página como `Esta publicação já foi marcada como tratada por outra
 pessoa.`, seguido do estado atual. Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
 qualquer outra falha como `Erro ao carregar a publicação.`
+
+`GET /publicacoes/busca` responde 200 em todos os estados da busca no DJEN, inclusive
+quando ela falha: `estado` é `em_dia`, `buscando`, `atrasada`, `sem_oab` ou `desligada`,
+e o erro técnico fica só em `buscas_djen` e nos logs. Se a própria consulta falha, a tela
+diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
 
 ## Dashboard (painel)
 

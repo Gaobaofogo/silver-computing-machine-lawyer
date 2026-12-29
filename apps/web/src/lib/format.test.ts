@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'vitest';
-import { clienteLabel, formatBRL, formatDate, formatDateTime, reclamadoLabel } from './format';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  clienteLabel, formatBRL, formatDate, formatDateTime, formatDiaMes, formatMomento, reclamadoLabel,
+} from './format';
 
 describe('formatDate', () => {
   test('data ISO sem hora vira dd/mm/aaaa sem deslocar o dia pelo fuso', () => {
@@ -52,4 +54,24 @@ test('formatDateTime mostra o dia e a hora de São Paulo, seja qual for o fuso d
   expect(formatDateTime('2026-12-28T02:05:00+00:00')).toBe('27/12/2026 às 23:05');
   expect(formatDateTime(null)).toBe('—');
   expect(formatDateTime('texto')).toBe('texto');
+});
+
+describe('data-hora relativa a hoje, no fuso de São Paulo', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  test.each([
+    ['2027-01-01T08:06:00+00:00', 'hoje às 05:06', '01/01'],
+    ['2026-12-31T08:06:00+00:00', 'ontem às 05:06', '31/12/2026'],
+    ['2026-12-30T08:06:00+00:00', '30/12/2026 às 05:06', '30/12/2026'],
+    [null, '—', '—'],
+  ])('%s', (iso, momento, diaMes) => {
+    expect(formatMomento(iso)).toBe(momento);
+    expect(formatDiaMes(iso)).toBe(diaMes);
+  });
+
+  test('outro dia do ano atual sai sem o ano', () => {
+    vi.setSystemTime(new Date('2026-12-28T12:00:00Z'));
+    expect(formatMomento('2026-12-26T08:06:00+00:00')).toBe('26/12 às 05:06');
+  });
 });
