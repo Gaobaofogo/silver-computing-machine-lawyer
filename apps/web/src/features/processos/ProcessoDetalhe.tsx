@@ -29,15 +29,20 @@ import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
 import { OrigemDjen } from '../publicacoes/OrigemDjen';
 import { PublicacoesDoProcesso } from '../publicacoes/PublicacoesDoProcesso';
+import { contarPublicacoesDoProcesso, esquecePublicacoesRemovidas } from '../publicacoes/publicacaoData';
 import { EditarProcessoModal } from './EditarProcessoModal';
 import { RegistrarMovimentoModal } from './RegistrarMovimentoModal';
-import { putBody, type ProcessoDetalheData, type ProcessoPutBody } from './processoDetalheData';
+import { putBody, trocouNumero, type ProcessoDetalheData, type ProcessoPutBody } from './processoDetalheData';
 
 const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) =>
   value ? <Badge tone={processoStatusTone(value)}>{processoStatusLabel(value)}</Badge> : null;
 
 const processoKey = (id: string) => ['processo', id] as const;
 const movimentosKey = (id: string) => ['movimentos', { processo_id: id }] as const;
+
+const avisoDeRemocao = (total: number): string => (total === 1
+  ? '1 publicação do número antigo será removida, com suas movimentações.'
+  : `${total} publicações do número antigo serão removidas, com suas movimentações.`);
 
 export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const { user } = useAuth();
@@ -53,6 +58,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const qc = useQueryClient();
   const [editando, setEditando] = useState(false);
   const [registrando, setRegistrando] = useState(false);
+  const [conferindo, setConferindo] = useState(false);
 
   const processoQuery = useQuery({
     queryKey: processoKey(id),
@@ -60,6 +66,13 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
       (await apiFetch<{ processo: ProcessoDetalheData }>(`/processos/${encodeURIComponent(id)}`)).processo,
   });
   const processo = processoQuery.data;
+
+  /** As Publicações saíram com suas Movimentações: atualiza tudo que as mostrava. */
+  const publicacoesRemovidas = () => Promise.all([
+    esquecePublicacoesRemovidas(qc),
+    qc.invalidateQueries({ queryKey: ['movimentos'] }),
+    qc.invalidateQueries({ queryKey: ['entity-list', '/movimentos'] }),
+  ]);
 
   const atualizar = useMutation({
     mutationFn: (body: ProcessoPutBody) =>
@@ -69,8 +82,10 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
         body: JSON.stringify(body),
       }),
     onSuccess: async (resp) => {
+      const antes = qc.getQueryData<ProcessoDetalheData>(processoKey(id));
       qc.setQueryData(processoKey(id), resp.processo);
       await Promise.all([
+        antes && trocouNumero(antes.numero_processo, resp.processo.numero_processo) && publicacoesRemovidas(),
         qc.invalidateQueries({ queryKey: ['processos'] }),
         qc.invalidateQueries({ queryKey: ['entity-list', '/processos'] }),
       ]);
@@ -81,6 +96,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
     mutationFn: () => apiFetch(`/processos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: () => {
       qc.removeQueries({ queryKey: processoKey(id) });
+      void publicacoesRemovidas();
       void qc.invalidateQueries({ queryKey: ['processos'] });
       void qc.invalidateQueries({ queryKey: ['entity-list', '/processos'] });
       toast.success('Processo excluído.');
@@ -88,6 +104,39 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
     },
     onError: (err) => toast.error(apiErrorMessage(err, 'Erro ao excluir processo.')),
   });
+
+  /** Trocar o número remove as Publicações do antigo: só com o usuário sabendo quantas. */
+  const confirmaTroca = async (numeroAntigo: string | null, numero: string | null): Promise<boolean> => {
+    if (!numeroAntigo?.trim() || !trocouNumero(numeroAntigo, numero)) return true;
+    let total: number;
+    try {
+      total = await contarPublicacoesDoProcesso(id);
+    } catch {
+      toast.error('Não foi possível conferir as publicações do número antigo. Nada foi salvo; tente de novo.');
+      return false;
+    }
+    return total === 0 || confirm({
+      title: 'Trocar o número do processo?',
+      description: avisoDeRemocao(total),
+      confirmLabel: 'Trocar e remover',
+      destructive: true,
+    });
+  };
+
+  const handleSalvar = async (body: ProcessoPutBody) => {
+    if (!processo || conferindo) return;
+    setConferindo(true);
+    const segue = await confirmaTroca(processo.numero_processo, body.numero_processo);
+    setConferindo(false);
+    if (!segue) return;
+    atualizar.mutate(body, {
+      onSuccess: () => {
+        setEditando(false);
+        toast.success('Processo atualizado.');
+      },
+      onError: (err) => toast.error(apiErrorMessage(err, 'Erro ao salvar processo.')),
+    });
+  };
 
   const handleArquivar = () => {
     if (!processo) return;
@@ -100,7 +149,8 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const handleExcluir = async () => {
     const ok = await confirm({
       title: 'Excluir processo?',
-      description: 'O processo e seus movimentos deixarão de aparecer no escritório.',
+      description: 'O processo e seus movimentos deixarão de aparecer no escritório. '
+        + 'As publicações do processo e as movimentações delas serão excluídas.',
       confirmLabel: 'Excluir',
       destructive: true,
     });
@@ -174,6 +224,7 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
                 label: 'Publicações',
                 content: (
                   <PublicacoesDoProcesso
+                    key={processo.numero_processo} // outro número, outra lista, da primeira página
                     processoId={id}
                     temNumero={!!processo.numero_processo?.trim()}
                     buscaHistorico={processo.busca_historico}
@@ -187,16 +238,9 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
             <EditarProcessoModal
               processo={processo}
               podeValorCausa={podeValorCausa}
-              pending={atualizar.isPending}
+              pending={conferindo || atualizar.isPending}
               onClose={() => setEditando(false)}
-              onSubmit={(body) =>
-                atualizar.mutate(body, {
-                  onSuccess: () => {
-                    setEditando(false);
-                    toast.success('Processo atualizado.');
-                  },
-                  onError: (err) => toast.error(apiErrorMessage(err, 'Erro ao salvar processo.')),
-                })}
+              onSubmit={(body) => void handleSalvar(body)}
             />
           )}
           {registrando && (

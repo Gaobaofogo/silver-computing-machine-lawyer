@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { apiFetch } from '../../lib/api';
 import { pendentesKey } from './pendentes';
 
 /** Linha de `GET /publicacoes`. */
@@ -55,6 +56,18 @@ export const invalidatePublicacoes = async (qc: QueryClient): Promise<void> => {
   await Promise.all([['entity-list', '/publicacoes'], pendentesKey, ['painel']].map(
     (queryKey) => qc.invalidateQueries({ queryKey }),
   ));
+};
+
+/** O Processo perdeu as Publicações que tinha: as já abertas saem também do cache. */
+export const esquecePublicacoesRemovidas = (qc: QueryClient): Promise<void> => {
+  qc.removeQueries({ queryKey: ['publicacao'] });
+  return invalidatePublicacoes(qc);
+};
+
+/** Quantas Publicações o Processo tem, em qualquer situação. */
+export const contarPublicacoesDoProcesso = async (processoId: string): Promise<number> => {
+  const params = new URLSearchParams({ processo_id: processoId, situacao: 'todas', limit: '0' });
+  return (await apiFetch<{ total: number }>(`/publicacoes?${params}`)).total;
 };
 
 /** Tratar em lote pode mudar qualquer Publicação já aberta, e a próxima pendente de cada uma. */

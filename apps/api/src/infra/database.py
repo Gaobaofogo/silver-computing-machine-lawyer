@@ -599,7 +599,9 @@ def update_processo(session, processo_id: str, payload, escritorio_id=None):
         pid = UUID(processo_id)
     except ValueError:
         return None
-    row = session.get(Processo, pid)
+    # Travado e relido: a busca que está gravando Publicações dele termina antes, a próxima
+    # já vê a mudança, e o número comparado é o que está mesmo no banco.
+    row = session.get(Processo, pid, with_for_update=True, populate_existing=True)
     if row is None:
         return None
     if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
@@ -625,16 +627,19 @@ def update_processo(session, processo_id: str, payload, escritorio_id=None):
 
 def delete_processo(session, processo_id: str, escritorio_id=None) -> bool:
     from apps.api.src.models.processo import Processo
+    from apps.api.src.services.historico import ao_excluir_processo
     from uuid import UUID
     try:
         pid = UUID(processo_id)
     except ValueError:
         return False
-    row = session.get(Processo, pid)
+    # Travado: nenhuma busca grava Publicações dele enquanto sai.
+    row = session.get(Processo, pid, with_for_update=True, populate_existing=True)
     if row is None:
         return False
     if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
         return False
+    ao_excluir_processo(session, row)
     session.delete(row)
     session.commit()
     return True

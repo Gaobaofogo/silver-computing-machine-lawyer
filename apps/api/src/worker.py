@@ -96,7 +96,8 @@ class Worker:
         """Só com a trava na mão: sem outro worker, `em_andamento` é resto de um que parou."""
         with Session(database.engine) as session:
             interrompidas = session.exec(
-                select(BuscaDjen).where(BuscaDjen.status == StatusBusca.EM_ANDAMENTO)).all()
+                select(BuscaDjen).where(BuscaDjen.status == StatusBusca.EM_ANDAMENTO)
+                .with_for_update()).all()
             for busca in interrompidas:
                 busca.status = StatusBusca.PENDENTE
             session.commit()
@@ -162,11 +163,17 @@ class Worker:
             .limit(1)
         ).first()
 
+    @staticmethod
+    def _trava(session: Session, busca_id: UUID) -> BuscaDjen | None:
+        """A busca, travada até o commit, ou None se não existe mais: trocar o número ou
+        excluir o Processo a apaga, e gravar numa linha que sumiu derrubaria o worker."""
+        return session.get(BuscaDjen, busca_id, with_for_update=True)
+
     def _executa(self, busca_id: UUID) -> None:
         # Nenhuma sessão fica aberta enquanto se espera o DJEN.
         comeco = calendario.agora_utc()
         with Session(database.engine) as session:
-            busca = session.get(BuscaDjen, busca_id)
+            busca = self._trava(session, busca_id)
             if busca is None:  # excluída junto com o Processo
                 return
             busca.status = StatusBusca.EM_ANDAMENTO
@@ -199,7 +206,7 @@ class Worker:
 
         fim = calendario.agora_utc()
         with Session(database.engine) as session:
-            busca = session.get(BuscaDjen, busca_id)
+            busca = self._trava(session, busca_id)
             if busca is None:
                 return
             busca.status = StatusBusca.FALHOU if erro else StatusBusca.CONCLUIDA

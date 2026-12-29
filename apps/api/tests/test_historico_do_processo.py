@@ -241,20 +241,14 @@ def test_numero_apagado_antes_da_busca_nao_vai_ao_djen(client, worker, djen):
     assert _estado(client, processo_id) is None
 
 
-@pytest.mark.parametrize("busca_some", [False, True])
 def test_processo_excluido_durante_a_busca_nao_recebe_nada_nem_para_o_worker(
-        client, relogio, djen, monkeypatch, busca_some):
+        client, relogio, djen, monkeypatch):
     processo_id = _cria(client, NUMERO)["processo_id"]
     djen.publica("99999/SP", resultado(NUMERO))
     esperar = relogio.esperar
 
     def exclui_e_espera(segundos):
         client.delete(f"/processos/{processo_id}")
-        if busca_some:  # no Postgres a busca é excluída junto
-            with Session(database.engine) as s:
-                for busca in buscas():
-                    s.delete(s.get(BuscaDjen, busca.busca_id))
-                s.commit()
         esperar(segundos)
 
     monkeypatch.setattr(relogio, "esperar", exclui_e_espera)
