@@ -448,7 +448,7 @@ stateDiagram-v2
 
 **Pendente**: Publicação que ainda não é Tratada, tenha sido Lida ou não.
 
-**Publicação cancelada**: Publicação que o tribunal cancelou depois de disponibilizar. Continua visível, com o motivo e o teor original, e volta a ser Pendente se já estava Tratada.
+**Publicação cancelada**: Publicação que o tribunal cancelou depois de disponibilizar. Continua visível, com o motivo e o teor original, e volta a ser Pendente, e não Lida para todos, se já estava no sistema. A que já chega cancelada entra Tratada e não gera Movimentação.
 
 **Histórico**: Publicações de mais de 30 dias trazidas quando um Processo é cadastrado ou recebe seu número CNJ. Chegam já Tratadas, não contam como não lidas e não geram Movimentação.
 
