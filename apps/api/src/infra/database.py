@@ -116,6 +116,7 @@ def get_db():
 # ------------------------------------------------------------------
 def create_processo(session, payload, escritorio_id):
     from apps.api.src.models.processo import Processo
+    from apps.api.src.services.historico import ao_gravar_numero
     row = Processo(
         id_cliente=payload.id_cliente,
         id_escritorio=_as_uuid(escritorio_id),
@@ -130,6 +131,7 @@ def create_processo(session, payload, escritorio_id):
     if payload.valor_causa is not None:
         row.valor_causa = Decimal(str(payload.valor_causa))
     session.add(row)
+    ao_gravar_numero(session, row, None)
     session.commit()
     session.refresh(row)
     return row
@@ -591,6 +593,7 @@ def get_processo(session, processo_id: str):
 
 def update_processo(session, processo_id: str, payload, escritorio_id=None):
     from apps.api.src.models.processo import Processo
+    from apps.api.src.services.historico import ao_gravar_numero
     from uuid import UUID
     try:
         pid = UUID(processo_id)
@@ -601,6 +604,7 @@ def update_processo(session, processo_id: str, payload, escritorio_id=None):
         return None
     if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
         return None
+    numero_anterior = row.numero_processo
     row.id_cliente = payload.id_cliente
     row.id_escritorio = row.id_escritorio  # tenant imutável (ADR-0008)
     row.id_reclamado = payload.id_reclamado
@@ -613,6 +617,7 @@ def update_processo(session, processo_id: str, payload, escritorio_id=None):
     row.observacao = payload.observacao
     row.updated_at = datetime.now().astimezone()
     session.add(row)
+    ao_gravar_numero(session, row, numero_anterior)
     session.commit()
     session.refresh(row)
     return row

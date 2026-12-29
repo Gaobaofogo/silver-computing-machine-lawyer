@@ -16,8 +16,12 @@ export interface PublicacaoItem {
   lida: boolean;
   tratada_em: string | null;
   cancelada_em: string | null;
+  /** Já tinha mais de 30 dias quando chegou: veio tratada, sem autor. */
   historico: boolean;
 }
+
+/** `busca_historico` do Processo: a busca pelo número atual, ou `null` se nenhuma foi pedida. */
+export type BuscaHistorico = 'aguardando' | 'concluida' | 'falhou' | null;
 
 /** `GET /publicacoes/{id}`. */
 export interface Publicacao extends Omit<PublicacaoItem, 'trecho' | 'lida'> {

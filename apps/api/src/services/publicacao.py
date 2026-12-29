@@ -2,7 +2,7 @@
 (ADR-0015; spec publicacoes-djen)."""
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import delete, func, tuple_, update
@@ -20,6 +20,9 @@ from apps.api.src.models.publicacao import (
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
 from apps.api.src.services.djen import ResultadoDjen
 from apps.api.src.services.texto_publicacao import texto_limpo
+
+# A busca por OAB cobre estes dias; o que é mais antigo chega como Histórico.
+JANELA = timedelta(days=30)
 
 
 @dataclass(frozen=True)
@@ -103,12 +106,23 @@ def processos_da_oab(session: Session, oab: OabNormal, numeros: Iterable[str]) -
     ).all())
 
 
+def processo_do_historico(session: Session, processo_id: UUID, numero: str) -> Processo | None:
+    """O Processo que pediu a busca pelo número (20 dígitos), travado até o commit. None
+    se foi excluído, se o número já é outro ou se o Escritório não existe mais."""
+    return session.exec(
+        select(Processo)
+        .where(Processo.processo_id == processo_id, digitos_do_numero() == numero,
+               Processo.id_escritorio.in_(select(Escritorio.escritorio_id)))
+        .with_for_update(read=True)
+    ).first()
+
+
 def salva_resultados(session: Session, resultados: list[ResultadoDjen],
-                     processos: list[Processo]) -> int:
+                     processos: list[Processo], dia: date) -> int:
     """Grava, num só commit, uma Publicação por Processo com o número do resultado, cada
     uma com a sua Movimentação. O que já está gravado fica como está, sem ganhar
-    Movimentação, a não ser que agora venha cancelado (`_cancela`). Devolve quantas
-    Publicações são novas."""
+    Movimentação, a não ser que agora venha cancelado (`_cancela`). `dia` é o da busca: o
+    que saiu mais de 30 dias antes é Histórico. Devolve quantas Publicações são novas."""
     por_numero: dict[str, list[UUID]] = {}
     for processo in processos:
         numero = "".join(c for c in processo.numero_processo if c.isdigit())
@@ -129,7 +143,7 @@ def salva_resultados(session: Session, resultados: list[ResultadoDjen],
             if (processo_id, resultado.djen_id) in gravadas:
                 continue
             gravadas.add((processo_id, resultado.djen_id))
-            novas.append(_nova(processo_id, resultado))
+            novas.append(_nova(processo_id, resultado, dia))
     session.add_all(novas)
     session.flush()  # a chave estrangeira da Movimentação exige a Publicação antes
     session.add_all(
@@ -184,9 +198,10 @@ def _movimentacao(p: Publicacao) -> MovimentoProcessual:
     )
 
 
-def _nova(processo_id: UUID, r: ResultadoDjen) -> Publicacao:
+def _nova(processo_id: UUID, r: ResultadoDjen, dia: date) -> Publicacao:
     lidas = (OabNormal.ler(a["numero"], a["uf"]) for a in r.advogados)
     oabs = dict.fromkeys(str(oab) for oab in lidas if oab)
+    historico = r.data_disponibilizacao < dia - JANELA
     return Publicacao(
         processo_id=processo_id,
         djen_id=r.djen_id,
@@ -204,6 +219,8 @@ def _nova(processo_id: UUID, r: ResultadoDjen) -> Publicacao:
         destinatarios=r.destinatarios,
         advogados=r.advogados,
         oabs="".join(f"|{oab}" for oab in oabs) + "|",
-        # A que já chega cancelada não tem prazo a cumprir: entra tratada, sem autor.
-        **({**_cancelamento(r), "tratada_em": calendario.agora_utc()} if r.cancelada else {}),
+        historico=historico,
+        # O Histórico e a que já chega cancelada não têm prazo a cumprir: entram tratados, sem autor.
+        tratada_em=calendario.agora_utc() if historico or r.cancelada else None,
+        **(_cancelamento(r) if r.cancelada else {}),
     )

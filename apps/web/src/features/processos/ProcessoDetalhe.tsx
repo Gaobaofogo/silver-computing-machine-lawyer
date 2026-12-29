@@ -28,6 +28,7 @@ import { Tabs } from '../../ui/Tabs';
 import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
 import { OrigemDjen } from '../publicacoes/OrigemDjen';
+import { PublicacoesDoProcesso } from '../publicacoes/PublicacoesDoProcesso';
 import { EditarProcessoModal } from './EditarProcessoModal';
 import { RegistrarMovimentoModal } from './RegistrarMovimentoModal';
 import { putBody, type ProcessoDetalheData, type ProcessoPutBody } from './processoDetalheData';
@@ -167,6 +168,17 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
                 id: 'movimentacoes',
                 label: 'Movimentações',
                 content: <Movimentacoes processoId={id} onRegistrar={() => setRegistrando(true)} />,
+              },
+              {
+                id: 'publicacoes',
+                label: 'Publicações',
+                content: (
+                  <PublicacoesDoProcesso
+                    processoId={id}
+                    temNumero={!!processo.numero_processo?.trim()}
+                    buscaHistorico={processo.busca_historico}
+                  />
+                ),
               },
             ]}
           />
