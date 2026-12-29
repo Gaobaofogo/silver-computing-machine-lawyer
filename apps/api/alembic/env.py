@@ -13,6 +13,7 @@ from apps.api.src.models.audit import LogsAcesso  # noqa: E402
 from apps.api.src.models.cliente import Cliente  # noqa: E402
 from apps.api.src.models.escritorio import Escritorio  # noqa: E402
 from apps.api.src.models.processo import MovimentoProcessual, Processo  # noqa: E402
+from apps.api.src.models.publicacao import BuscaDjen, Publicacao  # noqa: E402
 from apps.api.src.models.reclamado import Reclamado  # noqa: E402
 from apps.api.src.models.vinculo import VinculoEscritorio  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
