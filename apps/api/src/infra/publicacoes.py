@@ -27,6 +27,8 @@ ORDEM_DA_LISTA = (
 )
 
 TAMANHO_DO_TRECHO = 200
+# Ids por comando nas ações em lote: os bancos limitam os parâmetros de cada um.
+TAMANHO_DO_BLOCO = 500
 
 
 def _do_escritorio(stmt, escritorio_id):
@@ -168,6 +170,52 @@ def tratar_publicacao(session: Session, publicacao_id: UUID, user_id, nota: str 
         _registra_leitura(session, publicacao_id, user_id)
     session.commit()
     return bool(marcada)
+
+
+def ids_do_escritorio(session: Session, escritorio_id, ids: list[str]) -> set[UUID] | None:
+    """Os `ids` já convertidos, ou None se algum não é de uma Publicação do Escritório."""
+    pedidos = {_as_uuid(id_) for id_ in ids}
+    if None in pedidos:
+        return None
+    achados = set(session.exec(
+        _do_escritorio(select(Publicacao.publicacao_id), escritorio_id)
+        .where(Publicacao.publicacao_id.in_(pedidos))
+    ).all())
+    return achados if achados == pedidos else None
+
+
+def ids_filtrados(session: Session, escritorio_id, user_id, filtros: FiltrosPublicacoes) -> set[UUID]:
+    """Ids de todas as Publicações que a lista com estes filtros mostra, em todas as páginas."""
+    return set(session.exec(
+        select_filtradas(session, escritorio_id, user_id, filtros, Publicacao.publicacao_id)
+    ).all())
+
+
+def tratar_publicacoes(session: Session, ids: set[UUID], user_id) -> int:
+    """Marca como tratadas as pendentes entre `ids`, num commit só, e devolve quantas mudaram.
+
+    As já tratadas ficam como estão. Não registra leitura: ninguém as abriu.
+    """
+    agora = calendario.agora_utc()
+    em_ordem = sorted(ids)
+    alteradas = 0
+    for inicio in range(0, len(em_ordem), TAMANHO_DO_BLOCO):
+        # Trava sempre na mesma ordem, para dois lotes ao mesmo tempo não se bloquearem.
+        pendentes = session.exec(
+            select(Publicacao.publicacao_id)
+            .where(Publicacao.publicacao_id.in_(em_ordem[inicio:inicio + TAMANHO_DO_BLOCO]),
+                   Publicacao.tratada_em.is_(None))
+            .order_by(Publicacao.publicacao_id)
+            .with_for_update()
+        ).all()
+        if pendentes:
+            alteradas += session.exec(
+                update(Publicacao)
+                .where(Publicacao.publicacao_id.in_(pendentes), Publicacao.tratada_em.is_(None))
+                .values(tratada_em=agora, tratada_por=_as_uuid(user_id), nota=None)
+            ).rowcount
+    session.commit()
+    return alteradas
 
 
 def reabrir_publicacao(session: Session, publicacao_id: UUID) -> None:

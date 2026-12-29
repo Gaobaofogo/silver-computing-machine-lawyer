@@ -644,7 +644,8 @@ def create_movimento(session, payload):
 def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=None, data_de=None, data_ate=None, limit=None, offset=None):
     """Página de movimentos do escritório: `(linhas, total)`.
 
-    Cada linha é `(MovimentoProcessual, numero_processo)`. Mais recentes
+    Cada linha é `(MovimentoProcessual, numero_processo, publicacao_cancelada)`; o
+    último é sempre False na Movimentação digitada. Mais recentes
     primeiro por `created_at`, `movimento_id` como desempate (ADR-0012). O
     tenant vem do Processo dono do movimento. Os filtros se somam; `busca`
     casa tipo, descrição ou número do processo.
@@ -654,10 +655,13 @@ def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=N
     from sqlalchemy import or_
 
     from apps.api.src.models.processo import MovimentoProcessual, Processo
+    from apps.api.src.models.publicacao import Publicacao
 
     stmt = (
-        select(MovimentoProcessual, Processo.numero_processo)
+        select(MovimentoProcessual, Processo.numero_processo,
+               Publicacao.cancelada_em.is_not(None).label("publicacao_cancelada"))
         .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+        .outerjoin(Publicacao, Publicacao.publicacao_id == MovimentoProcessual.publicacao_id)
         .where(Processo.id_escritorio == _as_uuid(escritorio_id))
     )
     if processo_id:
@@ -702,16 +706,20 @@ def processo_to_dict(row) -> dict:
 
 
 def movimento_to_dict(row) -> dict:
-    status_val = row.status_novo.value if (row.status_novo and hasattr(row.status_novo, "value")) else str(row.status_novo)
-    status_a_val = row.status_anterior.value if (row.status_anterior and hasattr(row.status_anterior, "value")) else str(row.status_anterior)
+    from apps.api.src.models.processo import StatusProcesso
+
+    def _status(valor):
+        return StatusProcesso(valor).value if valor else None
+
     return {
         "movimento_id": str(row.movimento_id),
         "processo_id": str(row.processo_id),
         "data_movimento": row.data_movimento.isoformat() if row.data_movimento else None,
         "tipo": row.tipo,
         "descricao": row.descricao,
-        "status_anterior": status_a_val,
-        "status_novo": status_val,
+        "status_anterior": _status(row.status_anterior),
+        "status_novo": _status(row.status_novo),
+        "publicacao_id": str(row.publicacao_id) if row.publicacao_id else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

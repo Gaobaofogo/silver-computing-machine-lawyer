@@ -18,10 +18,10 @@ test('mostra as colunas, a primeira página e o total', async () => {
   expect(screen.getByRole('heading', { level: 1, name: 'Publicações' })).toBeInTheDocument();
   expect(screen.getAllByRole('columnheader').map((c) => c.textContent))
     .toEqual(['Data', 'Tipo', 'Processo', 'Tribunal e órgão', 'Trecho', 'Situação']);
-  expect(celulas.slice(0, 3)).toEqual(['28/12/2026', 'Intimação', '0001234-56.2026.5.07.0001']);
-  expect(celulas[3]).toContain('TRT7');
-  expect(celulas[3]).toContain('1ª Vara de Teste');
-  expect(celulas[5]).toBe('Pendente');
+  expect(celulas.slice(1, 4)).toEqual(['28/12/2026', 'Intimação', '0001234-56.2026.5.07.0001']);
+  expect(celulas[4]).toContain('TRT7');
+  expect(celulas[4]).toContain('1ª Vara de Teste');
+  expect(celulas[6]).toBe('Pendente');
   expect(pedidos.map((p) => p.params)).toEqual([{ limit: '20', offset: '0' }]);
   expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('Página 1 de 3');
 });

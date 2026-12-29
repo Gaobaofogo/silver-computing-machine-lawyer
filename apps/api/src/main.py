@@ -30,7 +30,7 @@ from apps.api.src.schemas.documento_escritorio import ContratadoForaDoContrato, 
 from apps.api.src.models.escritorio import DocumentoEscritorio, Escritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
-from apps.api.src.schemas.publicacao import TratarPublicacao
+from apps.api.src.schemas.publicacao import TratarEmLote, TratarPublicacao
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
@@ -49,8 +49,9 @@ from apps.api.src.infra.database import (
     get_painel,
 )
 from apps.api.src.infra.publicacoes import (
-    create_leitura, get_proxima_pendente_id, get_publicacao, list_publicacoes, oabs_do_usuario,
-    publicacao_item_to_dict, publicacao_to_dict, reabrir_publicacao, tratar_publicacao,
+    create_leitura, get_proxima_pendente_id, get_publicacao, ids_do_escritorio, ids_filtrados,
+    list_publicacoes, oabs_do_usuario, publicacao_item_to_dict, publicacao_to_dict, reabrir_publicacao,
+    tratar_publicacao, tratar_publicacoes,
 )
 from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
@@ -73,6 +74,7 @@ from apps.api.src.services.usuario import (
 )
 from apps.api.src.services.oabs_do_usuario import OabPrincipalObrigatoria, OabRecusada, edita_oabs
 from apps.api.src.services.publicacao import oabs_suplementares
+from apps.api.src.services.buscar_agora import BuscaIndisponivel, PedidoRecente, pede_busca
 from apps.api.src.services.status_busca import status_da_busca, status_da_busca_to_dict
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
@@ -579,7 +581,10 @@ def listar_movimentos(
         limit=page.limit,
         offset=page.offset,
     )
-    movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
+    movimentos = [
+        {**movimento_to_dict(m), "numero_processo": numero, "publicacao_cancelada": cancelada}
+        for m, numero, cancelada in rows
+    ]
     return {"status": "listado", "movimentos": movimentos, "total": total}
 
 # Rotas Publicação (spec publicacoes-djen) — advogado e assistente veem o mesmo, teor
@@ -605,6 +610,30 @@ def consultar_busca(user=Depends(current_user), db: Session = Depends(get_db)):
     """Se a busca no DJEN está em dia para o Escritório ativo; sem detalhes técnicos do erro."""
     status = status_da_busca(db, UUID(user["escritorio_id"]))
     return {"status": "ok", "busca": status_da_busca_to_dict(status)}
+
+@app.post("/publicacoes/busca", status_code=202, dependencies=[Depends(require_vinculo())])
+def buscar_agora(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Pede uma busca das OABs do Escritório ativo; quem a faz é o worker."""
+    try:
+        pede_busca(db, UUID(user["escritorio_id"]))
+    except BuscaIndisponivel as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PedidoRecente as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(exc.segundos)})
+    return {"status": "pedida"}
+
+@app.post("/publicacoes/tratar-em-lote", dependencies=[Depends(require_vinculo())])
+def tratar_em_lote(payload: TratarEmLote, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Marca várias Publicações como tratadas, por ids ou pelos filtros da lista: tudo ou nada."""
+    if payload.ids is not None:
+        ids = ids_do_escritorio(db, user["escritorio_id"], payload.ids)
+        if ids is None:
+            raise HTTPException(status_code=404, detail="publicacao nao encontrada")
+    else:
+        ids = ids_filtrados(db, user["escritorio_id"], user["user_id"], payload.filtros)
+        if len(ids) != payload.total:
+            raise HTTPException(status_code=409, detail="a lista mudou; confira e tente de novo")
+    return {"status": "tratadas", "alteradas": tratar_publicacoes(db, ids, user["user_id"])}
 
 def _publicacao_ou_404(db: Session, id: str, user: dict):
     achada = get_publicacao(db, id, user["escritorio_id"])

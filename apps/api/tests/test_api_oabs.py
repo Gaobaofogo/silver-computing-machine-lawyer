@@ -202,6 +202,18 @@ def test_a_oab_nova_e_buscada_fora_da_hora_da_busca_automatica(admin, ana, escri
     assert len(publicacoes()) == 1
 
 
+def test_a_oab_nova_passa_na_frente_das_automaticas(admin, ana, escritorio, worker, djen, relogio):
+    semeia_usuario(escritorio, oab="1/CE")
+    relogio.vai_para("2026-12-28 05:00")
+    worker.ciclo()  # cria as automáticas e faz a primeira
+    djen.pedidos.clear()
+
+    edita(admin, ana, "12345/CE", "99999/SP")
+    worker.ciclo()
+
+    assert djen.oabs_buscadas == ["99999/SP"]
+
+
 def test_dois_usuarios_com_a_mesma_oab_e_uma_busca_so(admin, ana, escritorio, worker, djen, relogio):
     outro = semeia_escritorio("Outro Teste")
     semeia_usuario(outro, oab="678/RN")
