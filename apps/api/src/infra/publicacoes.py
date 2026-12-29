@@ -6,7 +6,7 @@ Extensão de `database.py` num módulo próprio. Toda consulta passa por
 import re
 from uuid import UUID
 
-from sqlalchemy import and_, false, func, or_, tuple_, update
+from sqlalchemy import and_, delete, false, func, or_, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -15,7 +15,7 @@ from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes, Situacao
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra.database import _as_uuid, _like, paginate
 from apps.api.src.models.auth import User
-from apps.api.src.models.processo import Processo
+from apps.api.src.models.processo import MovimentoProcessual, Processo
 from apps.api.src.models.publicacao import Publicacao, PublicacaoLeitura
 
 # Ordem da lista (ADR-0012, emenda), total mesmo com o mesmo id do DJEN em dois
@@ -250,6 +250,21 @@ def _registra_leitura(session: Session, publicacao_id: UUID, user_id) -> None:
             session.add(leitura)
     except IntegrityError:
         pass  # outra requisição do mesmo usuário gravou antes
+
+
+def delete_publicacoes_do_processo(session: Session, processo_id: UUID) -> None:
+    """Apaga as Publicações do Processo, com suas leituras e Movimentações, sem commit.
+    As Movimentações digitadas ficam.
+
+    Quem chama já travou o Processo, e assim nenhuma busca grava outra até o commit. As
+    linhas são travadas na mesma ordem do tratar em lote e do cancelamento.
+    """
+    ids = select(Publicacao.publicacao_id).where(Publicacao.processo_id == processo_id)
+    session.exec(ids.order_by(Publicacao.publicacao_id).with_for_update()).all()
+    # Explícito, sem contar com o ON DELETE CASCADE: o SQLite dos testes não o aplica.
+    session.exec(delete(PublicacaoLeitura).where(PublicacaoLeitura.publicacao_id.in_(ids)))
+    session.exec(delete(MovimentoProcessual).where(MovimentoProcessual.publicacao_id.in_(ids)))
+    session.exec(delete(Publicacao).where(Publicacao.processo_id == processo_id))
 
 
 def _iso(valor) -> str | None:
