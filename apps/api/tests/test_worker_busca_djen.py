@@ -11,7 +11,7 @@ from sqlmodel import Session
 from apps.api.src.infra import database
 from apps.api.src.models.auth import Role
 from apps.api.src.models.processo import StatusProcesso
-from apps.api.src.models.publicacao import OrigemBusca, StatusBusca, TipoBusca
+from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.models.vinculo import VinculoEscritorio
 from apps.api.src.worker import PAUSA_ENTRE_CICLOS, Worker
 from apps.api.tests._djen import (
@@ -423,6 +423,23 @@ def test_busca_que_falhou_tenta_de_novo_a_cada_30_minutos_ate_dar_certo(worker, 
     esvazia_fila(worker)
     [busca] = buscas()
     assert (busca.status, busca.tentativas, busca.erro) == (StatusBusca.CONCLUIDA, 3, None)
+
+
+@pytest.mark.parametrize("origem", [
+    OrigemBusca.BUSCAR_AGORA, OrigemBusca.OAB_NOVA, OrigemBusca.NUMERO_NOVO])
+def test_busca_pedida_passa_na_frente_das_automaticas_que_esperam(worker, djen, relogio, origem):
+    escritorio = semeia_escritorio()
+    for oab in ("1/CE", "2/CE", "3/CE"):
+        semeia_usuario(escritorio, oab=oab)
+    worker.ciclo()  # cria as três automáticas e faz a primeira
+    relogio.avanca(60)
+    with Session(database.engine) as s:
+        s.add(BuscaDjen(tipo=TipoBusca.OAB, alvo="9/CE", origem=origem, escritorio_id=escritorio))
+        s.commit()
+
+    esvazia_fila(worker)
+
+    assert djen.oabs_buscadas == ["1/CE", "9/CE", "2/CE", "3/CE"]
 
 
 def test_busca_mais_nova_da_mesma_oab_substitui_a_que_falhou(worker, djen, relogio):
