@@ -377,6 +377,13 @@ def listar_reclamados(
 
 
 # Rotas Processo — tenant resolve do vínculo do usuário logado
+def _processo_com_historico(db: Session, row) -> dict:
+    """Um Processo só, com o estado da busca do seu histórico no DJEN."""
+    from apps.api.src.services.historico import estado_do_historico
+    return {**processo_to_dict(row), "id": row.processo_id,
+            "busca_historico": estado_do_historico(db, row)}
+
+
 @app.post("/processos", status_code=201, dependencies=[Depends(require_vinculo())])
 def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = Depends(get_db)):
     if p.valor_causa is not None and not can_alter_valor_causa(user["role"]):
@@ -388,7 +395,7 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
         raise HTTPException(status_code=422, detail="reclamado não encontrado no escritório")
     row = create_processo(db, p, user["escritorio_id"])
-    return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
+    return {"status": "criado", "processo": _processo_com_historico(db, row)}
 
 def _filtros_de_processos(
     area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
@@ -479,7 +486,7 @@ def consultar_processo(id: str, user=Depends(current_user), db: Session = Depend
         raise HTTPException(status_code=404, detail="processo nao encontrado")
     if not _tenant_matches(row.id_escritorio, user):
         raise HTTPException(status_code=404, detail="processo nao encontrado")
-    return {"status": "consultado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
+    return {"status": "consultado", "processo": _processo_com_historico(db, row)}
 
 @app.put("/processos/{id}", dependencies=[Depends(require_vinculo())])
 def atualizar_processo(id: str, p: ProcessoSchema, request: Request, user=Depends(current_user), db: Session = Depends(get_db)):
@@ -494,7 +501,7 @@ def atualizar_processo(id: str, p: ProcessoSchema, request: Request, user=Depend
         raise HTTPException(status_code=404, detail="processo nao encontrado")
     if valor_alterado:
         _log_operacao_sensivel(db, request, user, "PUT_VALOR_CAUSA")
-    return {"status": "atualizado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
+    return {"status": "atualizado", "processo": _processo_com_historico(db, row)}
 
 
 def _log_operacao_sensivel(db: Session, request: Request, user: dict, op: str):

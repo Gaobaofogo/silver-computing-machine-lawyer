@@ -4,7 +4,7 @@ O único processo que fala com o DJEN. A cada ciclo, depois das 05:00
 (America/Sao_Paulo), cria a busca automática de cada OAB que ainda não tem a de hoje,
 e executa a próxima busca de `buscas_djen` cuja hora chegou. A que falha volta em 30
 minutos, até dar certo ou haver outra mais nova da mesma OAB, automática ou pedida pelo
-mesmo Escritório.
+mesmo Escritório. A busca pelo número traz o histórico só do Processo que a pediu.
 
 Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
 vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
@@ -32,13 +32,13 @@ from apps.api.src.infra import database
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.services.djen import DjenClient, FalhaDjen, busca_ligada
 from apps.api.src.services.publicacao import (
-    desde_por_oab, oabs_dos_advogados, processos_da_oab, salva_resultados,
+    JANELA, desde_por_oab, oabs_dos_advogados, processo_do_historico, processos_da_oab,
+    salva_resultados,
 )
 from apps.api.src.services.status_busca import HORA_DA_BUSCA
 
 logger = logging.getLogger(__name__)
 
-JANELA = timedelta(days=30)
 PAUSA_ENTRE_CICLOS = 10.0
 NOVA_TENTATIVA = timedelta(minutes=30)
 # Número arbitrário e fixo: a trava é a mesma para todo worker do mesmo banco.
@@ -159,19 +159,24 @@ class Worker:
         comeco = calendario.agora_utc()
         with Session(database.engine) as session:
             busca = session.get(BuscaDjen, busca_id)
+            if busca is None:  # excluída junto com o Processo
+                return
             busca.status = StatusBusca.EM_ANDAMENTO
             busca.iniciada_em = comeco
             busca.terminada_em = None
             busca.tentativas += 1
             busca.erro = None
-            oab = OabNormal.da_chave(busca.alvo)
+            if busca.tipo == TipoBusca.PROCESSO:
+                paginas = self._busca_historico(busca.processo_id, busca.alvo)
+            else:
+                paginas = self._busca_oab(OabNormal.da_chave(busca.alvo))
             session.commit()
 
         erro = None
         nivel = logging.WARNING
         novas = 0
         try:
-            for novas_da_pagina in self._busca_oab(oab):
+            for novas_da_pagina in paginas:
                 novas += novas_da_pagina
         except FalhaDjen as falha:
             erro = str(falha)
@@ -187,6 +192,8 @@ class Worker:
         fim = calendario.agora_utc()
         with Session(database.engine) as session:
             busca = session.get(BuscaDjen, busca_id)
+            if busca is None:
+                return
             busca.status = StatusBusca.FALHOU if erro else StatusBusca.CONCLUIDA
             busca.erro = erro
             busca.terminada_em = fim
@@ -208,8 +215,23 @@ class Worker:
                 with Session(database.engine) as session:
                     processos = processos_da_oab(
                         session, oab, (r.numero for r in pagina.resultados))
-                    novas = salva_resultados(session, pagina.resultados, processos)
+                    novas = salva_resultados(session, pagina.resultados, processos, hoje)
                 yield novas
+
+    def _busca_historico(self, processo_id: UUID, numero: str) -> Iterator[int]:
+        """Como `_busca_oab`, para o Processo que pediu. Para sem erro quando ele já não
+        existe ou tem outro número: não há mais o que buscar."""
+        hoje = calendario.hoje()
+        with Session(database.engine) as session:
+            if processo_do_historico(session, processo_id, numero) is None:
+                return
+        for pagina in self.djen.paginas_do_processo(numero):
+            with Session(database.engine) as session:
+                processo = processo_do_historico(session, processo_id, numero)
+                if processo is None:
+                    return
+                novas = salva_resultados(session, pagina.resultados, [processo], hoje)
+            yield novas
 
 
 def main(esperar: Callable[[float], None] = sleep) -> None:
