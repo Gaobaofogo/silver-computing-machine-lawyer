@@ -34,7 +34,7 @@ const consultas = (pedidos: Pedido[]) =>
 
 test('pede a busca, acompanha até terminar e atualiza o status e a lista', async () => {
   const servidor = abrir();
-  await screen.findByText('Intimação');
+  await screen.findByRole('cell', { name: 'Intimação' });
   await pronto();
 
   fireEvent.click(botao());
@@ -49,7 +49,7 @@ test('pede a busca, acompanha até terminar e atualiza o status e a lista', asyn
   await passam(5_000);
 
   expect(await screen.findByText('Atualizado hoje às 14:33.')).toBeInTheDocument();
-  expect(await screen.findByText('Edital')).toBeInTheDocument();
+  expect(await screen.findByRole('cell', { name: 'Edital' })).toBeInTheDocument();
 });
 
 test('só consulta o status de tempos em tempos enquanto há busca em curso', async () => {
