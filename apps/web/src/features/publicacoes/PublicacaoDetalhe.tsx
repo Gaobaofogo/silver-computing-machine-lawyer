@@ -7,6 +7,7 @@ import { formatDate } from '../../lib/format';
 import { DescriptionList, DetailView } from '../../ui/DescriptionList';
 import { invalidatePublicacoes, publicacaoKey, type Publicacao } from './publicacaoData';
 import { SituacaoBadge } from './SituacaoBadge';
+import { TratamentoSection } from './TratamentoSection';
 
 const LINK_CLASS = 'text-primary underline hover:no-underline';
 
@@ -38,11 +39,11 @@ export const PublicacaoDetalhe: React.FC<{ id: string }> = ({ id }) => {
     if (publicacao) void invalidatePublicacoes(qc);
   }, [publicacao, qc]);
 
-  const erro = error
-    ? (error instanceof ApiError && error.status === 404
-      ? 'Publicação não encontrada.'
-      : 'Erro ao carregar a publicação.')
-    : null;
+  const naoExiste = error instanceof ApiError && error.status === 404;
+  // Falha ao atualizar o que já está na tela não a derruba: a nota digitada se perderia.
+  const erro = naoExiste
+    ? 'Publicação não encontrada.'
+    : (error && !publicacao ? 'Erro ao carregar a publicação.' : null);
 
   return (
     <DetailView
@@ -84,6 +85,7 @@ export const PublicacaoDetalhe: React.FC<{ id: string }> = ({ id }) => {
               </a>
             </p>
           )}
+          <TratamentoSection publicacao={publicacao} />
           <section aria-labelledby="publicacao-teor" className="space-y-2 border-t border-border pt-4">
             <h2 id="publicacao-teor" className="text-lg font-semibold text-primary">Teor</h2>
             <div className="max-w-prose whitespace-pre-wrap break-words text-text">{publicacao.texto}</div>

@@ -265,17 +265,22 @@ ou `status` também é inválido.
 
 ## Publicações
 
-Rotas `GET /publicacoes` e `GET /publicacoes/{id}` (spec
-`docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
+Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `POST /publicacoes/{id}/tratar` e
+`POST /publicacoes/{id}/reabrir` (spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
 respostas (ADR-0017).
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
-| 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada é marcado como lido | Anti-enumeração |
+| 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada muda nem é marcado como lido | Anti-enumeração |
+| 409 | `publicacao ja tratada` | `tratar` numa Publicação já Tratada; autor, data e nota do primeiro ficam | Conflito com o estado atual |
 | 422 | (validação do Pydantic) | `limit` ou `offset` negativo ou que não é número | Requisição malformada |
+| 422 | (validação do Pydantic) | `nota` com mais de 2.000 caracteres ou campo desconhecido no corpo de `tratar` | Requisição semanticamente inválida |
 
-Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
+`reabrir` uma Publicação Pendente não é erro: responde 200 e não muda nada.
+
+O 409 aparece na página como `Esta publicação já foi marcada como tratada por outra
+pessoa.`, seguido do estado atual. Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
 qualquer outra falha como `Erro ao carregar a publicação.`
 
 ## Dashboard (painel)

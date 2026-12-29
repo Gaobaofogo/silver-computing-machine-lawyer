@@ -20,6 +20,18 @@ export function formatDate(iso?: string | null): string {
   return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString('pt-BR');
 }
 
+const DATA_HORA_SAO_PAULO = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short',
+});
+
+/** Data-hora da API como "28/12/2026 às 09:30", no fuso de São Paulo. Vazio e inválido como em `formatDate`. */
+export function formatDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return DATA_HORA_SAO_PAULO.format(parsed).replace(', ', ' às ');
+}
+
 /**
  * Valor monetário da API ("15000.50") em reais (pt-BR). Ausente ou vazio vira
  * `null` (quem exibe decide o marcador); texto que não é número volta como veio.
