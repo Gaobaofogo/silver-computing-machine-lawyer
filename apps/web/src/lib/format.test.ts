@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { clienteLabel, formatBRL, formatDate, reclamadoLabel } from './format';
+import { clienteLabel, formatBRL, formatDate, formatDateTime, reclamadoLabel } from './format';
 
 describe('formatDate', () => {
   test('data ISO sem hora vira dd/mm/aaaa sem deslocar o dia pelo fuso', () => {
@@ -45,4 +45,11 @@ describe('rótulos das partes', () => {
     expect(reclamadoLabel({ tipo: 'pf', nome: 'João', cpf: '123.456.789-09' }))
       .toBe('João — ***.***.***-09');
   });
+});
+
+test('formatDateTime mostra o dia e a hora de São Paulo, seja qual for o fuso do navegador', () => {
+  expect(formatDateTime('2026-12-28T12:30:00+00:00')).toBe('28/12/2026 às 09:30');
+  expect(formatDateTime('2026-12-28T02:05:00+00:00')).toBe('27/12/2026 às 23:05');
+  expect(formatDateTime(null)).toBe('—');
+  expect(formatDateTime('texto')).toBe('texto');
 });

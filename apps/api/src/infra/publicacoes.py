@@ -1,4 +1,4 @@
-"""Leitura das Publicações do Escritório para as rotas `/publicacoes`.
+"""Publicações do Escritório para as rotas `/publicacoes`.
 
 Extensão de `database.py` num módulo próprio. Toda consulta passa por
 `_do_escritorio`: a Publicação não tem Escritório, ele é o do Processo.
@@ -6,10 +6,11 @@ Extensão de `database.py` num módulo próprio. Toda consulta passa por
 import re
 from uuid import UUID
 
-from sqlalchemy import and_, false, func, or_
+from sqlalchemy import and_, false, func, or_, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from apps.api.src.domain import calendario
 from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes, SituacaoPublicacao
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra.database import _as_uuid, _like, paginate
@@ -136,8 +137,54 @@ def get_publicacao(session: Session, publicacao_id, escritorio_id):
     return session.exec(stmt).first()
 
 
+def get_proxima_pendente_id(session: Session, p: Publicacao, escritorio_id) -> UUID | None:
+    """A pendente que vem logo depois desta na ordem da lista, ou None se não há."""
+    # Todas as chaves de ORDEM_DA_LISTA são decrescentes: "depois" é menor.
+    stmt = (
+        _do_escritorio(select(Publicacao.publicacao_id), escritorio_id)
+        .where(Publicacao.tratada_em.is_(None))
+        .where(
+            tuple_(Publicacao.data_disponibilizacao, Publicacao.djen_id, Publicacao.publicacao_id)
+            < (p.data_disponibilizacao, p.djen_id, p.publicacao_id)
+        )
+        .order_by(*ORDEM_DA_LISTA)
+        .limit(1)
+    )
+    return session.exec(stmt).first()
+
+
+def tratar_publicacao(session: Session, publicacao_id: UUID, user_id, nota: str | None) -> bool:
+    """Marca como tratada e como lida por quem marcou, num commit só. False, sem mudar
+    nada, se já estava tratada: a condição no UPDATE garante que o primeiro autor fica."""
+    marcada = session.exec(
+        update(Publicacao)
+        .where(Publicacao.publicacao_id == publicacao_id, Publicacao.tratada_em.is_(None))
+        .values(tratada_em=calendario.agora_utc(), tratada_por=_as_uuid(user_id), nota=nota)
+    ).rowcount
+    if marcada:
+        _registra_leitura(session, publicacao_id, user_id)
+    session.commit()
+    return bool(marcada)
+
+
+def reabrir_publicacao(session: Session, publicacao_id: UUID) -> None:
+    """Desfaz a tratada: apaga autor, data e nota. Numa pendente não muda nada."""
+    session.exec(
+        update(Publicacao)
+        .where(Publicacao.publicacao_id == publicacao_id, Publicacao.tratada_em.is_not(None))
+        .values(tratada_em=None, tratada_por=None, nota=None)
+    )
+    session.commit()
+
+
 def create_leitura(session: Session, publicacao_id: UUID, user_id) -> None:
     """Registra que o usuário abriu a Publicação. A primeira leitura é a que vale."""
+    _registra_leitura(session, publicacao_id, user_id)
+    session.commit()
+
+
+def _registra_leitura(session: Session, publicacao_id: UUID, user_id) -> None:
+    """`create_leitura` sem o commit, para caber no de quem chama."""
     leitura = PublicacaoLeitura(publicacao_id=publicacao_id, user_id=_as_uuid(user_id))
     ja_lida = session.exec(select(PublicacaoLeitura.leitura_id).where(
         PublicacaoLeitura.publicacao_id == leitura.publicacao_id,
@@ -145,11 +192,11 @@ def create_leitura(session: Session, publicacao_id: UUID, user_id) -> None:
     )).first()
     if ja_lida:
         return
-    session.add(leitura)
     try:
-        session.commit()
+        with session.begin_nested():  # a falha desfaz só a leitura
+            session.add(leitura)
     except IntegrityError:
-        session.rollback()  # outra requisição do mesmo usuário gravou antes
+        pass  # outra requisição do mesmo usuário gravou antes
 
 
 def _iso(valor) -> str | None:
@@ -175,7 +222,8 @@ def publicacao_item_to_dict(row) -> dict:
     }
 
 
-def publicacao_to_dict(p: Publicacao, numero_processo: str | None, tratada_por: str | None) -> dict:
+def publicacao_to_dict(p: Publicacao, numero_processo: str | None, tratada_por: str | None,
+                       proxima_pendente_id: UUID | None) -> dict:
     """A Publicação inteira, menos o texto original (pode ser HTML do tribunal)."""
     return {
         "publicacao_id": str(p.publicacao_id),
@@ -198,4 +246,5 @@ def publicacao_to_dict(p: Publicacao, numero_processo: str | None, tratada_por: 
         "cancelada_em": _iso(p.cancelada_em),
         "motivo_cancelamento": p.motivo_cancelamento,
         "historico": p.historico,
+        "proxima_pendente_id": str(proxima_pendente_id) if proxima_pendente_id else None,
     }
