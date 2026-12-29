@@ -1,6 +1,7 @@
 import dataclasses
 import logging
 from datetime import date, datetime, timezone
+from typing import Annotated
 
 import os
 import secrets
@@ -48,9 +49,10 @@ from apps.api.src.infra.database import (
     get_painel,
 )
 from apps.api.src.infra.publicacoes import (
-    create_leitura, get_proxima_pendente_id, get_publicacao, list_publicacoes,
+    create_leitura, get_proxima_pendente_id, get_publicacao, list_publicacoes, oabs_do_usuario,
     publicacao_item_to_dict, publicacao_to_dict, reabrir_publicacao, tratar_publicacao,
 )
+from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import (
@@ -580,14 +582,19 @@ def listar_movimentos(
 
 # Rotas Publicação (spec publicacoes-djen) — advogado e assistente veem o mesmo, teor
 # inclusive (ADR-0017). Rotas de caminho fixo vêm antes de `/publicacoes/{id}`.
+def _filtros_de_publicacoes(filtros: Annotated[FiltrosPublicacoes, Query()]) -> FiltrosPublicacoes:
+    """Dependência própria: o FastAPI só abre o modelo em parâmetros se ele for o único da função."""
+    return filtros
+
 @app.get("/publicacoes", dependencies=[Depends(require_vinculo())])
 def listar_publicacoes(
+    filtros: FiltrosPublicacoes = Depends(_filtros_de_publicacoes),
     page: Pagination = Depends(pagination), user=Depends(current_user), db: Session = Depends(get_db),
 ):
-    """Publicações pendentes do Escritório ativo, mais novas primeiro pela data de
+    """Publicações do Escritório ativo que passam pelos filtros (sem `situacao`, as pendentes), mais novas primeiro pela data de
     disponibilização e paginadas (`pagination`). Só um trecho do teor."""
     rows, total = list_publicacoes(
-        db, user["escritorio_id"], user["user_id"], limit=page.limit, offset=page.offset,
+        db, user["escritorio_id"], user["user_id"], filtros, limit=page.limit, offset=page.offset,
     )
     return {"status": "listado", "publicacoes": [publicacao_item_to_dict(r) for r in rows], "total": total}
 
@@ -896,6 +903,7 @@ def me(request: Request, db: Session = Depends(get_db)):
         "nome": payload["nome"],
         "role": payload["role"],
         "escritorio_id": escritorio_id,
+        "tem_oab_valida": bool(oabs_do_usuario(db, u.user_id)),
     }
 
 @app.post("/users", status_code=201, response_model=UserCriadoOut,

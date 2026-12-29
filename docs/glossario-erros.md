@@ -275,7 +275,13 @@ respostas (ADR-0017).
 | 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada muda nem é marcado como lido | Anti-enumeração |
 | 409 | `publicacao ja tratada` | `tratar` numa Publicação já Tratada; autor, data e nota do primeiro ficam | Conflito com o estado atual |
 | 422 | (validação do Pydantic) | `limit` ou `offset` negativo ou que não é número | Requisição malformada |
+| 422 | (validação do Pydantic) | Filtro inválido, inclusive vazio: `situacao` fora de `pendentes`, `tratadas`, `canceladas` e `todas`; `nao_lidas` ou `minhas` que não é booleano; data fora do formato ISO; `processo_id` fora do formato UUID | Requisição malformada |
+| 422 | `data_de nao pode ser maior que data_ate` (dentro da validação do Pydantic) | Período invertido | Requisição malformada |
 | 422 | (validação do Pydantic) | `nota` com mais de 2.000 caracteres ou campo desconhecido no corpo de `tratar` | Requisição semanticamente inválida |
+
+`processo_id` de outro Escritório ou inexistente não é erro: a lista vem vazia.
+`tipo`, `tribunal` e `busca` são texto livre e, vazios, não filtram. "Minhas" de quem
+não tem OAB válida também vem vazia; `GET /me` traz `tem_oab_valida`, e a tela explica.
 
 `reabrir` uma Publicação Pendente não é erro: responde 200 e não muda nada.
 

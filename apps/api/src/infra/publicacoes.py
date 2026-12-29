@@ -3,14 +3,17 @@
 Extensão de `database.py` num módulo próprio. Toda consulta passa por
 `_do_escritorio`: a Publicação não tem Escritório, ele é o do Processo.
 """
+import re
 from uuid import UUID
 
-from sqlalchemy import and_, func, tuple_, update
+from sqlalchemy import and_, false, func, or_, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
-from apps.api.src.infra.database import _as_uuid, paginate
+from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes, SituacaoPublicacao
+from apps.api.src.domain.oab import OabNormal
+from apps.api.src.infra.database import _as_uuid, _like, paginate
 from apps.api.src.models.auth import User
 from apps.api.src.models.processo import Processo
 from apps.api.src.models.publicacao import Publicacao, PublicacaoLeitura
@@ -34,12 +37,78 @@ def _do_escritorio(stmt, escritorio_id):
     )
 
 
-def list_publicacoes(session: Session, escritorio_id, user_id, limit=None, offset=None):
-    """Página das Publicações pendentes do Escritório: `(linhas, total)` (ADR-0012).
+def digitos_do_numero():
+    """Expressão SQL do número CNJ do Processo sem a pontuação."""
+    expressao = Processo.numero_processo
+    for sinal in ("-", ".", " "):
+        expressao = func.replace(expressao, sinal, "")
+    return expressao
+
+
+def oabs_do_usuario(session: Session, user_id) -> set[OabNormal]:
+    """As OABs do usuário que dá para ler, na forma normal."""
+    linhas = session.exec(
+        select(User.oab_numero, User.oab_uf).where(User.user_id == _as_uuid(user_id))
+    ).all()
+    return {oab for numero, uf in linhas if (oab := OabNormal.ler(numero, uf))}
+
+
+def select_filtradas(session: Session, escritorio_id, user_id, filtros: FiltrosPublicacoes, *colunas):
+    """Select das `colunas` nas Publicações do Escritório que passam pelos filtros, sem ordem.
+
+    É o único lugar que os aplica: lista, totais e ações em lote partem daqui, para que
+    cada número seja o da lista que ele abre. Processo e a leitura deste usuário
+    (`PublicacaoLeitura`, nula se não abriu) ficam disponíveis para as colunas.
+    """
+    stmt = _do_escritorio(select(*colunas).select_from(Publicacao), escritorio_id).outerjoin(
+        PublicacaoLeitura, and_(
+            PublicacaoLeitura.publicacao_id == Publicacao.publicacao_id,
+            PublicacaoLeitura.user_id == _as_uuid(user_id),
+        ))
+    pendente = Publicacao.tratada_em.is_(None)
+    if filtros.situacao == SituacaoPublicacao.PENDENTES:
+        stmt = stmt.where(pendente)
+    elif filtros.situacao == SituacaoPublicacao.TRATADAS:
+        stmt = stmt.where(~pendente)
+    elif filtros.situacao == SituacaoPublicacao.CANCELADAS:
+        stmt = stmt.where(Publicacao.cancelada_em.is_not(None))
+    if filtros.nao_lidas:
+        stmt = stmt.where(pendente, PublicacaoLeitura.leitura_id.is_(None))
+    if filtros.minhas:
+        stmt = stmt.where(or_(false(), *(
+            _like(Publicacao.oabs, f"|{oab}|") for oab in oabs_do_usuario(session, user_id))))
+    if filtros.tipo:
+        stmt = stmt.where(_like(Publicacao.tipo, filtros.tipo))
+    if filtros.tribunal:
+        stmt = stmt.where(func.lower(Publicacao.tribunal) == filtros.tribunal.lower())
+    if filtros.data_de:
+        stmt = stmt.where(Publicacao.data_disponibilizacao >= filtros.data_de)
+    if filtros.data_ate:
+        stmt = stmt.where(Publicacao.data_disponibilizacao <= filtros.data_ate)
+    if filtros.processo_id:
+        stmt = stmt.where(Publicacao.processo_id == filtros.processo_id)
+    for termo in (filtros.busca or "").split():
+        stmt = stmt.where(_tem_o_termo(termo))
+    return stmt
+
+
+def _tem_o_termo(termo: str):
+    """O termo está no texto limpo ou, se for só dígitos e pontuação, no número do Processo."""
+    no_texto = _like(Publicacao.texto, termo)
+    digitos = re.sub(r"[.-]", "", termo)
+    if not re.fullmatch(r"[0-9]+", digitos):
+        return no_texto
+    return or_(no_texto, _like(digitos_do_numero(), digitos))
+
+
+def list_publicacoes(session: Session, escritorio_id, user_id,
+                     filtros: FiltrosPublicacoes = FiltrosPublicacoes(), limit=None, offset=None):
+    """Página das Publicações filtradas do Escritório: `(linhas, total)` (ADR-0012).
 
     Só as colunas da lista: do teor sai apenas o começo. `lida` é a deste usuário.
     """
-    stmt = _do_escritorio(select(
+    stmt = select_filtradas(
+        session, escritorio_id, user_id, filtros,
         Publicacao.publicacao_id,
         Publicacao.processo_id,
         Processo.numero_processo,
@@ -53,10 +122,7 @@ def list_publicacoes(session: Session, escritorio_id, user_id, limit=None, offse
         Publicacao.tratada_em,
         Publicacao.cancelada_em,
         Publicacao.historico,
-    ), escritorio_id).outerjoin(PublicacaoLeitura, and_(
-        PublicacaoLeitura.publicacao_id == Publicacao.publicacao_id,
-        PublicacaoLeitura.user_id == _as_uuid(user_id),
-    )).where(Publicacao.tratada_em.is_(None))
+    )
     return paginate(session, stmt.order_by(*ORDEM_DA_LISTA), limit, offset)
 
 

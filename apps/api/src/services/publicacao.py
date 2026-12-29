@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
 from apps.api.src.domain.oab import OabNormal
+from apps.api.src.infra.publicacoes import digitos_do_numero
 from apps.api.src.models.auth import User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.processo import Processo
@@ -95,17 +96,9 @@ def processos_da_oab(session: Session, oab: OabNormal, numeros: Iterable[str]) -
         return []
     return list(session.exec(
         select(Processo)
-        .where(Processo.id_escritorio.in_(escritorios), _digitos_do_numero().in_(set(numeros)))
+        .where(Processo.id_escritorio.in_(escritorios), digitos_do_numero().in_(set(numeros)))
         .with_for_update(read=True)
     ).all())
-
-
-def _digitos_do_numero():
-    """Expressão SQL do número CNJ do Processo sem a pontuação."""
-    expressao = Processo.numero_processo
-    for sinal in ("-", ".", " "):
-        expressao = func.replace(expressao, sinal, "")
-    return expressao
 
 
 def salva_resultados(session: Session, resultados: list[ResultadoDjen],
