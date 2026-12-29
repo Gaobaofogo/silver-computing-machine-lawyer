@@ -38,6 +38,8 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-judis-dev}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-judis-dev-secret}
       S3_BUCKET: ${S3_BUCKET:-judis-arquivos}
+      # A mesma chave do worker (abaixo): a api só avisa na tela quando a busca está desligada.
+      DJEN_BUSCA_LIGADA: ${DJEN_BUSCA_LIGADA:-false}
     ports:
       - "8000:8000"
     volumes:

@@ -6,6 +6,7 @@ import { formatDate } from '../../lib/format';
 import { Badge } from '../../ui/Badge';
 import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
+import { BuscaStatusBar } from './BuscaStatusBar';
 import { isNaoLida, type PublicacaoItem } from './publicacaoData';
 import { SituacaoBadge } from './SituacaoBadge';
 
@@ -48,6 +49,7 @@ export const PublicacaoList: React.FC = () => {
   return (
     <section className="p-6 space-y-4">
       <h1 className="text-2xl font-semibold text-primary">Publicações</h1>
+      <BuscaStatusBar />
       <p className="text-sm text-muted">
         Confira também os sites dos tribunais. A busca não inclui o STF nem processos não cadastrados.
       </p>

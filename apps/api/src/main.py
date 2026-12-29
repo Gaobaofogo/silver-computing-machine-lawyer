@@ -69,6 +69,7 @@ from apps.api.src.services.usuario import (
     EscritorioObrigatorio, LoginJaExiste, PapelAdminNaoPermitido, SenhaFraca,
     create_user_with_vinculo,
 )
+from apps.api.src.services.status_busca import status_da_busca, status_da_busca_to_dict
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
     VinculoJaExiste, VinculoNaoEncontrado, admin_administra_escritorio, check_responsavel,
@@ -589,6 +590,12 @@ def listar_publicacoes(
         db, user["escritorio_id"], user["user_id"], limit=page.limit, offset=page.offset,
     )
     return {"status": "listado", "publicacoes": [publicacao_item_to_dict(r) for r in rows], "total": total}
+
+@app.get("/publicacoes/busca", dependencies=[Depends(require_vinculo())])
+def consultar_busca(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Se a busca no DJEN está em dia para o Escritório ativo; sem detalhes técnicos do erro."""
+    status = status_da_busca(db, UUID(user["escritorio_id"]))
+    return {"status": "ok", "busca": status_da_busca_to_dict(status)}
 
 def _publicacao_ou_404(db: Session, id: str, user: dict):
     achada = get_publicacao(db, id, user["escritorio_id"])
