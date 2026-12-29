@@ -58,8 +58,8 @@ const FETCH_ACCEPT = '*/*';
 const NAVIGATION_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 
 test('finds the backend paths the app calls and the SPA routes', () => {
-  expect(calledPaths()).toEqual(expect.arrayContaining(['/users', '/admin/logs_acesso', '/clientes']));
-  expect(spaRoutes()).toEqual(expect.arrayContaining(['/admin/usuarios', '/processos/1', '/clientes']));
+  expect(calledPaths()).toEqual(expect.arrayContaining(['/users', '/admin/logs_acesso', '/clientes', '/publicacoes', '/publicacoes/']));
+  expect(spaRoutes()).toEqual(expect.arrayContaining(['/admin/usuarios', '/processos/1', '/clientes', '/publicacoes/1']));
 });
 
 test.each(calledPaths())('fetch of %s goes to the API', (path) => {

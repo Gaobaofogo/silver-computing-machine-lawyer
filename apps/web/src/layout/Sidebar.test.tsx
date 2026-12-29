@@ -151,7 +151,7 @@ describe('Sidebar', () => {
     vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'admin' }));
     render(tree('/dashboard'));
     const nomes = [
-      'Dashboard', 'Processos', 'Partes',
+      'Dashboard', 'Publicações', 'Processos', 'Partes',
       'Escritórios', 'Auditoria', 'Usuários',
     ];
     await screen.findByRole('link', { name: 'Dashboard' });

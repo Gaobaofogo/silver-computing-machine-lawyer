@@ -1,0 +1,47 @@
+import type { QueryClient } from '@tanstack/react-query';
+
+/** Linha de `GET /publicacoes`. */
+export interface PublicacaoItem {
+  publicacao_id: string;
+  processo_id: string;
+  numero_processo: string | null;
+  data_disponibilizacao: string;
+  tribunal: string | null;
+  orgao: string | null;
+  tipo: string | null;
+  /** Começo do teor, com reticências quando ele continua. */
+  trecho: string;
+  /** Aberta por este usuário. */
+  lida: boolean;
+  tratada_em: string | null;
+  cancelada_em: string | null;
+  historico: boolean;
+}
+
+/** `GET /publicacoes/{id}`. */
+export interface Publicacao extends Omit<PublicacaoItem, 'trecho' | 'lida'> {
+  tipo_documento: string | null;
+  classe: string | null;
+  meio: string | null;
+  link: string | null;
+  /** Texto limpo pelo backend. É texto, nunca HTML. */
+  texto: string;
+  destinatarios: Array<{ nome: string | null; polo: string | null }>;
+  advogados: Array<{ nome: string | null; numero: string | null; uf: string | null }>;
+  /** Nome de quem marcou como tratada. */
+  tratada_por: string | null;
+  nota: string | null;
+  motivo_cancelamento: string | null;
+}
+
+/** Só as pendentes contam como não lidas (glossário §6.2.4). */
+export const isNaoLida = (p: PublicacaoItem): boolean => !p.lida && !p.tratada_em;
+
+export const publicacaoKey = (id: string) => ['publicacao', id] as const;
+
+/**
+ * Abrir, tratar ou reabrir uma Publicação muda o que as outras telas mostram: aqui
+ * ficam todas as chaves a atualizar, menos a da própria Publicação.
+ */
+export const invalidatePublicacoes = (qc: QueryClient): Promise<void> =>
+  qc.invalidateQueries({ queryKey: ['entity-list', '/publicacoes'] });

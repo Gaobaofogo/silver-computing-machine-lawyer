@@ -12,3 +12,7 @@ As listas de domínio (`/clientes`, `/reclamados`, `/processos`, `/movimentos`) 
 - As demais listas de admin (Escritórios, Usuários, Vínculos) são pequenas e paginam no cliente.
 
 **Opção considerada:** `total` em um header `X-Total-Count`. Rejeitada porque exigiria expor o header via CORS e repassá-lo no proxy do Vite.
+
+## Emenda (2026-12-29): Publicações
+
+`/publicacoes` pagina do mesmo jeito, mas a ordem é outra: **data de disponibilização** desc, e não a de criação, porque uma busca pode trazer no mesmo dia Publicações de várias datas. O id do DJEN desc desempata e, como dois Processos do Escritório podem ter a mesma Publicação do DJEN, o id da Publicação desc vem por último. "Próxima pendente" segue essa ordem.

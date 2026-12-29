@@ -13,6 +13,7 @@ import {
   BriefcaseIcon,
   DashboardIcon,
   FolderIcon,
+  NewspaperIcon,
   ScalesIcon,
   ShieldIcon,
   UserIcon,
@@ -32,6 +33,7 @@ const NAV_LINKS: ReadonlyArray<{
   admin?: boolean;
 }> = [
   { path: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
+  { path: '/publicacoes', label: 'Publicações', icon: NewspaperIcon },
   { path: '/processos', alsoOwns: '/movimentacoes', label: 'Processos', icon: FolderIcon },
   { path: '/clientes', alsoOwns: '/reclamados', label: 'Partes', icon: UserIcon },
   { path: '/admin/escritorios', label: 'Escritórios', icon: BriefcaseIcon, admin: true },

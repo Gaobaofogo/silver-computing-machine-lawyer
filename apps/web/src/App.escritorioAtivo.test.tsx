@@ -81,6 +81,12 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
   if (path === `/processos/p-${nome}`) return json(200, { status: 'ok', processo: { processo_id: `p-${nome}`, numero_processo: `Processo ${nome}`, status: 'Ativo' } });
   if (path === `/clientes/c-${nome}`) return json(200, { status: 'ok', cliente: { cliente_id: `c-${nome}`, nome_completo: `Cliente ${nome}` } });
   if (path === `/reclamados/r-${nome}`) return json(200, { status: 'ok', reclamado: { reclamado_id: `r-${nome}`, tipo: 'pf', nome: `Reclamado ${nome}` } });
+  if (path === '/publicacoes') {
+    return json(200, { status: 'ok', total, publicacoes: [{ publicacao_id: `pub-${nome}`, processo_id: `p-${nome}`, data_disponibilizacao: '2026-12-28', tipo: `Intimação ${nome}`, trecho: 'Teor', lida: true }] });
+  }
+  if (path === `/publicacoes/pub-${nome}`) {
+    return json(200, { status: 'ok', publicacao: { publicacao_id: `pub-${nome}`, processo_id: `p-${nome}`, numero_processo: `Processo ${nome}`, data_disponibilizacao: '2026-12-28', tipo: `Intimação ${nome}`, texto: 'Teor', destinatarios: [], advogados: [] } });
+  }
   if (path === '/movimentos') return json(200, { status: 'ok', total, movimentos: [] });
   return json(404, { detail: 'não encontrado' });
 };
@@ -289,6 +295,7 @@ describe('trocar de Escritório no seletor', () => {
     ['/processos/p-Alfa', 'Processo Alfa', '/processos', 'Processo Beta'],
     ['/clientes/c-Alfa', 'Cliente Alfa', '/clientes', 'Cliente Beta'],
     ['/reclamados/r-Alfa', 'Reclamado (PF)', '/reclamados', 'Reclamado Beta'],
+    ['/publicacoes/pub-Alfa', 'Intimação Alfa', '/publicacoes', 'Intimação Beta'],
   ])('no detalhe %s, abre a lista do novo Escritório; Voltar retorna ao registro', async (detalhe, titulo, lista, linha) => {
     abrir(detalhe);
     expect(await screen.findByRole('heading', { name: titulo })).toBeInTheDocument();
@@ -333,6 +340,15 @@ describe('trocar de Escritório no seletor', () => {
 });
 
 describe('navegar dentro do Escritório', () => {
+  test('da Publicação para o Processo dela, o link leva o Escritório', async () => {
+    abrir('/publicacoes?escritorio_id=esc-b');
+    fireEvent.click(await screen.findByRole('cell', { name: 'Intimação Beta' }));
+
+    expect(await screen.findByRole('link', { name: 'Processo Beta' }))
+      .toHaveAttribute('href', '/processos/p-Beta?escritorio_id=esc-b');
+    expect(endereco).toBe('/publicacoes/pub-Beta?escritorio_id=esc-b');
+  });
+
   test('abrir uma linha e clicar na sidebar mantêm o Escritório, cada um com uma entrada no histórico', async () => {
     abrir('/processos?escritorio_id=esc-b');
     fireEvent.click(await screen.findByRole('cell', { name: 'Processo Beta' }));

@@ -41,7 +41,7 @@ quem não tem Vínculo vai para `/welcome`.
 
 ## Escritório ativo (todas as rotas de negócio)
 
-Vale para `/clientes`, `/reclamados`, `/processos`, `/movimentos`, `/painel` e `/reports`.
+Vale para `/clientes`, `/reclamados`, `/processos`, `/movimentos`, `/publicacoes`, `/painel` e `/reports`.
 O Escritório ativo vem do parâmetro de query `escritorio_id`; sem ele, é o do
 Vínculo mais antigo (ADR-0008, emenda de 2026-12-17). As tabelas por rota abaixo
 repetem este 403 com o mesmo significado.
@@ -262,6 +262,21 @@ ou `status` também é inválido.
 | 400 | `status invalido` | `status` que não é um StatusProcesso nem `ativos` | Requisição malformada |
 | 400 | `id_cliente em formato inválido` / `id_reclamado em formato inválido` | Id de parte fora do formato UUID | Requisição malformada |
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+
+## Publicações
+
+Rotas `GET /publicacoes` e `GET /publicacoes/{id}` (spec
+`docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
+respostas (ADR-0017).
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+| 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada é marcado como lido | Anti-enumeração |
+| 422 | (validação do Pydantic) | `limit` ou `offset` negativo ou que não é número | Requisição malformada |
+
+Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
+qualquer outra falha como `Erro ao carregar a publicação.`
 
 ## Dashboard (painel)
 

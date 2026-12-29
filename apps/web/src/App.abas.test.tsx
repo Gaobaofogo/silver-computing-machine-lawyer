@@ -68,18 +68,20 @@ const voltar = () => act(() => navegar(-1));
 describe('sidebar', () => {
   const itens = async () => (await sidebar()).getAllByRole('link').map((l) => l.textContent);
 
-  test('quem não é admin vê Dashboard, Processos e Partes', async () => {
+  test('quem não é admin vê Dashboard, Publicações, Processos e Partes', async () => {
     abrir('/dashboard');
-    expect(await itens()).toEqual(['Dashboard', 'Processos', 'Partes']);
+    expect(await itens()).toEqual(['Dashboard', 'Publicações', 'Processos', 'Partes']);
   });
 
   test('o admin vê também os itens de administração', async () => {
     papel = 'admin';
     abrir('/dashboard');
-    expect((await itens()).slice(0, 6)).toEqual(['Dashboard', 'Processos', 'Partes', 'Escritórios', 'Auditoria', 'Usuários']);
+    expect((await itens()).slice(0, 7)).toEqual(['Dashboard', 'Publicações', 'Processos', 'Partes', 'Escritórios', 'Auditoria', 'Usuários']);
   });
 
   test.each([
+    ['/publicacoes', 'Publicações'],
+    ['/publicacoes/pub1', 'Publicações'],
     ['/processos', 'Processos'],
     ['/movimentacoes', 'Processos'],
     ['/processos/p1', 'Processos'],
