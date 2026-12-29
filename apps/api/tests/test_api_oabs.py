@@ -236,6 +236,30 @@ def test_dois_usuarios_com_a_mesma_oab_e_uma_busca_so(admin, ana, escritorio, wo
     assert djen.oabs_buscadas.count("679/RN") == 1
 
 
+def test_oab_que_um_colega_ja_tem_nao_mexe_no_status(admin, ana, escritorio, worker, relogio):
+    bia = semeia_usuario(escritorio, oab="1/CE")
+    relogio.vai_para("2026-12-28 05:00")
+    esvazia_fila(worker)
+    antes = entra_como(ana, escritorio).get("/publicacoes/busca").json()["busca"]
+    assert antes["estado"] == "em_dia"
+
+    relogio.vai_para("2026-12-28 10:00")
+    assert edita(admin, bia, "1/CE", "12345/CE").status_code == 200
+    relogio.vai_para("2026-12-28 13:30")  # com o worker parado
+
+    assert entra_como(ana, escritorio).get("/publicacoes/busca").json()["busca"] == antes
+
+
+def test_oab_de_colega_de_outro_escritorio_e_buscada_para_o_novo(admin, escritorio):
+    outro = semeia_escritorio("Outro Teste")
+    semeia_usuario(outro, oab="678/RN")
+    bia = semeia_usuario(escritorio, oab="1/CE")
+
+    edita(admin, bia, "1/CE", "678/RN")
+
+    assert pedidas() == [("678/RN", escritorio)]
+
+
 # --- As suplementares valem como a principal -------------------------------------------------
 
 def test_suplementar_e_buscada_toda_manha_e_aparece_no_status(admin, ana, escritorio, worker, djen, relogio):

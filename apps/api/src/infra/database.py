@@ -22,8 +22,7 @@ from sqlalchemy.sql.functions import FunctionElement as _FunctionElement
 
 
 class _DataEmSaoPaulo(_FunctionElement):
-    """Data, em America/Sao_Paulo, de um instante gravado em UTC sem fuso
-    (ex.: `created_at`)."""
+    """Data, em America/Sao_Paulo, de um instante gravado em UTC (ex.: `created_at`)."""
     type = _Date()
     inherit_cache = True
     name = "data_em_sao_paulo"
@@ -38,8 +37,10 @@ def _data_em_sao_paulo_sqlite(element, compiler, **kw):
 
 @_compiles(_DataEmSaoPaulo, "postgresql")
 def _data_em_sao_paulo_postgres(element, compiler, **kw):
+    # A coluna tem fuso ou não, conforme a versão do SQLModel que a criou. O CAST serve às
+    # duas: a sem fuso é lida no fuso da sessão, que é UTC no nosso Postgres.
     return (
-        "CAST(timezone('America/Sao_Paulo', timezone('UTC', %s)) AS DATE)"
+        "CAST(timezone('America/Sao_Paulo', CAST(%s AS TIMESTAMP WITH TIME ZONE)) AS DATE)"
         % compiler.process(element.clauses, **kw)
     )
 

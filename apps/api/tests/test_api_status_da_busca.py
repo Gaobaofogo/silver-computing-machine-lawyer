@@ -252,6 +252,17 @@ def test_vinculo_novo_tem_3_horas(relogio, escritorio, agora, estado):
     assert [a["nome"] for a in busca["advogados_afetados"]] == (["Bia"] if estado == "atrasada" else [])
 
 
+@pytest.mark.parametrize("agora, estado", [
+    ("2026-12-28 04:59", "buscando"), ("2026-12-28 07:59", "buscando"), ("2026-12-28 08:00", "atrasada"),
+])
+def test_vinculo_da_madrugada_conta_as_3_horas_desde_as_5(relogio, escritorio, agora, estado):
+    relogio.vai_para("2026-12-28 01:30")
+    ana = advogado("Ana", escritorio)
+    relogio.vai_para(agora)
+
+    assert status(ana, escritorio)["estado"] == estado
+
+
 def test_oab_trocada_conta_as_3_horas_da_busca_pedida(relogio, escritorio):
     """`PUT /users/{id}/oabs` pede a busca em nome do Escritório; o Vínculo é antigo."""
     ana = advogado("Ana", escritorio)

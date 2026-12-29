@@ -8,6 +8,7 @@ import { apiErrorMessage, apiFetch, ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Toast';
+import { useConfirm } from '../../ui/useConfirm';
 import { invalidatePublicacoes, publicacaoKey, type Publicacao } from './publicacaoData';
 
 const NOTA_MAX = 2000;
@@ -39,6 +40,7 @@ const TratarForm: React.FC<{ enviando: boolean; onTratar: (nota: string) => void
 export const TratamentoSection: React.FC<{ publicacao: Publicacao }> = ({ publicacao }) => {
   const officeLink = useOfficeLink();
   const toast = useToast();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const secao = useRef<HTMLElement>(null);
   const chave = publicacaoKey(publicacao.publicacao_id);
@@ -69,6 +71,17 @@ export const TratamentoSection: React.FC<{ publicacao: Publicacao }> = ({ public
     },
   });
 
+  const desfazer = async () => {
+    // Só a nota se perde de vez: sem ela, basta marcar de novo.
+    const ok = !publicacao.nota || await confirm({
+      title: 'Desfazer tratada?',
+      description: 'A publicação volta a ficar pendente para todo o Escritório, e a nota será apagada.',
+      confirmLabel: 'Desfazer e apagar a nota',
+      destructive: true,
+    });
+    if (ok) mutate({ tipo: 'reabrir' });
+  };
+
   return (
     <section
       ref={secao}
@@ -85,7 +98,7 @@ export const TratamentoSection: React.FC<{ publicacao: Publicacao }> = ({ public
           {publicacao.nota && (
             <p className="max-w-prose whitespace-pre-wrap break-words text-sm text-text">{publicacao.nota}</p>
           )}
-          <Button variant="subtle" disabled={isPending} onClick={() => mutate({ tipo: 'reabrir' })}>
+          <Button variant="subtle" disabled={isPending} onClick={() => void desfazer()}>
             Desfazer tratada
           </Button>
         </>

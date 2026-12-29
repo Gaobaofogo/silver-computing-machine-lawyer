@@ -49,9 +49,9 @@ from apps.api.src.infra.database import (
     get_painel,
 )
 from apps.api.src.infra.publicacoes import (
-    create_leitura, get_proxima_pendente_id, get_publicacao, ids_do_escritorio, ids_filtrados,
+    create_leitura, get_proxima_pendente_id, get_publicacao,
     list_publicacoes, oabs_do_usuario, publicacao_item_to_dict, publicacao_to_dict, reabrir_publicacao,
-    tratar_publicacao, tratar_publicacoes,
+    tratar_publicacao,
 )
 from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
@@ -75,6 +75,7 @@ from apps.api.src.services.usuario import (
 from apps.api.src.services.oabs_do_usuario import OabPrincipalObrigatoria, OabRecusada, edita_oabs
 from apps.api.src.services.publicacao import oabs_suplementares
 from apps.api.src.services.buscar_agora import BuscaIndisponivel, PedidoRecente, pede_busca
+from apps.api.src.services.tratar_em_lote import ListaMudou, PublicacaoNaoEncontrada, trata_em_lote
 from apps.api.src.services.status_busca import status_da_busca, status_da_busca_to_dict
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
@@ -632,15 +633,13 @@ def buscar_agora(user=Depends(current_user), db: Session = Depends(get_db)):
 @app.post("/publicacoes/tratar-em-lote", dependencies=[Depends(require_vinculo())])
 def tratar_em_lote(payload: TratarEmLote, user=Depends(current_user), db: Session = Depends(get_db)):
     """Marca várias Publicações como tratadas, por ids ou pelos filtros da lista: tudo ou nada."""
-    if payload.ids is not None:
-        ids = ids_do_escritorio(db, user["escritorio_id"], payload.ids)
-        if ids is None:
-            raise HTTPException(status_code=404, detail="publicacao nao encontrada")
-    else:
-        ids = ids_filtrados(db, user["escritorio_id"], user["user_id"], payload.filtros)
-        if len(ids) != payload.total:
-            raise HTTPException(status_code=409, detail="a lista mudou; confira e tente de novo")
-    return {"status": "tratadas", "alteradas": tratar_publicacoes(db, ids, user["user_id"])}
+    try:
+        alteradas = trata_em_lote(db, user["escritorio_id"], user["user_id"], payload)
+    except PublicacaoNaoEncontrada:
+        raise HTTPException(status_code=404, detail="publicacao nao encontrada")
+    except ListaMudou:
+        raise HTTPException(status_code=409, detail="a lista mudou; confira e tente de novo")
+    return {"status": "tratadas", "alteradas": alteradas}
 
 def _publicacao_ou_404(db: Session, id: str, user: dict, trava: bool = False):
     achada = get_publicacao(db, id, user["escritorio_id"], trava=trava)

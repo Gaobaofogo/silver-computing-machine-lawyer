@@ -162,7 +162,7 @@ def cmd_search_djen(args, client=None):
     from apps.api.src.domain import calendario
     from apps.api.src.domain.oab import OabNormal
     from apps.api.src.services.djen import DjenClient, FalhaDjen
-    from apps.api.src.worker import JANELA
+    from apps.api.src.services.publicacao import JANELA
 
     oab = OabNormal.ler(args.oab, args.uf)
     if oab is None:
