@@ -33,6 +33,7 @@ const servidor = (inicial: Partial<Publicacao> = {}, rotas: Parameters<typeof se
 };
 const tratamento = () => screen.findByRole('region', { name: 'Tratamento' });
 const botaoTratar = () => screen.findByRole('button', { name: 'Marcar como tratada' });
+const botaoConfirmar = () => screen.findByRole('button', { name: 'Desfazer e apagar a nota' });
 const corpos = (pedidos: ReturnType<typeof servidorFalso>, path: string) =>
   pedidos.filter((p) => p.method === 'POST' && p.path === path).map((p) => JSON.parse(String(p.init?.body ?? 'null')));
 
@@ -70,11 +71,25 @@ test('desfazer volta a pendente, sem nota nem autor', async () => {
   abrirPublicacoes('/publicacoes/pub1');
 
   fireEvent.click(await screen.findByRole('button', { name: 'Desfazer tratada' }));
+  fireEvent.click(await botaoConfirmar());
 
   expect(await botaoTratar()).toBeInTheDocument();
   expect(screen.queryByText(/Tratada por/)).not.toBeInTheDocument();
   expect(screen.queryByText('Prazo na agenda.')).not.toBeInTheDocument();
   expect(screen.getByLabelText('Nota (opcional)')).toHaveValue('');
+});
+
+test('desfazer com nota pede confirmação, e cancelar não muda nada', async () => {
+  const { pedidos } = servidor(TRATADA);
+  abrirPublicacoes('/publicacoes/pub1');
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Desfazer tratada' }));
+  expect(await screen.findByText(/a nota será apagada/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+  await waitFor(() => expect(screen.queryByText(/a nota será apagada/)).not.toBeInTheDocument());
+  expect(screen.getByText('Prazo na agenda.')).toBeInTheDocument();
+  expect(corpos(pedidos, '/publicacoes/pub1/reabrir')).toEqual([]);
 });
 
 test('a nota aparece como texto, com as quebras de linha', async () => {
@@ -103,7 +118,7 @@ test('sem próxima pendente, a página diz isso', async () => {
 
 test.each([
   ['tratar', {}, 'Marcar como tratada'],
-  ['desfazer', TRATADA, 'Desfazer tratada'],
+  ['desfazer', { ...TRATADA, nota: null }, 'Desfazer tratada'],
 ] as const)('%s deixa a lista guardada desatualizada', async (_acao, inicial, botao) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const chave = ['entity-list', '/publicacoes', {}, 1];
@@ -152,6 +167,7 @@ test('falha ao desfazer avisa e a Publicação segue tratada', async () => {
   abrirPublicacoes('/publicacoes/pub1');
 
   fireEvent.click(await screen.findByRole('button', { name: 'Desfazer tratada' }));
+  fireEvent.click(await botaoConfirmar());
 
   expect(await screen.findByText('Erro ao desfazer a tratada.')).toBeInTheDocument();
   expect(screen.getByText(/^Tratada por Ana Teste/)).toBeInTheDocument();

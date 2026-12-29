@@ -16,3 +16,5 @@ As listas de domínio (`/clientes`, `/reclamados`, `/processos`, `/movimentos`) 
 ## Emenda (2026-12-29): Publicações
 
 `/publicacoes` pagina do mesmo jeito, mas a ordem é outra: **data de disponibilização** desc, e não a de criação, porque uma busca pode trazer no mesmo dia Publicações de várias datas. O id do DJEN desc desempata e, como dois Processos do Escritório podem ter a mesma Publicação do DJEN, o id da Publicação desc vem por último. "Próxima pendente" segue essa ordem.
+
+A aba **Publicações do Processo** também pagina no servidor, mas a página dela não vai para a URL: a aba aberta também não está na URL, e um `?page=` sozinho apontaria para uma lista que não aparece ao recarregar.

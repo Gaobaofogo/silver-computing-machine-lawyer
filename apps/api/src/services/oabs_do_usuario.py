@@ -4,6 +4,8 @@ A principal fica no User, como digitada, porque é a impressa nos documentos; as
 suplementares vão na forma normal. Cada OAB nova de quem se qualifica entra na fila de
 buscas no mesmo commit. Outro User com a mesma OAB não é erro nem é revelado.
 """
+from uuid import UUID
+
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
@@ -81,9 +83,15 @@ def _troca_suplementares(session: Session, user: User, novas: list[OabNormal]) -
 
 def _pede_buscas(session: Session, user: User, novas: set[OabNormal]) -> None:
     """Uma busca por OAB nova e Escritório em que o User se qualifica. A que já espera na
-    fila, pedida pelo mesmo Escritório, serve."""
-    pedidos = {(str(item.oab), item.escritorio_id) for item in oabs_dos_advogados(session)
-               if item.user_id == user.user_id and item.oab in novas}
+    fila, pedida pelo mesmo Escritório, serve. Se um colega do Escritório já tem a OAB, ela
+    não é nova ali: outro pedido só faria o status descartar as buscas já feitas."""
+    pedidos: set[tuple[str, UUID]] = set()
+    de_colegas: set[tuple[str, UUID]] = set()
+    for item in oabs_dos_advogados(session):
+        if item.oab in novas:
+            grupo = pedidos if item.user_id == user.user_id else de_colegas
+            grupo.add((str(item.oab), item.escritorio_id))
+    pedidos -= de_colegas
     if not pedidos:
         return
     na_fila = {tuple(linha) for linha in session.exec(

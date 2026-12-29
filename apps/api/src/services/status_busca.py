@@ -58,7 +58,7 @@ def _estado(session: Session, escritorio_id: UUID) -> StatusDaBusca:
                for oab, desde in oabs.items()}
     atrasadas = {
         oab: ultimas[oab] or desde for oab, desde in oabs.items()
-        if (ultimas[oab] is None or ultimas[oab] < limite) and agora >= desde + PRAZO
+        if (ultimas[oab] is None or ultimas[oab] < limite) and agora >= _prazo_da_primeira(desde)
     }
     em_curso = any(_em_curso(session, escritorio_id, str(oab)) for oab in oabs)
     falhou = any(_falhou(session, escritorio_id, str(oab)) for oab in oabs)
@@ -73,6 +73,13 @@ def _estado(session: Session, escritorio_id: UUID) -> StatusDaBusca:
         "buscando" if falta_alguma or em_curso or falhou else "em_dia",
         oabs_invalidas=invalidas, busca_em_curso=em_curso, falhou=falhou,
         atualizado_em=None if falta_alguma else min(ultimas.values()))
+
+
+def _prazo_da_primeira(desde: datetime) -> datetime:
+    """Até quando a primeira busca de uma OAB nova pode terminar. Antes das 05:00 o worker
+    não cria nenhuma, e as 3 horas só contam a partir daí."""
+    desde = desde.astimezone(calendario.FUSO)
+    return max(desde, datetime.combine(desde.date(), HORA_DA_BUSCA, calendario.FUSO)) + PRAZO
 
 
 def _limite(agora: datetime) -> datetime:
