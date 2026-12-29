@@ -109,6 +109,9 @@ export interface Movimento {
   descricao?: string | null;
   data_movimento: string;
   status_novo?: StatusProcesso | string | null;
+  /** Publicação que gerou a Movimentação do DJEN; vazio na digitada. */
+  publicacao_id?: string | null;
+  publicacao_cancelada?: boolean;
 }
 
 // Item de GET /processos (lista paginada).

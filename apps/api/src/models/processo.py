@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 import enum
 from typing import Optional
 
+from sqlalchemy import Column, ForeignKey
 from sqlmodel import SQLModel, Field
 
 
@@ -44,6 +45,10 @@ class MovimentoProcessual(SQLModel, table=True):
     descricao: str | None = Field(default=None, min_length=2, max_length=2000)
     status_anterior: StatusProcesso | None = Field(default=None)
     status_novo: StatusProcesso | None = Field(default=None)
+    # Publicação que gerou esta Movimentação do DJEN; vazio = digitada por alguém.
+    publicacao_id: UUID | None = Field(default=None, sa_column=Column(
+        ForeignKey("publicacoes.publicacao_id", ondelete="CASCADE"),
+        nullable=True, unique=True, index=True))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
