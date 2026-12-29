@@ -14,7 +14,7 @@ from apps.api.src.domain import calendario
 from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes, SituacaoPublicacao
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra.database import _as_uuid, _like, paginate
-from apps.api.src.models.auth import User
+from apps.api.src.models.auth import OabSuplementar, User
 from apps.api.src.models.processo import Processo
 from apps.api.src.models.publicacao import Publicacao, PublicacaoLeitura
 
@@ -46,10 +46,13 @@ def digitos_do_numero():
 
 
 def oabs_do_usuario(session: Session, user_id) -> set[OabNormal]:
-    """As OABs do usuário que dá para ler, na forma normal."""
-    linhas = session.exec(
-        select(User.oab_numero, User.oab_uf).where(User.user_id == _as_uuid(user_id))
-    ).all()
+    """As OABs do usuário, principal e suplementares, que dá para ler, na forma normal."""
+    user_id = _as_uuid(user_id)
+    linhas = [
+        *session.exec(select(User.oab_numero, User.oab_uf).where(User.user_id == user_id)),
+        *session.exec(select(OabSuplementar.numero, OabSuplementar.uf)
+                      .where(OabSuplementar.user_id == user_id)),
+    ]
     return {oab for numero, uf in linhas if (oab := OabNormal.ler(numero, uf))}
 
 

@@ -11,7 +11,7 @@ from sqlmodel import Session, select
 from apps.api.src.domain import calendario
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra.publicacoes import digitos_do_numero
-from apps.api.src.models.auth import User
+from apps.api.src.models.auth import OabSuplementar, User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.processo import Processo
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, Publicacao, TipoBusca
@@ -35,7 +35,7 @@ def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> l
     """As OABs a buscar, de um Escritório ou de todos: a única lista delas, usada pelo
     worker e pelo status da busca.
 
-    Só contam usuários ativos, e o papel que vale é o do Vínculo, não o global. `desde` é
+    São a principal e as suplementares. Só contam usuários ativos, e o papel que vale é o do Vínculo, não o global. `desde` é
     o mais recente entre a criação do Vínculo e a busca que o Escritório pediu pela OAB
     nova; `users.updated_at` não serve, porque muda por outros motivos.
     """
@@ -59,16 +59,39 @@ def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> l
         novas = novas.where(BuscaDjen.escritorio_id == escritorio_id)
     pedidas = {(quem, alvo): quando for quem, alvo, quando in session.exec(novas).all()}
     oabs = []
-    for user_id, nome, numero, uf, id_escritorio, vinculada_em in session.exec(stmt).all():
-        if not (numero or "").strip():
-            continue
-        oab = OabNormal.ler(numero, uf)
-        oabs.append(OabDeAdvogado(
-            user_id=user_id, nome=nome, escritorio_id=id_escritorio, oab=oab,
-            informada="/".join(parte.strip() for parte in (numero, uf) if parte),
-            desde=max(vinculada_em, pedidas.get((id_escritorio, str(oab)), vinculada_em)),
-        ))
+    linhas = session.exec(stmt).all()
+    suplementares = oabs_suplementares(session, {linha.user_id for linha in linhas})
+    for user_id, nome, principal, uf_principal, id_escritorio, vinculada_em in linhas:
+        do_usuario = [(principal, uf_principal)]
+        do_usuario += [(extra.numero, extra.uf) for extra in suplementares.get(user_id, [])]
+        for numero, uf in do_usuario:
+            if not (numero or "").strip():
+                continue
+            oab = OabNormal.ler(numero, uf)
+            oabs.append(OabDeAdvogado(
+                user_id=user_id, nome=nome, escritorio_id=id_escritorio, oab=oab,
+                informada="/".join(parte.strip() for parte in (numero, uf) if parte),
+                desde=max(vinculada_em, pedidas.get((id_escritorio, str(oab)), vinculada_em)),
+            ))
     return oabs
+
+
+def oabs_suplementares(session: Session, user_ids: Iterable[UUID]) -> dict[UUID, list[OabSuplementar]]:
+    """As OABs suplementares de cada User, por número e UF. Quem não tem fica de fora."""
+    por_user: dict[UUID, list[OabSuplementar]] = {}
+    for oab in session.exec(
+        select(OabSuplementar).where(OabSuplementar.user_id.in_(list(user_ids)))
+        .order_by(OabSuplementar.numero, OabSuplementar.uf)
+    ):
+        por_user.setdefault(oab.user_id, []).append(oab)
+    return por_user
+
+
+def oab_ainda_buscada(session: Session, busca: BuscaDjen) -> bool:
+    """Se alguém ainda se qualifica para a OAB da busca, no Escritório que a pediu ou,
+    se ninguém pediu, em qualquer um."""
+    escritorios = desde_por_oab(oabs_dos_advogados(session, busca.escritorio_id))
+    return OabNormal.da_chave(busca.alvo) in escritorios
 
 
 def desde_por_oab(oabs: Iterable[OabDeAdvogado]) -> dict[OabNormal, dict[UUID, datetime]]:

@@ -150,11 +150,11 @@ qualquer erro abaixo não grava nem um nem outro.
 
 ## Usuários (lista e ações)
 
-Rotas `GET /users`, `PATCH /users/{id}/desativar` e `POST /users/{id}/resetar-senha`
+Rotas `GET /users`, `PATCH /users/{id}/desativar`, `POST /users/{id}/resetar-senha` e `PUT /users/{id}/oabs`
 (só admin; spec `docs/specs/usuarios-e-escritorios-do-admin.md`). O admin vê os
 Users com Vínculo num Escritório que administra (regra única de posse, ver
 Vínculos), mais a si mesmo (ADR-0008 §5, `services/vinculo.py::usuarios_visiveis`).
-`GET /users` devolve só esses; as duas ações conferem a visibilidade antes de
+`GET /users` devolve só esses; as ações conferem a visibilidade antes de
 qualquer outra regra.
 
 | Status | Detail | Quando ocorre | Semântica |
@@ -162,6 +162,12 @@ qualquer outra regra.
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
 | 404 | `usuario nao encontrado` | `id` inexistente, malformado **ou** de um User que o admin não pode ver | Anti-enumeração: User alheio responde como inexistente |
 | 409 | `ultimo admin ativo nao pode ser desativado` | Só em desativar: o User é o último admin ativo | Conflito com o estado atual do recurso |
+| 422 | `OAB inválida: <número>/<UF>` | Só em `/oabs`: a OAB não tem a forma "12345" ou "12345-A" (pontos e zeros à esquerda são aceitos) ou a UF não existe | Requisição semanticamente inválida; nada é gravado |
+| 422 | `OAB repetida: <número>/<UF>` | Só em `/oabs`: a mesma OAB duas vezes para o User, mesmo com grafias diferentes | Requisição semanticamente inválida; nada é gravado |
+| 422 | (validação do Pydantic) | Só em `/oabs`: falta `oab_numero`, `oab_uf` ou `oabs_suplementares` (a rota substitui tudo), número com mais de 20 caracteres ou campo desconhecido | Requisição malformada |
+| 409 | `OAB principal obrigatória para usuário com vínculo de advogado` | Só em `/oabs`: `oab_numero` e `oab_uf` vazios para quem tem Vínculo `advogado`; Vínculos de Escritórios já excluídos não contam | Conflito com o estado atual do recurso; nada é gravado |
+
+Uma OAB que outro User já tem não é erro, e a resposta não o revela.
 
 ## Relatórios (Procuração por Cliente)
 

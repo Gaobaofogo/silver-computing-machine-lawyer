@@ -32,7 +32,7 @@ from apps.api.src.infra import database
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.services.djen import DjenClient, FalhaDjen, busca_ligada
 from apps.api.src.services.publicacao import (
-    desde_por_oab, oabs_dos_advogados, processos_da_oab, salva_resultados,
+    desde_por_oab, oab_ainda_buscada, oabs_dos_advogados, processos_da_oab, salva_resultados,
 )
 from apps.api.src.services.status_busca import HORA_DA_BUSCA
 
@@ -103,12 +103,17 @@ class Worker:
             logger.info("%d busca(s) interrompida(s) de volta a fila", len(interrompidas))
 
     def ciclo(self) -> bool:
-        """Executa no máximo uma busca. False se não havia nenhuma a fazer agora."""
+        """Executa, ou descarta, no máximo uma busca. False se não havia nenhuma a fazer agora."""
         with Session(database.engine) as session:
             self._cria_buscas_do_dia(session)
             busca = self._proxima(session)
             if busca is None:
                 return False
+            if busca.tipo == TipoBusca.OAB and not oab_ainda_buscada(session, busca):
+                # O advogado saiu ou trocou de OAB com a busca na fila: ela não serve a mais ninguém.
+                session.delete(busca)
+                session.commit()
+                return True
             busca_id = busca.busca_id
         self._executa(busca_id)
         return True

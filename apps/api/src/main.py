@@ -66,11 +66,13 @@ from apps.api.src.services.auth import (
     decode_token, encode_token, get_user_by_login, hash_password, verify_password,
     password_policy, create_user,
 )
-from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
+from apps.api.src.schemas.user import OabDoUsuario, OabsUpdate, UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import (
     EscritorioObrigatorio, LoginJaExiste, PapelAdminNaoPermitido, SenhaFraca,
     create_user_with_vinculo,
 )
+from apps.api.src.services.oabs_do_usuario import OabPrincipalObrigatoria, OabRecusada, edita_oabs
+from apps.api.src.services.publicacao import oabs_suplementares
 from apps.api.src.services.status_busca import status_da_busca, status_da_busca_to_dict
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
@@ -928,10 +930,14 @@ def criar_usuario(payload: UserCreate, admin_id: UUID = Depends(current_admin_id
 def listar_usuarios(admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db)):
     """Só os Users que o admin pode ver (`services/vinculo.py::usuarios_visiveis`)."""
     rows = list_usuarios_visiveis(db, admin_id)
-    return {"users": [
-        UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
-        for row in rows
-    ]}
+    extras = oabs_suplementares(db, [row.user_id for row in rows])
+    return {"users": [_user_com_oabs(row, extras.get(row.user_id, [])).model_dump() for row in rows]}
+
+def _user_com_oabs(row: _UserModel, suplementares) -> UserOut:
+    return UserOut(
+        user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo,
+        oab_numero=row.oab_numero, oab_uf=row.oab_uf,
+        oabs_suplementares=[OabDoUsuario.model_validate(oab) for oab in suplementares])
 
 def _usuario_visivel(
     id: str, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
@@ -945,6 +951,18 @@ def _usuario_visivel(
     if row is None:
         raise HTTPException(status_code=404, detail="usuario nao encontrado")
     return row
+
+
+@app.put("/users/{id}/oabs", dependencies=[Depends(require_role("admin"))])
+def editar_oabs(payload: OabsUpdate, row: _UserModel = Depends(_usuario_visivel), db: Session = Depends(get_db)):
+    """Substitui a OAB principal e as suplementares (regras em `services/oabs_do_usuario.py`)."""
+    try:
+        edita_oabs(db, row, payload)
+    except OabRecusada as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except OabPrincipalObrigatoria as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return _user_com_oabs(row, oabs_suplementares(db, [row.user_id]).get(row.user_id, [])).model_dump()
 
 
 def _gerar_senha_temporaria() -> str:

@@ -17,6 +17,7 @@ import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
 import { OfficeName, useActiveOffice } from './activeOffice';
 import { NovoUsuarioModal } from './NovoUsuarioModal';
+import { OabsModal } from './OabsModal';
 import { VincularUsuarioModal } from './VincularUsuarioModal';
 import { useVinculosEscritorio } from './useVinculosEscritorio';
 
@@ -43,6 +44,9 @@ const matchesSearch = (u: UserOut, busca: string) => {
   return !q || u.login.toLowerCase().includes(q) || u.nome.toLowerCase().includes(q);
 };
 
+const hasOab = (u: UserOut) => Boolean(u.oab_numero) || (u.oabs_suplementares ?? []).length > 0;
+const OAB_WARNING = 'Processos encontrados só pela OAB desta pessoa deixarão de receber publicações.';
+
 export const AdminUsuarios: React.FC = () => {
   const qc = useQueryClient();
   const toast = useToast();
@@ -50,6 +54,7 @@ export const AdminUsuarios: React.FC = () => {
   const [senhaTemp, setSenhaTemp] = useState<{ login: string; senha: string } | null>(null);
   const [novoAberto, setNovoAberto] = useState(false);
   const [linkingUser, setLinkingUser] = useState<UserOut | null>(null);
+  const [oabsUser, setOabsUser] = useState<UserOut | null>(null);
 
   const office = useActiveOffice();
   const vinculos = useVinculosEscritorio(office?.id ?? null);
@@ -81,6 +86,15 @@ export const AdminUsuarios: React.FC = () => {
     onSuccess: () => { toast.success('Usuário desativado.'); refetchUsers(); },
     onError: (e) => toast.error(apiErrorMessage(e, 'Erro na operação.')),
   });
+  const confirmDesativar = async (u: UserOut) => {
+    const ok = !hasOab(u) || await confirm({
+      title: 'Desativar usuário?',
+      description: <>{u.nome} ({u.login}) não poderá mais entrar no sistema. {OAB_WARNING}</>,
+      confirmLabel: 'Desativar',
+      destructive: true,
+    });
+    if (ok) desativar.mutate(u);
+  };
   const resetar = useMutation({
     mutationFn: (u: UserOut) => apiFetch<ResetSenhaResponse>(`/users/${encodeURIComponent(u.user_id)}/resetar-senha`, { method: 'POST' }),
     onSuccess: (r) => { setSenhaTemp({ login: r.login, senha: r.senha_temporaria }); refetchUsers(); },
@@ -121,7 +135,7 @@ export const AdminUsuarios: React.FC = () => {
     if (!office) return;
     const ok = await confirm({
       title: 'Remover vínculo?',
-      description: <>{u.nome} ({u.login}) perderá o acesso ao escritório <OfficeName office={office} />.</>,
+      description: <>{u.nome} ({u.login}) perderá o acesso ao escritório <OfficeName office={office} />.{hasOab(u) && ` ${OAB_WARNING}`}</>,
       confirmLabel: 'Remover',
       destructive: true,
     });
@@ -142,7 +156,8 @@ export const AdminUsuarios: React.FC = () => {
       cell: (u) => (
         <div className="flex gap-2">
           {renderVinculoAction(u)}
-          <Button type="button" variant="ghost" onClick={() => desativar.mutate(u)}>Desativar</Button>
+          <Button type="button" variant="ghost" onClick={() => setOabsUser(u)}>OABs</Button>
+          <Button type="button" variant="ghost" onClick={() => void confirmDesativar(u)}>Desativar</Button>
           <Button type="button" variant="ghost" onClick={() => resetar.mutate(u)}>Resetar senha</Button>
         </div>
       ),
@@ -191,6 +206,9 @@ export const AdminUsuarios: React.FC = () => {
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
       />
       {novoAberto && office && <NovoUsuarioModal office={office} onSuccess={onUsuarioCriado} onCancel={() => setNovoAberto(false)} />}
+      {oabsUser && (
+        <OabsModal user={oabsUser} onSuccess={() => { setOabsUser(null); refetchUsers(); }} onCancel={() => setOabsUser(null)} />
+      )}
       {linkingUser && office && (
         <VincularUsuarioModal
           user={linkingUser}
