@@ -5,7 +5,7 @@ também aparece. Nada aqui depende de outro Escritório: a busca que ele pediu n
 mesmo quando a OAB é a mesma.
 """
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Literal
 from uuid import UUID
@@ -15,6 +15,7 @@ from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
 from apps.api.src.models.publicacao import BuscaDjen, StatusBusca, TipoBusca
+from apps.api.src.services.buscar_agora import disponivel_em
 from apps.api.src.services.djen import busca_ligada
 from apps.api.src.services.publicacao import OabDeAdvogado, desde_por_oab, oabs_dos_advogados
 
@@ -30,11 +31,21 @@ class StatusDaBusca:
     desde: datetime | None = None  # atrasada: desde quando não funciona
     advogados_afetados: list[OabDeAdvogado] = field(default_factory=list)  # vazia se forem todos
     oabs_invalidas: list[OabDeAdvogado] = field(default_factory=list)
+    # Em qualquer estado com OAB: uma busca espera a vez ou está rodando. A que falhou e
+    # espera a nova tentativa não conta aqui, e sim em `falhou`.
+    busca_em_curso: bool = False
+    falhou: bool = False  # a busca mais nova de alguma OAB
+    buscar_agora_em: datetime | None = None  # quando dá para pedir outra; None: já dá
 
 
 def status_da_busca(session: Session, escritorio_id: UUID) -> StatusDaBusca:
     if not busca_ligada():
         return StatusDaBusca("desligada")
+    return replace(_estado(session, escritorio_id),
+                   buscar_agora_em=disponivel_em(session, escritorio_id))
+
+
+def _estado(session: Session, escritorio_id: UUID) -> StatusDaBusca:
     cadastradas = oabs_dos_advogados(session, escritorio_id)
     invalidas = [item for item in cadastradas if item.oab is None]
     oabs = {oab: escritorios[escritorio_id] for oab, escritorios in desde_por_oab(cadastradas).items()}
@@ -49,15 +60,18 @@ def status_da_busca(session: Session, escritorio_id: UUID) -> StatusDaBusca:
         oab: ultimas[oab] or desde for oab, desde in oabs.items()
         if (ultimas[oab] is None or ultimas[oab] < limite) and agora >= desde + PRAZO
     }
+    em_curso = any(_em_curso(session, escritorio_id, str(oab)) for oab in oabs)
+    falhou = any(_falhou(session, escritorio_id, str(oab)) for oab in oabs)
     if atrasadas:
         afetados = [item for item in cadastradas if item.oab in atrasadas]
         return StatusDaBusca(
             "atrasada", desde=min(atrasadas.values()), oabs_invalidas=invalidas,
+            busca_em_curso=em_curso, falhou=falhou,
             advogados_afetados=afetados if len(atrasadas) < len(oabs) else [])
     falta_alguma = None in ultimas.values()
-    buscando = falta_alguma or any(_na_fila(session, escritorio_id, str(oab)) for oab in oabs)
     return StatusDaBusca(
-        "buscando" if buscando else "em_dia", oabs_invalidas=invalidas,
+        "buscando" if falta_alguma or em_curso or falhou else "em_dia",
+        oabs_invalidas=invalidas, busca_em_curso=em_curso, falhou=falhou,
         atualizado_em=None if falta_alguma else min(ultimas.values()))
 
 
@@ -81,14 +95,18 @@ def _ultima_concluida(session: Session, escritorio_id: UUID, alvo: str, desde: d
         BuscaDjen.status == StatusBusca.CONCLUIDA, BuscaDjen.iniciada_em >= desde)).one()
 
 
-def _na_fila(session: Session, escritorio_id: UUID, alvo: str) -> bool:
-    """Se há busca esperando ou em andamento. A que falhou só espera se for a mais nova."""
-    da_oab = _buscas_da_oab(alvo, escritorio_id)
-    mais_nova = session.exec(
-        select(BuscaDjen.status).where(*da_oab).order_by(BuscaDjen.created_at.desc()).limit(1)).first()
-    return mais_nova == StatusBusca.FALHOU or session.exec(select(BuscaDjen.busca_id).where(
-        *da_oab, BuscaDjen.status.in_([StatusBusca.PENDENTE, StatusBusca.EM_ANDAMENTO]),
+def _em_curso(session: Session, escritorio_id: UUID, alvo: str) -> bool:
+    return session.exec(select(BuscaDjen.busca_id).where(
+        *_buscas_da_oab(alvo, escritorio_id),
+        BuscaDjen.status.in_([StatusBusca.PENDENTE, StatusBusca.EM_ANDAMENTO]),
     ).limit(1)).first() is not None
+
+
+def _falhou(session: Session, escritorio_id: UUID, alvo: str) -> bool:
+    """Se a busca mais nova falhou e espera a nova tentativa. As mais antigas foram substituídas."""
+    return session.exec(
+        select(BuscaDjen.status).where(*_buscas_da_oab(alvo, escritorio_id))
+        .order_by(BuscaDjen.created_at.desc()).limit(1)).first() == StatusBusca.FALHOU
 
 
 def status_da_busca_to_dict(status: StatusDaBusca) -> dict:
@@ -98,6 +116,9 @@ def status_da_busca_to_dict(status: StatusDaBusca) -> dict:
         "desde": status.desde.isoformat() if status.desde else None,
         "advogados_afetados": _nomeadas(status.advogados_afetados),
         "oabs_invalidas": _nomeadas(status.oabs_invalidas),
+        "busca_em_curso": status.busca_em_curso,
+        "falhou": status.falhou,
+        "buscar_agora_em": status.buscar_agora_em.isoformat() if status.buscar_agora_em else None,
     }
 
 
