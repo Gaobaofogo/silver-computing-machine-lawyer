@@ -52,3 +52,7 @@ export const invalidatePublicacoes = async (qc: QueryClient): Promise<void> => {
     (queryKey) => qc.invalidateQueries({ queryKey }),
   ));
 };
+
+/** Tratar em lote pode mudar qualquer Publicação já aberta, e a próxima pendente de cada uma. */
+export const invalidatePublicacoesAbertas = (qc: QueryClient): Promise<void> =>
+  qc.invalidateQueries({ queryKey: ['publicacao'] });
