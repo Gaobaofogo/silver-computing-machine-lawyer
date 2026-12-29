@@ -1,6 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { formatDiaMes, formatMomento } from '../../lib/format';
+import { BuscarAgora } from './BuscarAgora';
 import { DJEN_SITE, useBuscaStatus, type BuscaStatus, type OabDeAdvogado } from './buscaStatus';
+import { invalidatePublicacoes } from './publicacaoData';
 
 const ConfiraNoDjen: React.FC = () => (
   <>
@@ -13,15 +16,29 @@ const ConfiraNoDjen: React.FC = () => (
 
 const nomes = (oabs: OabDeAdvogado[]) => oabs.map(({ nome, oab }) => `${nome} (${oab})`).join(', ');
 
+const FALHOU = 'A última busca falhou. O sistema vai tentar de novo em até 30 minutos.';
+
+/** A última busca falhou e não há outra em curso. */
+const parouNaFalha = (busca: BuscaStatus) => busca.falhou && !busca.busca_em_curso;
+
 const mensagem = (busca: BuscaStatus): React.ReactNode => {
   switch (busca.estado) {
     case 'em_dia':
       return `Atualizado ${formatMomento(busca.atualizado_em)}.`;
-    case 'buscando':
-      return `Buscando publicações…${
-        busca.atualizado_em ? ` Última atualização: ${formatMomento(busca.atualizado_em)}.` : ''}`;
+    case 'buscando': {
+      const ultima = busca.atualizado_em ? ` Última atualização: ${formatMomento(busca.atualizado_em)}.` : '';
+      return parouNaFalha(busca)
+        ? <>{FALHOU}{ultima} <ConfiraNoDjen /></>
+        : `Buscando publicações…${ultima}`;
+    }
     case 'atrasada':
-      return <>Não foi possível buscar publicações desde {formatDiaMes(busca.desde)}. <ConfiraNoDjen /></>;
+      return (
+        <>
+          Não foi possível buscar publicações desde {formatDiaMes(busca.desde)}. <ConfiraNoDjen />
+          {busca.busca_em_curso && ' Buscando publicações…'}
+          {parouNaFalha(busca) && ` ${FALHOU}`}
+        </>
+      );
     case 'sem_oab':
       return (
         <>
@@ -39,9 +56,25 @@ const mensagem = (busca: BuscaStatus): React.ReactNode => {
   }
 };
 
+/** O status da busca com "Buscar agora". Quando uma busca em curso termina, atualiza a lista. */
 export const BuscaStatusBar: React.FC = () => {
-  const { data: busca, isError } = useBuscaStatus();
-  return <Situacao busca={busca} isError={isError} />;
+  const queryClient = useQueryClient();
+  const { data: busca, isError } = useBuscaStatus({ acompanhar: true });
+
+  const emCurso = busca?.busca_em_curso ?? false;
+  const estavaEmCurso = useRef(false);
+  useEffect(() => {
+    // Também quando falha: as páginas lidas antes da falha já foram gravadas.
+    if (estavaEmCurso.current && !emCurso) void invalidatePublicacoes(queryClient);
+    estavaEmCurso.current = emCurso;
+  }, [emCurso, queryClient]);
+
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1"><Situacao busca={busca} isError={isError} /></div>
+      <BuscarAgora busca={busca} />
+    </div>
+  );
 };
 
 const PARADA: ReadonlyArray<BuscaStatus['estado']> = ['atrasada', 'sem_oab', 'desligada'];
@@ -65,7 +98,8 @@ const Situacao: React.FC<{ busca?: BuscaStatus; isError: boolean }> = ({ busca, 
   if (!busca) return <p role="status" className="text-sm text-muted">Verificando a busca de publicações…</p>;
 
   const { advogados_afetados: afetados, oabs_invalidas: invalidas } = busca;
-  if ((busca.estado === 'em_dia' || busca.estado === 'buscando') && invalidas.length === 0) {
+  const semProblema = busca.estado === 'em_dia' || (busca.estado === 'buscando' && !parouNaFalha(busca));
+  if (semProblema && invalidas.length === 0) {
     return <p role="status" className="text-sm text-muted">{mensagem(busca)}</p>;
   }
   return (
