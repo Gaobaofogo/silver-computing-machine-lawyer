@@ -155,6 +155,7 @@ def test_consulta_traz_tudo_menos_o_texto_original(client, ana, processo):
         "cancelada_em": "2026-12-28T12:00:00+00:00",
         "motivo_cancelamento": "Erro material",
         "historico": False,
+        "proxima_pendente_id": None,
     }
 
 
