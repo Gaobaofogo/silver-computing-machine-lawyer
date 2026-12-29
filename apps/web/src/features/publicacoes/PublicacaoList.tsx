@@ -3,16 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useEntityList } from '../../hooks/useEntityList';
 import { apiFetch, listLoadError } from '../../lib/api';
-import { formatDate } from '../../lib/format';
 import type { MeResponse } from '../../types/api';
-import { Badge } from '../../ui/Badge';
-import { DataTable, type DataTableColumn } from '../../ui/DataTable';
+import { DataTable } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { BuscaStatusBar } from './BuscaStatusBar';
 import { PublicacaoFiltros } from './PublicacaoFiltros';
 import { erroDoPeriodo, FILTERS, filtrosAtivos } from './filtrosDaLista';
+import { publicacaoColumns } from './publicacaoColumns';
 import { isNaoLida, type PublicacaoItem } from './publicacaoData';
-import { SituacaoBadge } from './SituacaoBadge';
 
 interface PublicacoesListResponse {
   status: string;
@@ -21,26 +19,6 @@ interface PublicacoesListResponse {
 }
 
 const selectPublicacoes = (body: PublicacoesListResponse) => body.publicacoes;
-
-const columns: DataTableColumn<PublicacaoItem>[] = [
-  { header: 'Data', cell: (p) => formatDate(p.data_disponibilizacao) },
-  { header: 'Tipo', cell: (p) => p.tipo || '—' },
-  { header: 'Processo', cell: (p) => p.numero_processo || '—', className: 'whitespace-nowrap' },
-  {
-    header: 'Tribunal e órgão',
-    cell: (p) => [p.tribunal, p.orgao].filter(Boolean).join(' · ') || '—',
-  },
-  { header: 'Trecho', cell: (p) => p.trecho || '—', className: 'max-w-md' },
-  {
-    header: 'Situação',
-    cell: (p) => (
-      <div className="flex flex-wrap gap-1">
-        {isNaoLida(p) && <Badge tone="info">Não lida</Badge>}
-        <SituacaoBadge publicacao={p} />
-      </div>
-    ),
-  },
-];
 
 /** Por que a lista está vazia. Sem OAB válida, "Minhas" nunca traz nada, e a pessoa precisa saber. */
 const ListaVazia: React.FC<{ filtrada: boolean; minhas: boolean }> = ({ filtrada, minhas }) => {
@@ -81,7 +59,7 @@ export const PublicacaoList: React.FC = () => {
 
       <DataTable
         ariaLabel="Publicações"
-        columns={columns}
+        columns={publicacaoColumns}
         rows={list.rows}
         rowKey={(p) => p.publicacao_id}
         onRowClick={(p) => navigate(`/publicacoes/${p.publicacao_id}`)}

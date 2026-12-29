@@ -71,8 +71,8 @@ describe('PublicacoesDoProcesso', () => {
   });
 
   test.each([
-    ['aguardando', /ainda não terminou de buscar as publicações antigas/i],
-    ['falhou', /não foi possível buscar as publicações antigas.*tentará de novo/i],
+    ['aguardando', /ainda não terminou de buscar as publicações anteriores/i],
+    ['falhou', /não foi possível buscar as publicações anteriores.*tentará de novo/i],
   ] as const)('histórico %s: avisa, e a lista vazia não diz que não há nenhuma', async (estado, aviso) => {
     comLista([]);
     abrir({ buscaHistorico: estado });

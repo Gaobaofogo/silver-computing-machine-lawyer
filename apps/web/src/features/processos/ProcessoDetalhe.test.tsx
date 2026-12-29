@@ -188,7 +188,7 @@ describe('ProcessoDetalhe — dados', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Editar processo' });
     fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '0009999-24.2026.8.06.0001' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
-    expect(await screen.findByText(/ainda não terminou de buscar as publicações antigas/i)).toBeInTheDocument();
+    expect(await screen.findByText(/ainda não terminou de buscar as publicações anteriores/i)).toBeInTheDocument();
     expect(lastBody('PUT', '/processos/p1')).not.toHaveProperty('busca_historico');
   });
 
