@@ -168,6 +168,30 @@ describe('ProcessoDetalhe — dados', () => {
     expect(cancelada.getByText('Cancelada')).toBeInTheDocument();
   });
 
+  test('aba Publicações mostra as do Processo e o estado do histórico, também depois de preencher o número', async () => {
+    processo = { ...processo, numero_processo: null, busca_historico: null };
+    override = (url, init) => {
+      if (url.pathname === '/publicacoes') return okJson({ status: 'listado', publicacoes: [], total: 0 });
+      if (url.pathname === '/processos/p1' && init?.method === 'PUT') {
+        processo = { ...processo, ...JSON.parse(String(init.body)), busca_historico: 'aguardando' };
+        return okJson({ status: 'atualizado', processo });
+      }
+      return undefined;
+    };
+    renderAs('assistente');
+    await screen.findByRole('heading', { name: 'Processo sem número' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Publicações' }));
+    expect(await screen.findByText('Nenhuma publicação deste processo.')).toBeInTheDocument();
+    expect(new URL(String(calls('GET', '/publicacoes')[0][0]), 'http://localhost').searchParams.get('processo_id')).toBe('p1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar processo' });
+    fireEvent.change(within(dialog).getByLabelText(/^Número do processo/), { target: { value: '0009999-24.2026.8.06.0001' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText(/ainda não terminou de buscar as publicações antigas/i)).toBeInTheDocument();
+    expect(lastBody('PUT', '/processos/p1')).not.toHaveProperty('busca_historico');
+  });
+
   test('assistente não vê valor_causa', async () => {
     renderAs('assistente');
     await loaded();
