@@ -12,7 +12,32 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from apps.api.src.models.auth import Role
 from apps.api.src.schemas.vinculo import VinculoEscritorioOut
 
-__all__ = ["UserCreate", "UserCriadoOut", "UserOut"]
+__all__ = ["OabDoUsuario", "OabsUpdate", "UserCreate", "UserCriadoOut", "UserOut"]
+
+
+class OabDoUsuario(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    numero: str = Field(max_length=30)
+    uf: str = Field(max_length=2)
+
+
+class OabInformada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    numero: str = Field(max_length=20)
+    uf: str
+
+
+class OabsUpdate(BaseModel):
+    """Corpo de `PUT /users/{id}/oabs`. Substitui tudo, então nada é opcional; a OAB
+    principal nula é nenhuma. O formato é conferido em `services/oabs_do_usuario.py`."""
+    model_config = ConfigDict(extra="forbid")
+
+    oab_numero: Optional[str] = Field(max_length=20)
+    oab_uf: Optional[str]
+    oabs_suplementares: list[OabInformada]
+
 
 class UserCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -59,6 +84,7 @@ class UserOut(BaseModel):
     ativo: bool
     oab_numero: Optional[str] = None
     oab_uf: Optional[str] = None
+    oabs_suplementares: list[OabDoUsuario] = []
 
 
 class UserCriadoOut(UserOut):

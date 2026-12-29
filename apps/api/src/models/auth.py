@@ -3,11 +3,14 @@
 - Role: advogado (acesso completo, exceto gestão de usuários), assistente (sem valor_causa), admin (tudo).
 - Administrador no UI, role code `admin` no banco/JWT — convenção ADR-0001.
 - OAB (inscrição na OAB) é um Value Object no User, exigido para atuação como advogado (criação de vínculo advogado).
+- `OabSuplementar`: as outras OABs do User, usadas só na busca de Publicações. Os documentos imprimem a principal,
+  que fica no User.
 """
 from datetime import datetime, timezone
 import enum
 from uuid import UUID, uuid4
 
+from sqlalchemy import Column, ForeignKey, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -37,3 +40,15 @@ class User(SQLModel, table=True):
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column_kwargs={"onupdate": lambda: datetime.now(timezone.utc)},
     )
+
+
+class OabSuplementar(SQLModel, table=True):
+    __tablename__ = "oabs_suplementares"
+    __table_args__ = (UniqueConstraint("user_id", "numero", "uf", name="uq_oab_suplementar_user"),)
+
+    oab_id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(sa_column=Column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False))
+    # Na forma normal (`domain/oab.py`), com que a restrição de unicidade compara.
+    numero: str = Field(max_length=30)
+    uf: str = Field(max_length=2)

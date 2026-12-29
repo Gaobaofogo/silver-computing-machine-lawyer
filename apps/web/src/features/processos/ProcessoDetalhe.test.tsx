@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProcessoDetalhe } from './ProcessoDetalhe';
 import { ToastProvider } from '../../ui/Toast';
 import { ConfirmProvider } from '../../ui/useConfirm';
+import { pendentesKey } from '../publicacoes/pendentes';
 import App from '../../App';
 import { queryClient as appQueryClient } from '../../lib/queryClient';
 
@@ -62,6 +63,9 @@ beforeEach(() => {
     }
     if (url.pathname === '/processos/p1' && method === 'DELETE') {
       return Promise.resolve(okJson({ status: 'deletado', processo: { id: 'p1' } }));
+    }
+    if (url.pathname === '/publicacoes') {
+      return Promise.resolve(okJson({ status: 'listado', publicacoes: [], total: 0 }));
     }
     if (url.pathname === '/movimentos' && method === 'GET') {
       return Promise.resolve(okJson({ status: 'listado', movimentos }));
@@ -271,6 +275,119 @@ describe('ProcessoDetalhe — editar', () => {
   });
 });
 
+describe('ProcessoDetalhe — trocar o número remove as Publicações do antigo', () => {
+  const OUTRO = '0009999-24.2026.8.06.0001';
+  /** O Processo tem `total` Publicações; `null` = a contagem falha. */
+  const comPublicacoes = (total: number | null) => {
+    override = (url) => (url.pathname === '/publicacoes'
+      ? (total === null ? okJson({ detail: 'erro' }, 500) : okJson({ status: 'listado', publicacoes: [], total }))
+      : undefined);
+  };
+  const salvarCom = async (campo: RegExp, valor: string) => {
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar processo' });
+    fireEvent.change(within(dialog).getByLabelText(campo), { target: { value: valor } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    return dialog;
+  };
+  const NUMERO_CNJ = /^Número do processo/;
+
+  test.each([
+    [12, OUTRO, '12 publicações do número antigo serão removidas, com suas movimentações.'],
+    [1, '', '1 publicação do número antigo será removida, com suas movimentações.'],
+  ])('com %i Publicações, trocar por "%s" pede confirmação e só então salva', async (total, numero, texto) => {
+    comPublicacoes(total);
+    renderAs('assistente');
+    await salvarCom(NUMERO_CNJ, numero);
+
+    const confirmacao = await screen.findByRole('alertdialog');
+    expect(within(confirmacao).getByText(texto)).toBeInTheDocument();
+    expect(calls('PUT', '/processos/p1')).toHaveLength(0);
+    const { searchParams } = new URL(String(calls('GET', '/publicacoes')[0][0]), 'http://localhost');
+    expect(Object.fromEntries(searchParams)).toMatchObject({ processo_id: 'p1', situacao: 'todas', limit: '0' });
+
+    fireEvent.click(within(confirmacao).getByRole('button', { name: 'Trocar e remover' }));
+    expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
+    expect(calls('PUT', '/processos/p1')).toHaveLength(1);
+    expect(lastBody('PUT', '/processos/p1').numero_processo).toBe(numero || null);
+  });
+
+  test.each([
+    ['Cancelar', (c: HTMLElement) => fireEvent.click(within(c).getByRole('button', { name: 'Cancelar' }))],
+    ['Escape', (c: HTMLElement) => fireEvent.keyDown(c, { key: 'Escape' })],
+  ])('%s não salva nada e volta ao formulário como estava', async (_nome, desistir) => {
+    comPublicacoes(3);
+    renderAs('advogado');
+    await salvarCom(NUMERO_CNJ, OUTRO);
+    desistir(await screen.findByRole('alertdialog'));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const dialog = screen.getByRole('dialog', { name: 'Editar processo' });
+    expect(within(dialog).getByLabelText(NUMERO_CNJ)).toHaveValue(OUTRO);
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Salvar' })).toBeEnabled());
+    expect(calls('PUT', '/processos/p1')).toHaveLength(0);
+  });
+
+  test('sem Publicações salva direto', async () => {
+    comPublicacoes(0);
+    renderAs('advogado');
+    await salvarCom(NUMERO_CNJ, OUTRO);
+    expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  test('se não dá para contar, avisa e não salva', async () => {
+    comPublicacoes(null);
+    renderAs('advogado');
+    await salvarCom(NUMERO_CNJ, OUTRO);
+    expect(await notices().findByText(/Não foi possível conferir as publicações do número antigo/)).toBeInTheDocument();
+    expect(calls('PUT', '/processos/p1')).toHaveLength(0);
+    expect(screen.getByRole('dialog', { name: 'Editar processo' })).toBeInTheDocument();
+  });
+
+  test('número só reformatado, ou outro campo, não conta nem pergunta', async () => {
+    comPublicacoes(3);
+    processo = { ...processo, numero_processo: '00012346420268060001' };
+    renderAs('advogado');
+    await screen.findByRole('heading', { name: '00012346420268060001' });
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar processo' });
+    fireEvent.change(within(dialog).getByLabelText(NUMERO_CNJ), { target: { value: PROCESSO.numero_processo } });
+    fireEvent.change(within(dialog).getByLabelText(/^Observação/), { target: { value: 'nova obs' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
+    expect(calls('GET', '/publicacoes')).toHaveLength(0);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  test.each(['trocar o número', 'excluir'])('%s atualiza as telas que mostravam as Publicações', async (acao) => {
+    comPublicacoes(3);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const chaves = [
+      ['entity-list', '/publicacoes', {}, 1], pendentesKey, ['painel', 'esc-1'],
+      ['movimentos', { processo_id: 'p1' }], ['entity-list', '/movimentos', {}, 1],
+    ];
+    chaves.forEach((chave) => qc.setQueryData(chave, {}));
+    qc.setQueryData(['publicacao', 'pub1'], {});
+    renderAs('advogado', 'p1', qc);
+    if (acao === 'excluir') {
+      await loaded();
+      fireEvent.click(screen.getByRole('button', { name: 'Excluir processo' }));
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }));
+      expect(await screen.findByText('Lista de processos')).toBeInTheDocument();
+    } else {
+      await salvarCom(NUMERO_CNJ, OUTRO);
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Trocar e remover' }));
+      expect(await notices().findByText('Processo atualizado.')).toBeInTheDocument();
+    }
+    expect(chaves.filter((chave) => !qc.getQueryState(chave)?.isInvalidated)).toEqual([]);
+    // O teor removido não fica guardado no navegador.
+    expect(qc.getQueryData(['publicacao', 'pub1'])).toBeUndefined();
+  });
+});
+
 describe('ProcessoDetalhe — status e exclusão (ADR-0007)', () => {
   test('arquivar envia PUT com status Arquivado e avisa', async () => {
     renderAs('advogado');
@@ -304,6 +421,7 @@ describe('ProcessoDetalhe — status e exclusão (ADR-0007)', () => {
     await loaded();
     fireEvent.click(screen.getByRole('button', { name: 'Excluir processo' }));
     const confirmacao = await screen.findByRole('alertdialog', { name: /excluir processo/i });
+    expect(confirmacao).toHaveTextContent('As publicações do processo e as movimentações delas serão excluídas');
     fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(calls('DELETE', '/processos/p1')).toHaveLength(0);

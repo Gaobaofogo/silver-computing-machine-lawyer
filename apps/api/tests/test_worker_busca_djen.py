@@ -434,12 +434,12 @@ def test_busca_pedida_passa_na_frente_das_automaticas_que_esperam(worker, djen, 
     worker.ciclo()  # cria as três automáticas e faz a primeira
     relogio.avanca(60)
     with Session(database.engine) as s:
-        s.add(BuscaDjen(tipo=TipoBusca.OAB, alvo="9/CE", origem=origem, escritorio_id=escritorio))
+        s.add(BuscaDjen(tipo=TipoBusca.OAB, alvo="3/CE", origem=origem, escritorio_id=escritorio))
         s.commit()
 
     esvazia_fila(worker)
 
-    assert djen.oabs_buscadas == ["1/CE", "9/CE", "2/CE", "3/CE"]
+    assert djen.oabs_buscadas == ["1/CE", "3/CE", "2/CE", "3/CE"]
 
 
 def test_busca_mais_nova_da_mesma_oab_substitui_a_que_falhou(worker, djen, relogio):

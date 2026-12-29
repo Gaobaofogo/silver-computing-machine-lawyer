@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useOfficeLink } from '../../contexts/OfficeContext';
 import { Button, buttonClassName, Card, Skeleton } from '../../ui';
 import { painelVazio, usePainel, type Painel } from './painel';
+import { PublicacoesBlock } from './PublicacoesBlock';
 import { SemNumeroCnjBlock } from './SemNumeroCnjBlock';
 import { ProcessosParadosBlock } from './ProcessosParadosBlock';
 import { TotaisBlock } from './TotaisBlock';
@@ -20,7 +21,7 @@ type DashboardBlockComponent = React.FC<{ painel: Painel }>;
  * resposta de `/painel`.
  */
 const SECTIONS: { title: string; blocks: DashboardBlockComponent[] }[] = [
-  { title: 'Precisa de atenção', blocks: [ProcessosParadosBlock, SemNumeroCnjBlock] },
+  { title: 'Precisa de atenção', blocks: [PublicacoesBlock, ProcessosParadosBlock, SemNumeroCnjBlock] },
   { title: 'Atividade recente', blocks: [UltimasMovimentacoesBlock] },
   { title: 'Visão geral', blocks: [TotaisBlock, ProcessosPorStatusBlock, ValorTotalEmCausaBlock, ProcessosPorAreaBlock, NovosPorMesBlock] },
 ];

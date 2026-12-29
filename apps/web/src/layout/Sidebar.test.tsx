@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { useAuth } from '../features/auth/useAuth';
@@ -17,7 +18,11 @@ type FakeVinculo = { escritorio_id: string; role: 'advogado' | 'assistente' };
 
 const ESC_1: FakeOffice = { escritorio_id: 'esc-1', nome_fantasia: 'Escritório Principal' };
 
-let backend: { offices: FakeOffice[]; vinculos: FakeVinculo[] };
+let backend: { offices: FakeOffice[]; vinculos: FakeVinculo[]; pendentes: number };
+/** Um por teste: a árvore renderizada de novo continua com o mesmo cache. */
+let queryClient: QueryClient;
+
+const CONTAGEM = '/publicacoes?limit=0';
 
 const fakeBackend = async (path: string) => {
   if (path === '/vinculos/me') {
@@ -28,6 +33,7 @@ const fakeBackend = async (path: string) => {
       })),
     };
   }
+  if (path === CONTAGEM) return { status: 'listado', publicacoes: [], total: backend.pendentes };
   const id = decodeURIComponent(path.replace('/escritorios/', ''));
   const office = backend.offices.find((o) => o.escritorio_id === id);
   return { status: 'ok', escritorio: { razao_social: 'X', cnpj: '', ...office } };
@@ -38,17 +44,18 @@ const authWith = (user: { user_id: string; nome: string; role: string } | null) 
 
 const tree = (url = '/') => (
   <MemoryRouter initialEntries={[url]}>
-    <ToastProvider><OfficeProvider>
+    <QueryClientProvider client={queryClient}><ToastProvider><OfficeProvider>
       <Sidebar>
         <p>conteúdo</p>
       </Sidebar>
-    </OfficeProvider></ToastProvider>
+    </OfficeProvider></ToastProvider></QueryClientProvider>
   </MemoryRouter>
 );
 
 describe('Sidebar', () => {
   beforeEach(() => {
-    backend = { offices: [ESC_1], vinculos: [{ escritorio_id: 'esc-1', role: 'advogado' }] };
+    backend = { offices: [ESC_1], vinculos: [{ escritorio_id: 'esc-1', role: 'advogado' }], pendentes: 0 };
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.mocked(apiFetch).mockImplementation(fakeBackend as any);
   });
 
@@ -162,6 +169,90 @@ describe('Sidebar', () => {
       expect(svg).toHaveAttribute('aria-hidden', 'true');
     }
     expect(screen.getAllByRole('link')).toHaveLength(nomes.length);
+  });
+
+  describe('contagem de publicações pendentes', () => {
+    const contagens = () => vi.mocked(apiFetch).mock.calls.filter(([path]) => path === CONTAGEM).length;
+    const contagemResponde = (resposta: () => Promise<unknown>) =>
+      vi.mocked(apiFetch).mockImplementation(((path: string) => (path === CONTAGEM ? resposta() : fakeBackend(path))) as any);
+
+    beforeEach(() => {
+      vi.mocked(apiFetch).mockClear();
+      vi.mocked(useAuth).mockReturnValue(authWith({ user_id: 'u1', nome: 'Ana', role: 'advogado' }));
+    });
+    afterEach(() => { vi.useRealTimers(); focusManager.setFocused(undefined); });
+
+    test('aparece ao lado do item, e o nome dele diz o que o número é', async () => {
+      backend.pendentes = 3;
+      render(tree('/clientes'));
+
+      const item = await screen.findByRole('link', { name: 'Publicações 3 pendentes' });
+      expect(item).toHaveAttribute('href', '/publicacoes?escritorio_id=esc-1');
+      expect(screen.getByText('3')).toBeInTheDocument();
+    });
+
+    test('com uma só, o nome fica no singular', async () => {
+      backend.pendentes = 1;
+      render(tree());
+
+      expect(await screen.findByRole('link', { name: 'Publicações 1 pendente' })).toBeInTheDocument();
+    });
+
+    test('em zero não aparece', async () => {
+      render(tree());
+      await waitFor(() => expect(contagens()).toBe(1));
+      await act(async () => {});
+
+      expect(screen.getByRole('link', { name: 'Publicações' })).toHaveTextContent(/^Publicações$/);
+    });
+
+    test('se não carrega, o item funciona sem número', async () => {
+      contagemResponde(async () => { throw new Error('500'); });
+      render(tree());
+      await waitFor(() => expect(contagens()).toBe(1));
+      await act(async () => {});
+
+      const item = screen.getByRole('link', { name: 'Publicações' });
+      expect(item).toHaveTextContent(/^Publicações$/);
+      expect(item).toHaveAttribute('href', '/publicacoes?escritorio_id=esc-1');
+    });
+
+    test('se a atualização falha, o número antigo some', async () => {
+      backend.pendentes = 3;
+      render(tree());
+      await screen.findByRole('link', { name: 'Publicações 3 pendentes' });
+      contagemResponde(async () => { throw new Error('500'); });
+      await act(() => queryClient.invalidateQueries());
+
+      expect(await screen.findByRole('link', { name: 'Publicações' })).toBeInTheDocument();
+    });
+
+    test('sem Vínculo não é pedida', async () => {
+      backend.vinculos = [];
+      render(tree());
+      await screen.findByText('Sem vínculo');
+
+      expect(contagens()).toBe(0);
+    });
+
+    test('é pedida de novo quando a janela volta ao foco depois de 5 minutos, e só então', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const voltarAoFoco = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+      backend.pendentes = 3;
+      render(tree());
+      await screen.findByRole('link', { name: 'Publicações 3 pendentes' });
+
+      await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+      await voltarAoFoco();
+      expect(contagens()).toBe(1);
+
+      backend.pendentes = 4;
+      await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+      expect(contagens()).toBe(1); // sem consultas periódicas
+      await voltarAoFoco();
+      expect(await screen.findByRole('link', { name: 'Publicações 4 pendentes' })).toBeInTheDocument();
+      expect(contagens()).toBe(2);
+    });
   });
 
   describe('cartão do Escritório', () => {
