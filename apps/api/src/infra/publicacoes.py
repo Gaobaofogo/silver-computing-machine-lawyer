@@ -128,14 +128,19 @@ def list_publicacoes(session: Session, escritorio_id, user_id,
     return paginate(session, stmt.order_by(*ORDEM_DA_LISTA), limit, offset)
 
 
-def get_publicacao(session: Session, publicacao_id, escritorio_id):
+def get_publicacao(session: Session, publicacao_id, escritorio_id, trava: bool = False):
     """`(Publicacao, numero_processo, nome de quem marcou como tratada)`, ou None se o
-    Escritório não tem essa Publicação."""
+    Escritório não tem essa Publicação.
+
+    `trava` impede que ela mude até o commit: a leitura registrada em seguida é a do que
+    foi mostrado, e um cancelamento simultâneo a apaga em vez de se perder."""
     stmt = (
         _do_escritorio(select(Publicacao, Processo.numero_processo, User.nome), escritorio_id)
         .outerjoin(User, User.user_id == Publicacao.tratada_por)
         .where(Publicacao.publicacao_id == _as_uuid(publicacao_id))
     )
+    if trava:
+        stmt = stmt.with_for_update(read=True, of=Publicacao)
     return session.exec(stmt).first()
 
 

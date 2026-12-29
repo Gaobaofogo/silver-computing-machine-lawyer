@@ -640,21 +640,21 @@ def tratar_em_lote(payload: TratarEmLote, user=Depends(current_user), db: Sessio
             raise HTTPException(status_code=409, detail="a lista mudou; confira e tente de novo")
     return {"status": "tratadas", "alteradas": tratar_publicacoes(db, ids, user["user_id"])}
 
-def _publicacao_ou_404(db: Session, id: str, user: dict):
-    achada = get_publicacao(db, id, user["escritorio_id"])
+def _publicacao_ou_404(db: Session, id: str, user: dict, trava: bool = False):
+    achada = get_publicacao(db, id, user["escritorio_id"], trava=trava)
     if achada is None:
         raise HTTPException(status_code=404, detail="publicacao nao encontrada")
     return achada
 
-def _publicacao_completa(db: Session, id: str, user: dict) -> dict:
+def _publicacao_completa(db: Session, id: str, user: dict, trava: bool = False) -> dict:
     """A Publicação como a página a mostra, com a próxima pendente da lista."""
-    achada = _publicacao_ou_404(db, id, user)
+    achada = _publicacao_ou_404(db, id, user, trava)
     return publicacao_to_dict(*achada, get_proxima_pendente_id(db, achada[0], user["escritorio_id"]))
 
 @app.get("/publicacoes/{id}", dependencies=[Depends(require_vinculo())])
 def consultar_publicacao(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     """A Publicação inteira, menos o texto original. Marca-a como lida para quem pediu."""
-    publicacao = _publicacao_completa(db, id, user)
+    publicacao = _publicacao_completa(db, id, user, trava=True)
     create_leitura(db, UUID(publicacao["publicacao_id"]), user["user_id"])
     return {"status": "consultado", "publicacao": publicacao}
 
