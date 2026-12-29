@@ -46,6 +46,9 @@ from apps.api.src.infra.database import (
     list_logs_acesso, log_acesso_to_dict,
     get_painel,
 )
+from apps.api.src.infra.publicacoes import (
+    create_leitura, get_publicacao, list_publicacoes, publicacao_item_to_dict, publicacao_to_dict,
+)
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import (
@@ -571,6 +574,29 @@ def listar_movimentos(
     )
     movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
     return {"status": "listado", "movimentos": movimentos, "total": total}
+
+# Rotas Publicação (spec publicacoes-djen) — advogado e assistente veem o mesmo, teor
+# inclusive (ADR-0017). Rotas de caminho fixo vêm antes de `/publicacoes/{id}`.
+@app.get("/publicacoes", dependencies=[Depends(require_vinculo())])
+def listar_publicacoes(
+    page: Pagination = Depends(pagination), user=Depends(current_user), db: Session = Depends(get_db),
+):
+    """Publicações pendentes do Escritório ativo, mais novas primeiro pela data de
+    disponibilização e paginadas (`pagination`). Só um trecho do teor."""
+    rows, total = list_publicacoes(
+        db, user["escritorio_id"], user["user_id"], limit=page.limit, offset=page.offset,
+    )
+    return {"status": "listado", "publicacoes": [publicacao_item_to_dict(r) for r in rows], "total": total}
+
+@app.get("/publicacoes/{id}", dependencies=[Depends(require_vinculo())])
+def consultar_publicacao(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """A Publicação inteira, menos o texto original. Marca-a como lida para quem pediu."""
+    achada = get_publicacao(db, id, user["escritorio_id"])
+    if achada is None:
+        raise HTTPException(status_code=404, detail="publicacao nao encontrada")
+    publicacao = publicacao_to_dict(*achada)
+    create_leitura(db, achada[0].publicacao_id, user["user_id"])
+    return {"status": "consultado", "publicacao": publicacao}
 
 @app.get("/painel", dependencies=[Depends(require_vinculo())])
 def painel(user=Depends(current_user), db: Session = Depends(get_db)):

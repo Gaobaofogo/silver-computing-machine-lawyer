@@ -25,6 +25,8 @@ export interface DataTableProps<T> {
   rows: T[];
   rowKey: (row: T) => string;
   onRowClick?: (row: T) => void;
+  /** Linhas em negrito. O peso não basta: diga o motivo também em texto numa célula. */
+  isEmphasized?: (row: T) => boolean;
   isLoading?: boolean;
   /** Mensagem de erro já pronta para o usuário; quando presente substitui as linhas. */
   error?: string | null;
@@ -46,6 +48,7 @@ export function DataTable<T>({
   rows,
   rowKey,
   onRowClick,
+  isEmphasized,
   isLoading = false,
   error,
   emptyState,
@@ -68,7 +71,7 @@ export function DataTable<T>({
     body = rows.map((row) => (
       <tr
         key={rowKey(row)}
-        className={`border-b border-border transition-colors ${onRowClick ? 'cursor-pointer hover:bg-surface focus:outline-none focus:bg-surface' : ''}`}
+        className={`border-b border-border transition-colors ${onRowClick ? 'cursor-pointer hover:bg-surface focus:outline-none focus:bg-surface' : ''}${isEmphasized?.(row) ? ' font-semibold' : ''}`}
         {...(onRowClick && {
           tabIndex: 0,
           onClick: () => onRowClick(row),

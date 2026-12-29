@@ -54,6 +54,12 @@ describe('DataTable', () => {
     expect(onRowClick).toHaveBeenCalledTimes(2);
   });
 
+  test('isEmphasized põe só aquelas linhas em negrito', () => {
+    renderTable({ isEmphasized: (r) => r.id === 'r2' });
+    expect(screen.getByText('Bruno Reis').closest('tr')).toHaveClass('font-semibold');
+    expect(screen.getByText('Ana Lima').closest('tr')).not.toHaveClass('font-semibold');
+  });
+
   test('enquanto carrega mostra skeleton e não mostra linhas nem vazio', () => {
     renderTable({ isLoading: true, rows: [] });
     expect(screen.getAllByTestId('skeleton').length).toBeGreaterThan(0);

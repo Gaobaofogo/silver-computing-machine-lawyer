@@ -2,6 +2,7 @@
 
 - `Publicacao`: o que um tribunal disponibilizou sobre um Processo cadastrado. O
   Escritório é o do Processo. O teor fica sem cifra (ADR-0017).
+- `PublicacaoLeitura`: quem já abriu cada Publicação; a leitura é individual.
 - `BuscaDjen`: fila e registro das buscas; só o worker as executa (ADR-0016).
 """
 from datetime import date, datetime
@@ -57,6 +58,17 @@ class Publicacao(SQLModel, table=True):
     historico: bool = Field(default=False)
     created_at: datetime = Field(default_factory=_agora_utc)
     updated_at: datetime = Field(default_factory=_agora_utc, sa_column_kwargs={"onupdate": _agora_utc})
+
+
+class PublicacaoLeitura(SQLModel, table=True):
+    __tablename__ = "publicacao_leituras"
+    __table_args__ = (UniqueConstraint("publicacao_id", "user_id", name="uq_publicacao_leitura_user"),)
+
+    leitura_id: UUID = Field(default_factory=uuid4, primary_key=True)
+    publicacao_id: UUID = Field(sa_column=Column(
+        ForeignKey("publicacoes.publicacao_id", ondelete="CASCADE"), nullable=False))
+    user_id: UUID
+    lida_em: datetime = Field(default_factory=_agora_utc)
 
 
 class TipoBusca(str, enum.Enum):

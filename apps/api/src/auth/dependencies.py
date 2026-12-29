@@ -156,4 +156,6 @@ def middleware_log(request: Request, response_status: int):
 
 
 def _tracked_path(path: str) -> bool:
-    return path.startswith(("/clientes", "/reclamados", "/processos", "/movimentos", "/reports", "/painel"))
+    return path.startswith((
+        "/clientes", "/reclamados", "/processos", "/movimentos", "/publicacoes", "/reports", "/painel",
+    ))
