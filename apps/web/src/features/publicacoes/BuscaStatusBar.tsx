@@ -77,6 +77,15 @@ export const BuscaStatusBar: React.FC = () => {
   );
 };
 
+const PARADA: ReadonlyArray<BuscaStatus['estado']> = ['atrasada', 'sem_oab', 'desligada'];
+
+/** Para fora da lista: aparece só quando a busca não traz publicações ou não dá para saber. */
+export const BuscaParadaAviso: React.FC = () => {
+  const { data: busca, isError } = useBuscaStatus();
+  if (!isError && !(busca && PARADA.includes(busca.estado))) return null;
+  return <Situacao busca={busca} isError={isError} />;
+};
+
 /** Se a lista está atualizada. Nunca parece em dia quando não está ou quando não dá para saber. */
 const Situacao: React.FC<{ busca?: BuscaStatus; isError: boolean }> = ({ busca, isError }) => {
   if (isError) {

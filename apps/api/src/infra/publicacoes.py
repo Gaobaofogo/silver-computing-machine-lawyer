@@ -128,6 +128,15 @@ def list_publicacoes(session: Session, escritorio_id, user_id,
     return paginate(session, stmt.order_by(*ORDEM_DA_LISTA), limit, offset)
 
 
+def conta_pendentes(session: Session, escritorio_id, user_id) -> tuple[int, int]:
+    """`(pendentes, não lidas por este usuário)`: os totais das duas listas, contados no banco."""
+    pendentes, nao_lidas = (
+        session.exec(select_filtradas(session, escritorio_id, user_id, filtros, func.count())).one()
+        for filtros in (FiltrosPublicacoes(), FiltrosPublicacoes(nao_lidas=True))
+    )
+    return pendentes, nao_lidas
+
+
 def get_publicacao(session: Session, publicacao_id, escritorio_id, trava: bool = False):
     """`(Publicacao, numero_processo, nome de quem marcou como tratada)`, ou None se o
     Escritório não tem essa Publicação.

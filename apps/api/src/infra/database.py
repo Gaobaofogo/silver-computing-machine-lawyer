@@ -261,14 +261,16 @@ def nomes_das_partes(session, escritorio_id, processos):
     }
 
 
-def get_painel(session, escritorio_id, hoje):
+def get_painel(session, escritorio_id, user_id, hoje):
     """Números do Dashboard do escritório (`GET /painel`), só com consultas de
     agregação: nada de carregar listas. Um bloco por chave; cada bloco é uma
     função `_painel_*` que recebe `(session, tenant)` (e `hoje`, a data do
-    escritório, quando depende do dia). Sem Dados Sensíveis."""
+    escritório, quando depende do dia; e `user_id`, quando depende de quem
+    olha). Sem Dados Sensíveis."""
     tenant = _as_uuid(escritorio_id)
     return {
         "totais": _painel_totais(session, tenant),
+        "publicacoes": _painel_publicacoes(session, tenant, user_id),
         "por_status": _painel_por_status(session, tenant),
         "sem_numero": _painel_sem_numero(session, tenant),
         "parados": _painel_parados(session, tenant, hoje),
@@ -277,6 +279,14 @@ def get_painel(session, escritorio_id, hoje):
         "por_area": _painel_por_area(session, tenant),
         "novos_por_mes": _painel_novos_por_mes(session, tenant, hoje),
     }
+
+
+def _painel_publicacoes(session, tenant, user_id):
+    """Publicações Pendentes do escritório e, delas, as que este usuário não abriu."""
+    from apps.api.src.infra.publicacoes import conta_pendentes
+
+    pendentes, nao_lidas = conta_pendentes(session, tenant, user_id)
+    return {"pendentes": pendentes, "nao_lidas": nao_lidas}
 
 
 MESES_NOVOS_POR_MES = 12
