@@ -7,6 +7,8 @@ export interface Painel {
   totais: { processos: number; clientes: number; reclamados: number; movimentos: number };
   /** Sempre os quatro StatusProcesso, zero incluído. */
   por_status: Record<string, number>;
+  /** Publicações Pendentes do Escritório e, delas, as que este usuário não abriu. */
+  publicacoes: { pendentes: number; nao_lidas: number };
   /** Processos (todos os status) sem número CNJ. */
   sem_numero: number;
   /** Processos parados: ativos com referência há `dias` dias ou mais. */

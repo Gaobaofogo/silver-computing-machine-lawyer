@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/useAuth';
 import { useCurrentOffice, useOfficeLink, type Office } from '../contexts/OfficeContext';
+import { usePendentes } from '../features/publicacoes/pendentes';
 import { controlClass } from '../fields';
 import { escritorioLogoSrc } from '../lib/escritorioLogo';
 import { VINCULO_PAPEL_LABEL } from '../lib/format';
@@ -24,6 +25,21 @@ interface SidebarProps {
   children: React.ReactNode;
 }
 
+/** Publicações pendentes do Escritório, ao lado do item. Sem nenhuma, ou sem saber, não aparece. */
+const PendentesBadge: React.FC = () => {
+  const pendentes = usePendentes();
+  if (!pendentes) return null;
+  return (
+    <>
+      {' '}
+      <Badge tone="info" className="ml-auto">
+        {pendentes}
+        <span className="sr-only">{pendentes === 1 ? ' pendente' : ' pendentes'}</span>
+      </Badge>
+    </>
+  );
+};
+
 const NAV_LINKS: ReadonlyArray<{
   path: string;
   /** Segundo caminho do item (a outra aba da página): nele, como em `path`, o item fica ativo. */
@@ -31,9 +47,11 @@ const NAV_LINKS: ReadonlyArray<{
   label: string;
   icon: React.FC<{ className?: string }>;
   admin?: boolean;
+  /** O que aparece no fim do item. */
+  badge?: React.FC;
 }> = [
   { path: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
-  { path: '/publicacoes', label: 'Publicações', icon: NewspaperIcon },
+  { path: '/publicacoes', label: 'Publicações', icon: NewspaperIcon, badge: PendentesBadge },
   { path: '/processos', alsoOwns: '/movimentacoes', label: 'Processos', icon: FolderIcon },
   { path: '/clientes', alsoOwns: '/reclamados', label: 'Partes', icon: UserIcon },
   { path: '/admin/escritorios', label: 'Escritórios', icon: BriefcaseIcon, admin: true },
@@ -143,12 +161,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ children }) => {
         </div>
 
         <nav className="space-y-2">
-          {NAV_LINKS.filter((l) => !l.admin || isAdmin).map(({ path, alsoOwns, label, icon: Icon }) => {
+          {NAV_LINKS.filter((l) => !l.admin || isAdmin).map(({ path, alsoOwns, label, icon: Icon, badge: ItemBadge }) => {
             const isActive = isUnder(path, pathname) || (alsoOwns !== undefined && isUnder(alsoOwns, pathname));
             return (
               <Link key={path} to={officeLink(path)} aria-current={isActive ? 'page' : undefined} className={navLinkClass(isActive)}>
                 <Icon className="h-5 w-5 shrink-0" />
                 <span>{label}</span>
+                {ItemBadge && <ItemBadge />}
               </Link>
             );
           })}

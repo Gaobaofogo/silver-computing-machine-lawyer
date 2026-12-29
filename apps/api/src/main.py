@@ -684,7 +684,7 @@ def painel(user=Depends(current_user), db: Session = Depends(get_db)):
     """Números do Dashboard do Escritório ativo (spec dashboard-visao-do-escritorio).
 
     Uma requisição só, com agregações no banco; nunca devolve Dados Sensíveis."""
-    numeros = get_painel(db, user["escritorio_id"], calendario.hoje())
+    numeros = get_painel(db, user["escritorio_id"], user["user_id"], calendario.hoje())
     if user["role"] == "assistente":
         numeros.pop("valor_ativo", None)
     return {"status": "ok", **numeros}
