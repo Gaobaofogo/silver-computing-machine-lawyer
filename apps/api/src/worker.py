@@ -3,7 +3,8 @@
 O único processo que fala com o DJEN. A cada ciclo, depois das 05:00
 (America/Sao_Paulo), cria a busca automática de cada OAB que ainda não tem a de hoje,
 e executa a próxima busca de `buscas_djen` cuja hora chegou. A que falha volta em 30
-minutos, até dar certo ou haver outra mais nova da mesma OAB.
+minutos, até dar certo ou haver outra mais nova da mesma OAB, automática ou pedida pelo
+mesmo Escritório.
 
 Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
 vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
@@ -13,7 +14,7 @@ de processo. Resultados de casos não cadastrados não são gravados, contados n
 registrados.
 """
 from collections.abc import Callable, Iterator
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import logging
 import signal
 import sys
@@ -31,17 +32,30 @@ from apps.api.src.infra import database
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.services.djen import DjenClient, FalhaDjen, busca_ligada
 from apps.api.src.services.publicacao import (
-    escritorios_por_oab, processos_da_oab, salva_resultados,
+    desde_por_oab, oabs_dos_advogados, processos_da_oab, salva_resultados,
 )
+from apps.api.src.services.status_busca import HORA_DA_BUSCA
 
 logger = logging.getLogger(__name__)
 
-HORA_DA_BUSCA = time(5, 0)
 JANELA = timedelta(days=30)
 PAUSA_ENTRE_CICLOS = 10.0
 NOVA_TENTATIVA = timedelta(minutes=30)
 # Número arbitrário e fixo: a trava é a mesma para todo worker do mesmo banco.
 CHAVE_DA_TRAVA = 7_016_016
+
+
+def _falta_buscar(de_hoje: list[BuscaDjen], escritorios: dict[UUID, datetime]) -> bool:
+    """Se a OAB ainda não tem a busca automática de hoje, ou se algum Escritório passou a
+    tê-la depois que as de hoje começaram: elas não olharam os Processos dele."""
+    if not any(busca.origem == OrigemBusca.AUTOMATICA for busca in de_hoje):
+        return True
+    return any(
+        not any(busca.escritorio_id in (None, escritorio_id)
+                and (busca.status in (StatusBusca.PENDENTE, StatusBusca.FALHOU)  # ainda vai rodar
+                     or busca.iniciada_em >= desde)
+                for busca in de_hoje)
+        for escritorio_id, desde in escritorios.items())
 
 
 class Worker:
@@ -104,18 +118,21 @@ class Worker:
         inicio = datetime.combine(agora.date(), HORA_DA_BUSCA, calendario.FUSO)
         if agora < inicio:
             return
-        oabs, ilegiveis = escritorios_por_oab(session)
+        cadastradas = oabs_dos_advogados(session)
+        ilegiveis = len({item.user_id for item in cadastradas if item.oab is None})
         if ilegiveis and self._dia_do_aviso != agora.date():
             self._dia_do_aviso = agora.date()
             logger.warning("%d usuario(s) com OAB ilegivel ficaram fora da busca", ilegiveis)
-        ja_criadas = set(session.exec(select(BuscaDjen.alvo).where(
+        de_hoje: dict[str, list[BuscaDjen]] = {}
+        for busca in session.exec(select(BuscaDjen).where(
             BuscaDjen.tipo == TipoBusca.OAB,
-            BuscaDjen.origem == OrigemBusca.AUTOMATICA,
             BuscaDjen.created_at >= inicio.astimezone(timezone.utc),
-        )).all())
+        )).all():
+            de_hoje.setdefault(busca.alvo, []).append(busca)
         session.add_all(
             BuscaDjen(tipo=TipoBusca.OAB, alvo=str(oab), origem=OrigemBusca.AUTOMATICA)
-            for oab in sorted(oabs) if str(oab) not in ja_criadas)
+            for oab, escritorios in sorted(desde_por_oab(cadastradas).items())
+            if _falta_buscar(de_hoje.get(str(oab), []), escritorios))
         session.commit()
 
     def _proxima(self, session: Session) -> BuscaDjen | None:
@@ -124,6 +141,9 @@ class Worker:
             mais_nova.tipo == TipoBusca.OAB,
             mais_nova.alvo == BuscaDjen.alvo,
             mais_nova.created_at > BuscaDjen.created_at,
+            # A pedida por um Escritório não vale para os outros que têm a mesma OAB.
+            or_(mais_nova.escritorio_id.is_(None),
+                mais_nova.escritorio_id == BuscaDjen.escritorio_id),
         )
         return session.exec(
             select(BuscaDjen)

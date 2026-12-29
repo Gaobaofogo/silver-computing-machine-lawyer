@@ -265,7 +265,7 @@ ou `status` também é inválido.
 
 ## Publicações
 
-Rotas `GET /publicacoes` e `GET /publicacoes/{id}` (spec
+Rotas `GET /publicacoes`, `GET /publicacoes/{id}` e `GET /publicacoes/busca` (spec
 `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
 respostas (ADR-0017).
 
@@ -277,6 +277,11 @@ respostas (ADR-0017).
 
 Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
 qualquer outra falha como `Erro ao carregar a publicação.`
+
+`GET /publicacoes/busca` responde 200 em todos os estados da busca no DJEN, inclusive
+quando ela falha: `estado` é `em_dia`, `buscando`, `atrasada`, `sem_oab` ou `desligada`,
+e o erro técnico fica só em `buscas_djen` e nos logs. Se a própria consulta falha, a tela
+diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
 
 ## Dashboard (painel)
 
