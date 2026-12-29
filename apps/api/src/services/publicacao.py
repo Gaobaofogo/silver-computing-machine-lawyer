@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import delete, func, tuple_, update
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
@@ -14,7 +14,9 @@ from apps.api.src.infra.publicacoes import digitos_do_numero
 from apps.api.src.models.auth import User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.processo import MovimentoProcessual, Processo
-from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, Publicacao, TipoBusca
+from apps.api.src.models.publicacao import (
+    BuscaDjen, OrigemBusca, Publicacao, PublicacaoLeitura, TipoBusca,
+)
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
 from apps.api.src.services.djen import ResultadoDjen
 from apps.api.src.services.texto_publicacao import texto_limpo
@@ -105,7 +107,8 @@ def salva_resultados(session: Session, resultados: list[ResultadoDjen],
                      processos: list[Processo]) -> int:
     """Grava, num só commit, uma Publicação por Processo com o número do resultado, cada
     uma com a sua Movimentação. O que já está gravado fica como está, sem ganhar
-    Movimentação. Devolve quantas Publicações são novas."""
+    Movimentação, a não ser que agora venha cancelado (`_cancela`). Devolve quantas
+    Publicações são novas."""
     por_numero: dict[str, list[UUID]] = {}
     for processo in processos:
         numero = "".join(c for c in processo.numero_processo if c.isdigit())
@@ -116,6 +119,10 @@ def salva_resultados(session: Session, resultados: list[ResultadoDjen],
             Publicacao.djen_id.in_([r.djen_id for r in resultados]),
         )
     ).all()}
+    _cancela(session, {
+        (processo_id, r.djen_id): r for r in resultados if r.cancelada
+        for processo_id in por_numero.get(r.numero, []) if (processo_id, r.djen_id) in gravadas
+    })
     novas: list[Publicacao] = []
     for resultado in resultados:
         for processo_id in por_numero.get(resultado.numero, []):
@@ -131,6 +138,38 @@ def salva_resultados(session: Session, resultados: list[ResultadoDjen],
     )
     session.commit()
     return len(novas)
+
+
+def _cancela(session: Session, canceladas: dict[tuple[UUID, int], ResultadoDjen]) -> None:
+    """Registra o cancelamento das já gravadas, por (Processo, id do DJEN), sem commit: o
+    teor fica, a tratada é desfeita e as leituras são apagadas. Só na primeira vez que o
+    cancelamento é visto.
+
+    As linhas são travadas antes, sempre na mesma ordem. Quem estiver marcando ou abrindo
+    uma delas termina primeiro, e a sua marca é desfeita aqui, ou espera e já a vê cancelada.
+    """
+    if not canceladas:
+        return
+    travadas = session.exec(
+        select(Publicacao.publicacao_id, Publicacao.processo_id, Publicacao.djen_id)
+        .where(tuple_(Publicacao.processo_id, Publicacao.djen_id).in_(list(canceladas)),
+               Publicacao.cancelada_em.is_(None))
+        .order_by(Publicacao.publicacao_id)
+        .with_for_update()
+    ).all()
+    for publicacao_id, processo_id, djen_id in travadas:
+        session.exec(
+            update(Publicacao).where(Publicacao.publicacao_id == publicacao_id)
+            .values(**_cancelamento(canceladas[processo_id, djen_id]),
+                    tratada_em=None, tratada_por=None, nota=None)
+        )
+        session.exec(delete(PublicacaoLeitura).where(PublicacaoLeitura.publicacao_id == publicacao_id))
+
+
+def _cancelamento(r: ResultadoDjen) -> dict:
+    """Quando e por quê. Sem a data do DJEN, vale a hora em que a busca notou."""
+    return {"cancelada_em": r.cancelada_em or calendario.agora_utc(),
+            "motivo_cancelamento": r.motivo_cancelamento}
 
 
 def _movimentacao(p: Publicacao) -> MovimentoProcessual:
@@ -165,6 +204,6 @@ def _nova(processo_id: UUID, r: ResultadoDjen) -> Publicacao:
         destinatarios=r.destinatarios,
         advogados=r.advogados,
         oabs="".join(f"|{oab}" for oab in oabs) + "|",
-        cancelada_em=(r.cancelada_em or calendario.agora_utc()) if r.cancelada else None,
-        motivo_cancelamento=r.motivo_cancelamento if r.cancelada else None,
+        # A que já chega cancelada não tem prazo a cumprir: entra tratada, sem autor.
+        **({**_cancelamento(r), "tratada_em": calendario.agora_utc()} if r.cancelada else {}),
     )

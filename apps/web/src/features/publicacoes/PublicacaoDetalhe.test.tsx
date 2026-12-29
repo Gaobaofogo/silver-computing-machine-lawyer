@@ -29,6 +29,27 @@ test('mostra os dados, os destinatários, os advogados e o link para o Processo'
   expect(screen.getByRole('link', { name: '0001234-56.2026.5.07.0001' })).toHaveAttribute('href', '/processos/p1');
 });
 
+test('a cancelada diz quando e por quê, e mantém o teor', async () => {
+  await abrir({ cancelada_em: '2026-12-29T12:30:00+00:00', motivo_cancelamento: 'Erro material', texto: 'Teor original.' });
+
+  expect(valor('Situação')).toHaveTextContent('Cancelada');
+  expect(valor('Cancelada em')).toHaveTextContent('29/12/2026 às 09:30');
+  expect(valor('Motivo do cancelamento')).toHaveTextContent('Erro material');
+  expect(screen.getByText('Teor original.')).toBeInTheDocument();
+});
+
+test.each([null, ' '])('cancelada sem motivo (%j): a página diz que ele não foi informado', async (motivo) => {
+  await abrir({ cancelada_em: '2026-12-29T12:30:00+00:00', motivo_cancelamento: motivo });
+
+  expect(valor('Motivo do cancelamento')).toHaveTextContent('Não informado pelo DJEN');
+});
+
+test('a que não foi cancelada não fala em cancelamento', async () => {
+  await abrir();
+
+  expect(screen.queryByText(/cancela/i)).not.toBeInTheDocument();
+});
+
 test('o teor é texto puro: mantém os parágrafos e mostra tags como caracteres', async () => {
   await abrir({ texto: 'Um.\n\n<b>Dois</b> <img src=x onerror="alert(1)">' });
 
