@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOfficeLink } from '../../contexts/OfficeContext';
 import { apiFetch, ApiError } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { DescriptionList, DetailView } from '../../ui/DescriptionList';
 import { invalidatePublicacoes, publicacaoKey, type Publicacao } from './publicacaoData';
 import { SituacaoBadge } from './SituacaoBadge';
@@ -69,6 +69,14 @@ export const PublicacaoDetalhe: React.FC<{ id: string }> = ({ id }) => {
                 term: 'Situação',
                 value: <span className="flex flex-wrap gap-1"><SituacaoBadge publicacao={publicacao} /></span>,
               },
+              ...(publicacao.cancelada_em ? [
+                { term: 'Cancelada em', value: formatDateTime(publicacao.cancelada_em) },
+                {
+                  term: 'Motivo do cancelamento',
+                  value: publicacao.motivo_cancelamento?.trim() || 'Não informado pelo DJEN',
+                  fullWidth: true,
+                },
+              ] : []),
               { term: 'Data de disponibilização', value: formatDate(publicacao.data_disponibilizacao) },
               { term: 'Tribunal', value: publicacao.tribunal },
               { term: 'Órgão', value: publicacao.orgao },
