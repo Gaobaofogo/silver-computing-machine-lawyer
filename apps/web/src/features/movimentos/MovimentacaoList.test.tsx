@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
@@ -17,8 +17,8 @@ const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 
 const MOVIMENTOS = [
-  { movimento_id: 'm2', processo_id: 'p1', numero_processo: '0001234-56.2026.8.06.0001', tipo: 'Sentença', descricao: 'Procedente em parte', data_movimento: '2026-11-20', status_novo: 'None' },
-  { movimento_id: 'm1', processo_id: 'p2', numero_processo: '0009999-11.2026.8.06.0001', tipo: 'Petição', descricao: null, data_movimento: '2026-11-10', status_novo: 'None' },
+  { movimento_id: 'm2', processo_id: 'p1', numero_processo: '0001234-56.2026.8.06.0001', tipo: 'Sentença', descricao: 'Procedente em parte', data_movimento: '2026-11-20', status_novo: null },
+  { movimento_id: 'm1', processo_id: 'p2', numero_processo: '0009999-11.2026.8.06.0001', tipo: 'Petição', descricao: null, data_movimento: '2026-11-10', status_novo: null },
 ];
 
 const LocationProbe: React.FC = () => {
@@ -34,6 +34,7 @@ const renderList = (url = '/movimentacoes') => {
         <Routes>
           <Route path="/movimentacoes" element={<><MovimentacaoList /><LocationProbe /></>} />
           <Route path="/processos/:id" element={<div>detalhe-processo-page</div>} />
+          <Route path="/publicacoes/:id" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -261,5 +262,39 @@ describe('MovimentacaoList', () => {
     renderList();
     fireEvent.click(await screen.findByText('Sentença'));
     expect(await screen.findByText('detalhe-processo-page')).toBeInTheDocument();
+  });
+});
+
+describe('MovimentacaoList — Movimentações do DJEN', () => {
+  const doDjen = { ...MOVIMENTOS[0], movimento_id: 'm3', tipo: 'Intimação', descricao: '1ª Vara · Despacho', publicacao_id: 'pub1', publicacao_cancelada: false };
+  const respondeCom = (...movimentos: unknown[]) => {
+    global.fetch = vi.fn(() => Promise.resolve(okJson({ status: 'listado', movimentos, total: movimentos.length }))) as any;
+  };
+  const linha = async (tipo: string) => (await screen.findByText(tipo)).closest('tr')!;
+
+  test('só as do DJEN têm a marca e o link; "Cancelada" só quando a Publicação foi', async () => {
+    respondeCom(doDjen, { ...doDjen, movimento_id: 'm4', tipo: 'Edital', publicacao_id: 'pub2', publicacao_cancelada: true }, MOVIMENTOS[1]);
+    renderList();
+
+    const normal = within(await linha('Intimação'));
+    expect(normal.getByText('1ª Vara · Despacho')).toBeInTheDocument();
+    expect(normal.getByText('DJEN')).toBeInTheDocument();
+    expect(normal.queryByText('Cancelada')).not.toBeInTheDocument();
+    expect(normal.getByRole('link', { name: 'Ver publicação' })).toHaveAttribute('href', '/publicacoes/pub1');
+
+    expect(within(await linha('Edital')).getByText('Cancelada')).toBeInTheDocument();
+
+    const digitada = within(await linha('Petição'));
+    expect(digitada.queryByText('DJEN')).not.toBeInTheDocument();
+    expect(digitada.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  test('o link abre a Publicação sem abrir também o Processo da linha', async () => {
+    respondeCom(doDjen);
+    renderList();
+    fireEvent.click(await screen.findByRole('link', { name: 'Ver publicação' }));
+
+    expect(await screen.findByTestId('location')).toHaveTextContent('/publicacoes/pub1');
+    expect(screen.queryByText('detalhe-processo-page')).not.toBeInTheDocument();
   });
 });

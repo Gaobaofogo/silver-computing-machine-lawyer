@@ -297,6 +297,7 @@ def test_oab_ja_buscada_por_outro_escritorio_e_buscada_de_novo_para_o_vinculo_no
     assert status(ana, escritorio) == {
         "estado": "buscando", "atualizado_em": None, "desde": None,
         "advogados_afetados": [], "oabs_invalidas": [],
+        "busca_em_curso": False, "falhou": False, "buscar_agora_em": None,
     }
     esvazia_fila(worker)
 

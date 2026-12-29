@@ -72,6 +72,7 @@ from apps.api.src.services.usuario import (
     EscritorioObrigatorio, LoginJaExiste, PapelAdminNaoPermitido, SenhaFraca,
     create_user_with_vinculo,
 )
+from apps.api.src.services.buscar_agora import BuscaIndisponivel, PedidoRecente, pede_busca
 from apps.api.src.services.status_busca import status_da_busca, status_da_busca_to_dict
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
@@ -578,7 +579,10 @@ def listar_movimentos(
         limit=page.limit,
         offset=page.offset,
     )
-    movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
+    movimentos = [
+        {**movimento_to_dict(m), "numero_processo": numero, "publicacao_cancelada": cancelada}
+        for m, numero, cancelada in rows
+    ]
     return {"status": "listado", "movimentos": movimentos, "total": total}
 
 # Rotas Publicação (spec publicacoes-djen) — advogado e assistente veem o mesmo, teor
@@ -604,6 +608,17 @@ def consultar_busca(user=Depends(current_user), db: Session = Depends(get_db)):
     """Se a busca no DJEN está em dia para o Escritório ativo; sem detalhes técnicos do erro."""
     status = status_da_busca(db, UUID(user["escritorio_id"]))
     return {"status": "ok", "busca": status_da_busca_to_dict(status)}
+
+@app.post("/publicacoes/busca", status_code=202, dependencies=[Depends(require_vinculo())])
+def buscar_agora(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Pede uma busca das OABs do Escritório ativo; quem a faz é o worker."""
+    try:
+        pede_busca(db, UUID(user["escritorio_id"]))
+    except BuscaIndisponivel as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PedidoRecente as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(exc.segundos)})
+    return {"status": "pedida"}
 
 @app.post("/publicacoes/tratar-em-lote", dependencies=[Depends(require_vinculo())])
 def tratar_em_lote(payload: TratarEmLote, user=Depends(current_user), db: Session = Depends(get_db)):

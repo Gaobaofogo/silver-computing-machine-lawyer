@@ -8,6 +8,7 @@ import { DataTable, type DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { Input } from '../../ui/Input';
 import { ListToolbar } from '../../ui/ListToolbar';
+import { OrigemDjen } from '../publicacoes/OrigemDjen';
 
 interface MovimentosListResponse {
   status: string;
@@ -34,7 +35,15 @@ const columns: DataTableColumn<Movimento>[] = [
   { header: 'Data', cell: (m) => formatDate(m.data_movimento) },
   { header: 'Processo', cell: (m) => m.numero_processo ?? '—' },
   { header: 'Tipo', cell: (m) => m.tipo },
-  { header: 'Descrição', cell: (m) => m.descricao || '—' },
+  {
+    header: 'Descrição',
+    cell: (m) => (
+      <div className="space-y-1">
+        <div>{m.descricao || '—'}</div>
+        <OrigemDjen movimento={m} />
+      </div>
+    ),
+  },
 ];
 
 export const MovimentacaoList: React.FC = () => {
