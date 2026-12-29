@@ -52,7 +52,7 @@ def test_oab_invalida_nao_faz_pedido(roda, djen):
 
 
 def test_falha_do_djen_e_mostrada(roda, djen):
-    djen.responde_com(httpx.Response(503, text="CORPO"))
+    djen.responde_com(*[httpx.Response(503, text="CORPO")] * 3)
 
     codigo, saida = roda("12345", "CE")
 
