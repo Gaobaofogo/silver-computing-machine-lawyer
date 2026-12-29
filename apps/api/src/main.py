@@ -29,6 +29,7 @@ from apps.api.src.schemas.documento_escritorio import ContratadoForaDoContrato, 
 from apps.api.src.models.escritorio import DocumentoEscritorio, Escritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
+from apps.api.src.schemas.publicacao import TratarPublicacao
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
@@ -47,7 +48,8 @@ from apps.api.src.infra.database import (
     get_painel,
 )
 from apps.api.src.infra.publicacoes import (
-    create_leitura, get_publicacao, list_publicacoes, publicacao_item_to_dict, publicacao_to_dict,
+    create_leitura, get_proxima_pendente_id, get_publicacao, list_publicacoes,
+    publicacao_item_to_dict, publicacao_to_dict, reabrir_publicacao, tratar_publicacao,
 )
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
@@ -588,15 +590,42 @@ def listar_publicacoes(
     )
     return {"status": "listado", "publicacoes": [publicacao_item_to_dict(r) for r in rows], "total": total}
 
-@app.get("/publicacoes/{id}", dependencies=[Depends(require_vinculo())])
-def consultar_publicacao(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    """A Publicação inteira, menos o texto original. Marca-a como lida para quem pediu."""
+def _publicacao_ou_404(db: Session, id: str, user: dict):
     achada = get_publicacao(db, id, user["escritorio_id"])
     if achada is None:
         raise HTTPException(status_code=404, detail="publicacao nao encontrada")
-    publicacao = publicacao_to_dict(*achada)
-    create_leitura(db, achada[0].publicacao_id, user["user_id"])
+    return achada
+
+def _publicacao_completa(db: Session, id: str, user: dict) -> dict:
+    """A Publicação como a página a mostra, com a próxima pendente da lista."""
+    achada = _publicacao_ou_404(db, id, user)
+    return publicacao_to_dict(*achada, get_proxima_pendente_id(db, achada[0], user["escritorio_id"]))
+
+@app.get("/publicacoes/{id}", dependencies=[Depends(require_vinculo())])
+def consultar_publicacao(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """A Publicação inteira, menos o texto original. Marca-a como lida para quem pediu."""
+    publicacao = _publicacao_completa(db, id, user)
+    create_leitura(db, UUID(publicacao["publicacao_id"]), user["user_id"])
     return {"status": "consultado", "publicacao": publicacao}
+
+@app.post("/publicacoes/{id}/tratar", dependencies=[Depends(require_vinculo())])
+def tratar_publicacao_rota(
+    id: str, payload: TratarPublicacao | None = None,
+    user=Depends(current_user), db: Session = Depends(get_db),
+):
+    """Marca a Publicação como tratada para todo o Escritório, com nota opcional."""
+    publicacao, *_ = _publicacao_ou_404(db, id, user)
+    nota = payload.nota if payload else None
+    if not tratar_publicacao(db, publicacao.publicacao_id, user["user_id"], nota):
+        raise HTTPException(status_code=409, detail="publicacao ja tratada")
+    return {"status": "tratada", "publicacao": _publicacao_completa(db, id, user)}
+
+@app.post("/publicacoes/{id}/reabrir", dependencies=[Depends(require_vinculo())])
+def reabrir_publicacao_rota(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Volta a Publicação a pendente, sem autor, data e nota."""
+    publicacao, *_ = _publicacao_ou_404(db, id, user)
+    reabrir_publicacao(db, publicacao.publicacao_id)
+    return {"status": "reaberta", "publicacao": _publicacao_completa(db, id, user)}
 
 @app.get("/painel", dependencies=[Depends(require_vinculo())])
 def painel(user=Depends(current_user), db: Session = Depends(get_db)):
