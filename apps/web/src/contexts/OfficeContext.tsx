@@ -83,7 +83,12 @@ const OFFICELESS_PATHS = ['/login', '/welcome'];
 export const isOfficelessPath = (pathname: string): boolean => OFFICELESS_PATHS.includes(pathname);
 
 /** Detalhe de um registro → a lista dele. O registro não existe em outro Escritório. */
-const DETAIL_TO_LIST = { '/processos/:id': '/processos', '/clientes/:id': '/clientes', '/reclamados/:id': '/reclamados' };
+const DETAIL_TO_LIST = {
+  '/processos/:id': '/processos',
+  '/clientes/:id': '/clientes',
+  '/reclamados/:id': '/reclamados',
+  '/publicacoes/:id': '/publicacoes',
+};
 /** Onde uma troca de Escritório feita em `pathname` abre. */
 const pathAfterSwitch = (pathname: string): string => {
   if (isOfficelessPath(pathname)) return '/dashboard';

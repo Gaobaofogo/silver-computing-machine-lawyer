@@ -28,6 +28,8 @@ import { NoVinculoRedirect } from './layout/NoVinculoRedirect';
 import { RouteErrorBoundary } from './layout/RouteErrorBoundary';
 import Dashboard from './features/dashboard/Dashboard';
 import { MovimentacaoList } from './features/movimentos/MovimentacaoList';
+import { PublicacaoDetalhe } from './features/publicacoes/PublicacaoDetalhe';
+import { PublicacaoList } from './features/publicacoes/PublicacaoList';
 import { ToastProvider } from './ui/Toast';
 
 const ClienteDetalhePage: React.FC = () => {
@@ -71,6 +73,12 @@ const ProcessoDetalhePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   if (!id) return <Navigate to="/processos" replace />;
   return <ProcessoDetalhe key={id} id={id} />;
+};
+
+const PublicacaoDetalhePage: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  if (!id) return <Navigate to="/publicacoes" replace />;
+  return <PublicacaoDetalhe key={id} id={id} />;
 };
 
 const PROCESSOS_TABS = [
@@ -120,6 +128,8 @@ function App() {
                 <Route path="/clientes/:id" element={<ClienteDetalhePage />} />
                 <Route path="/reclamados/novo" element={<NovoRedirect to="/reclamados" />} />
                 <Route path="/reclamados/:id" element={<ReclamadoDetalhePage />} />
+                <Route path="/publicacoes" element={<PublicacaoList />} />
+                <Route path="/publicacoes/:id" element={<PublicacaoDetalhePage />} />
                 <Route path="/admin/auditoria" element={<RequireRole roles={['admin']}><AdminAuditoria /></RequireRole>} />
                 <Route path="/admin/usuarios" element={<RequireRole roles={['admin']}><AdminUsuarios /></RequireRole>} />
                 <Route path="/admin/escritorios" element={<RequireRole roles={['admin']}><AdminEscritorios /></RequireRole>} />

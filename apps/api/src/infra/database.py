@@ -22,8 +22,7 @@ from sqlalchemy.sql.functions import FunctionElement as _FunctionElement
 
 
 class _DataEmSaoPaulo(_FunctionElement):
-    """Data, em America/Sao_Paulo, de um instante gravado em UTC sem fuso
-    (ex.: `created_at`)."""
+    """Data, em America/Sao_Paulo, de um instante gravado em UTC (ex.: `created_at`)."""
     type = _Date()
     inherit_cache = True
     name = "data_em_sao_paulo"
@@ -38,8 +37,10 @@ def _data_em_sao_paulo_sqlite(element, compiler, **kw):
 
 @_compiles(_DataEmSaoPaulo, "postgresql")
 def _data_em_sao_paulo_postgres(element, compiler, **kw):
+    # A coluna tem fuso ou não, conforme a versão do SQLModel que a criou. O CAST serve às
+    # duas: a sem fuso é lida no fuso da sessão, que é UTC no nosso Postgres.
     return (
-        "CAST(timezone('America/Sao_Paulo', timezone('UTC', %s)) AS DATE)"
+        "CAST(timezone('America/Sao_Paulo', CAST(%s AS TIMESTAMP WITH TIME ZONE)) AS DATE)"
         % compiler.process(element.clauses, **kw)
     )
 
@@ -94,13 +95,13 @@ engine = create_engine(
 
 def init_db() -> None:
     """Cria todas as tabelas registradas nos modelos SQLModel."""
-    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit  # noqa: F401
+    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit, publicacao  # noqa: F401
 
     SQLModel.metadata.create_all(engine)
 
 
 def drop_db() -> None:
-    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit  # noqa: F401
+    from apps.api.src.models import auth, cliente, processo, reclamado, escritorio, vinculo, audit, publicacao  # noqa: F401
 
     SQLModel.metadata.drop_all(engine)
 
@@ -116,6 +117,7 @@ def get_db():
 # ------------------------------------------------------------------
 def create_processo(session, payload, escritorio_id):
     from apps.api.src.models.processo import Processo
+    from apps.api.src.services.historico import ao_gravar_numero
     row = Processo(
         id_cliente=payload.id_cliente,
         id_escritorio=_as_uuid(escritorio_id),
@@ -130,6 +132,7 @@ def create_processo(session, payload, escritorio_id):
     if payload.valor_causa is not None:
         row.valor_causa = Decimal(str(payload.valor_causa))
     session.add(row)
+    ao_gravar_numero(session, row, None)
     session.commit()
     session.refresh(row)
     return row
@@ -259,14 +262,16 @@ def nomes_das_partes(session, escritorio_id, processos):
     }
 
 
-def get_painel(session, escritorio_id, hoje):
+def get_painel(session, escritorio_id, user_id, hoje):
     """Números do Dashboard do escritório (`GET /painel`), só com consultas de
     agregação: nada de carregar listas. Um bloco por chave; cada bloco é uma
     função `_painel_*` que recebe `(session, tenant)` (e `hoje`, a data do
-    escritório, quando depende do dia). Sem Dados Sensíveis."""
+    escritório, quando depende do dia; e `user_id`, quando depende de quem
+    olha). Sem Dados Sensíveis."""
     tenant = _as_uuid(escritorio_id)
     return {
         "totais": _painel_totais(session, tenant),
+        "publicacoes": _painel_publicacoes(session, tenant, user_id),
         "por_status": _painel_por_status(session, tenant),
         "sem_numero": _painel_sem_numero(session, tenant),
         "parados": _painel_parados(session, tenant, hoje),
@@ -275,6 +280,14 @@ def get_painel(session, escritorio_id, hoje):
         "por_area": _painel_por_area(session, tenant),
         "novos_por_mes": _painel_novos_por_mes(session, tenant, hoje),
     }
+
+
+def _painel_publicacoes(session, tenant, user_id):
+    """Publicações Pendentes do escritório e, delas, as que este usuário não abriu."""
+    from apps.api.src.infra.publicacoes import conta_pendentes
+
+    pendentes, nao_lidas = conta_pendentes(session, tenant, user_id)
+    return {"pendentes": pendentes, "nao_lidas": nao_lidas}
 
 
 MESES_NOVOS_POR_MES = 12
@@ -581,16 +594,20 @@ def get_processo(session, processo_id: str):
 
 def update_processo(session, processo_id: str, payload, escritorio_id=None):
     from apps.api.src.models.processo import Processo
+    from apps.api.src.services.historico import ao_gravar_numero
     from uuid import UUID
     try:
         pid = UUID(processo_id)
     except ValueError:
         return None
-    row = session.get(Processo, pid)
+    # Travado e relido: a busca que está gravando Publicações dele termina antes, a próxima
+    # já vê a mudança, e o número comparado é o que está mesmo no banco.
+    row = session.get(Processo, pid, with_for_update=True, populate_existing=True)
     if row is None:
         return None
     if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
         return None
+    numero_anterior = row.numero_processo
     row.id_cliente = payload.id_cliente
     row.id_escritorio = row.id_escritorio  # tenant imutável (ADR-0008)
     row.id_reclamado = payload.id_reclamado
@@ -603,6 +620,7 @@ def update_processo(session, processo_id: str, payload, escritorio_id=None):
     row.observacao = payload.observacao
     row.updated_at = datetime.now().astimezone()
     session.add(row)
+    ao_gravar_numero(session, row, numero_anterior)
     session.commit()
     session.refresh(row)
     return row
@@ -610,16 +628,19 @@ def update_processo(session, processo_id: str, payload, escritorio_id=None):
 
 def delete_processo(session, processo_id: str, escritorio_id=None) -> bool:
     from apps.api.src.models.processo import Processo
+    from apps.api.src.services.historico import ao_excluir_processo
     from uuid import UUID
     try:
         pid = UUID(processo_id)
     except ValueError:
         return False
-    row = session.get(Processo, pid)
+    # Travado: nenhuma busca grava Publicações dele enquanto sai.
+    row = session.get(Processo, pid, with_for_update=True, populate_existing=True)
     if row is None:
         return False
     if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
         return False
+    ao_excluir_processo(session, row)
     session.delete(row)
     session.commit()
     return True
@@ -644,7 +665,8 @@ def create_movimento(session, payload):
 def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=None, data_de=None, data_ate=None, limit=None, offset=None):
     """Página de movimentos do escritório: `(linhas, total)`.
 
-    Cada linha é `(MovimentoProcessual, numero_processo)`. Mais recentes
+    Cada linha é `(MovimentoProcessual, numero_processo, publicacao_cancelada)`; o
+    último é sempre False na Movimentação digitada. Mais recentes
     primeiro por `created_at`, `movimento_id` como desempate (ADR-0012). O
     tenant vem do Processo dono do movimento. Os filtros se somam; `busca`
     casa tipo, descrição ou número do processo.
@@ -654,10 +676,13 @@ def list_movimentos(session, escritorio_id, processo_id=None, busca=None, tipo=N
     from sqlalchemy import or_
 
     from apps.api.src.models.processo import MovimentoProcessual, Processo
+    from apps.api.src.models.publicacao import Publicacao
 
     stmt = (
-        select(MovimentoProcessual, Processo.numero_processo)
+        select(MovimentoProcessual, Processo.numero_processo,
+               Publicacao.cancelada_em.is_not(None).label("publicacao_cancelada"))
         .join(Processo, Processo.processo_id == MovimentoProcessual.processo_id)
+        .outerjoin(Publicacao, Publicacao.publicacao_id == MovimentoProcessual.publicacao_id)
         .where(Processo.id_escritorio == _as_uuid(escritorio_id))
     )
     if processo_id:
@@ -702,16 +727,20 @@ def processo_to_dict(row) -> dict:
 
 
 def movimento_to_dict(row) -> dict:
-    status_val = row.status_novo.value if (row.status_novo and hasattr(row.status_novo, "value")) else str(row.status_novo)
-    status_a_val = row.status_anterior.value if (row.status_anterior and hasattr(row.status_anterior, "value")) else str(row.status_anterior)
+    from apps.api.src.models.processo import StatusProcesso
+
+    def _status(valor):
+        return StatusProcesso(valor).value if valor else None
+
     return {
         "movimento_id": str(row.movimento_id),
         "processo_id": str(row.processo_id),
         "data_movimento": row.data_movimento.isoformat() if row.data_movimento else None,
         "tipo": row.tipo,
         "descricao": row.descricao,
-        "status_anterior": status_a_val,
-        "status_novo": status_val,
+        "status_anterior": _status(row.status_anterior),
+        "status_novo": _status(row.status_novo),
+        "publicacao_id": str(row.publicacao_id) if row.publicacao_id else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

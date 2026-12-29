@@ -12,6 +12,9 @@ import base64
 import hashlib
 os.environ.setdefault("APP_CRYPTO_KEY", base64.b64encode(hashlib.sha256(b"test-crypto-key").digest()).decode())
 
+# Nenhum teste alcança o DJEN de verdade (o domínio .invalid nunca resolve).
+os.environ["DJEN_URL"] = "https://djen.invalid/api/v1"
+
 import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -55,6 +58,33 @@ def _isolated_db(object_store):
         app.dependency_overrides.pop(current_user, None)
         app.dependency_overrides.clear()
         database.engine = original
+
+
+@pytest.fixture
+def relogio(monkeypatch):
+    """Relógio falso (ver `_djen.py`): vale para `calendario.agora()` e `hoje()`."""
+    from apps.api.src.domain import calendario
+    from apps.api.tests._djen import Relogio
+
+    falso = Relogio()
+    monkeypatch.setattr(calendario, "agora", falso.agora)
+    return falso
+
+
+@pytest.fixture
+def djen(relogio):
+    """DJEN de imitação, com o relógio falso."""
+    from apps.api.tests._djen import DjenImitado
+
+    return DjenImitado(relogio)
+
+
+@pytest.fixture
+def worker(djen, relogio):
+    """O worker de busca de verdade, ligado ao DJEN de imitação."""
+    from apps.api.src.worker import Worker
+
+    return Worker(djen.cliente(), esperar=relogio.esperar)
 
 
 def _png_de_logo() -> bytes:

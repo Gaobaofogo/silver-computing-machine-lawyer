@@ -41,7 +41,7 @@ quem não tem Vínculo vai para `/welcome`.
 
 ## Escritório ativo (todas as rotas de negócio)
 
-Vale para `/clientes`, `/reclamados`, `/processos`, `/movimentos`, `/painel` e `/reports`.
+Vale para `/clientes`, `/reclamados`, `/processos`, `/movimentos`, `/publicacoes`, `/painel` e `/reports`.
 O Escritório ativo vem do parâmetro de query `escritorio_id`; sem ele, é o do
 Vínculo mais antigo (ADR-0008, emenda de 2026-12-17). As tabelas por rota abaixo
 repetem este 403 com o mesmo significado.
@@ -150,11 +150,11 @@ qualquer erro abaixo não grava nem um nem outro.
 
 ## Usuários (lista e ações)
 
-Rotas `GET /users`, `PATCH /users/{id}/desativar` e `POST /users/{id}/resetar-senha`
+Rotas `GET /users`, `PATCH /users/{id}/desativar`, `POST /users/{id}/resetar-senha` e `PUT /users/{id}/oabs`
 (só admin; spec `docs/specs/usuarios-e-escritorios-do-admin.md`). O admin vê os
 Users com Vínculo num Escritório que administra (regra única de posse, ver
 Vínculos), mais a si mesmo (ADR-0008 §5, `services/vinculo.py::usuarios_visiveis`).
-`GET /users` devolve só esses; as duas ações conferem a visibilidade antes de
+`GET /users` devolve só esses; as ações conferem a visibilidade antes de
 qualquer outra regra.
 
 | Status | Detail | Quando ocorre | Semântica |
@@ -162,6 +162,12 @@ qualquer outra regra.
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
 | 404 | `usuario nao encontrado` | `id` inexistente, malformado **ou** de um User que o admin não pode ver | Anti-enumeração: User alheio responde como inexistente |
 | 409 | `ultimo admin ativo nao pode ser desativado` | Só em desativar: o User é o último admin ativo | Conflito com o estado atual do recurso |
+| 422 | `OAB inválida: <número>/<UF>` | Só em `/oabs`: a OAB não tem a forma "12345" ou "12345-A" (pontos e zeros à esquerda são aceitos) ou a UF não existe | Requisição semanticamente inválida; nada é gravado |
+| 422 | `OAB repetida: <número>/<UF>` | Só em `/oabs`: a mesma OAB duas vezes para o User, mesmo com grafias diferentes | Requisição semanticamente inválida; nada é gravado |
+| 422 | (validação do Pydantic) | Só em `/oabs`: falta `oab_numero`, `oab_uf` ou `oabs_suplementares` (a rota substitui tudo), número com mais de 20 caracteres ou campo desconhecido | Requisição malformada |
+| 409 | `OAB principal obrigatória para usuário com vínculo de advogado` | Só em `/oabs`: `oab_numero` e `oab_uf` vazios para quem tem Vínculo `advogado`; Vínculos de Escritórios já excluídos não contam | Conflito com o estado atual do recurso; nada é gravado |
+
+Uma OAB que outro User já tem não é erro, e a resposta não o revela.
 
 ## Relatórios (Procuração por Cliente)
 
@@ -262,6 +268,50 @@ ou `status` também é inválido.
 | 400 | `status invalido` | `status` que não é um StatusProcesso nem `ativos` | Requisição malformada |
 | 400 | `id_cliente em formato inválido` / `id_reclamado em formato inválido` | Id de parte fora do formato UUID | Requisição malformada |
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+
+## Publicações
+
+Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET` e `POST /publicacoes/busca`,
+`POST /publicacoes/{id}/tratar`, `POST /publicacoes/{id}/reabrir` e `POST /publicacoes/tratar-em-lote`
+(spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
+respostas (ADR-0017).
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
+| 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada muda nem é marcado como lido | Anti-enumeração |
+| 409 | `A busca de publicações está desligada nesta instalação.` | `POST /publicacoes/busca` sem `DJEN_BUSCA_LIGADA=true` | Conflito com o estado atual |
+| 409 | `Nenhum advogado do escritório tem uma OAB válida cadastrada.` | `POST /publicacoes/busca` sem OAB a buscar | Conflito com o estado atual |
+| 429 | `Uma busca já foi pedida há pouco. Aguarde N minutos para pedir outra.` | `POST /publicacoes/busca` a menos de 15 minutos do último pedido do Escritório, de qualquer usuário; `Retry-After` traz os segundos | Limite de pedidos |
+| 409 | `publicacao ja tratada` | `tratar` numa Publicação já Tratada; autor, data e nota do primeiro ficam | Conflito com o estado atual |
+| 404 | `publicacao nao encontrada` | `tratar-em-lote` por `ids`: algum deles inexistente, fora do formato UUID ou de outro Escritório; nenhuma muda | Anti-enumeração |
+| 409 | `a lista mudou; confira e tente de novo` | `tratar-em-lote` por `filtros`: o total filtrado já não é o `total` enviado; nenhuma muda | Conflito com o estado atual |
+| 422 | (validação do Pydantic) | `tratar-em-lote` sem `ids` nem `filtros` com `total`, com os dois modos juntos, com lista vazia ou mais de 100 `ids`, ou com campo ou filtro desconhecido | Requisição malformada |
+| 422 | (validação do Pydantic) | `limit` ou `offset` negativo ou que não é número | Requisição malformada |
+| 422 | (validação do Pydantic) | Filtro inválido, inclusive vazio: `situacao` fora de `pendentes`, `tratadas`, `canceladas` e `todas`; `nao_lidas` ou `minhas` que não é booleano; data fora do formato ISO; `processo_id` fora do formato UUID | Requisição malformada |
+| 422 | `data_de nao pode ser maior que data_ate` (dentro da validação do Pydantic) | Período invertido | Requisição malformada |
+| 422 | (validação do Pydantic) | `nota` com mais de 2.000 caracteres ou campo desconhecido no corpo de `tratar` | Requisição semanticamente inválida |
+
+`processo_id` de outro Escritório ou inexistente não é erro: a lista vem vazia.
+`tipo`, `tribunal` e `busca` são texto livre e, vazios, não filtram. "Minhas" de quem
+não tem OAB válida também vem vazia; `GET /me` traz `tem_oab_valida`, e a tela explica.
+
+`reabrir` uma Publicação Pendente não é erro: responde 200 e não muda nada. No
+`tratar-em-lote`, as já Tratadas também não são erro: ficam como estão, e `alteradas`
+diz quantas mudaram.
+
+O 409 aparece na página como `Esta publicação já foi marcada como tratada por outra
+pessoa.`, seguido do estado atual. Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
+qualquer outra falha como `Erro ao carregar a publicação.`
+
+`GET /publicacoes/busca` responde 200 em todos os estados da busca no DJEN, inclusive
+quando ela falha: `estado` é `em_dia`, `buscando`, `atrasada`, `sem_oab` ou `desligada`,
+e o erro técnico fica só em `buscas_djen` e nos logs. `busca_em_curso` diz se alguma espera
+a vez ou está rodando, `falhou` se a mais nova de alguma OAB falhou e espera a nova tentativa,
+e `buscar_agora_em` quando o Escritório pode pedir outra (vazio: já pode). Se a própria consulta falha, a tela
+diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
+Recusas de `POST /publicacoes/busca` aparecem como vieram; qualquer outra falha, como
+`Erro ao pedir a busca de publicações.`
 
 ## Dashboard (painel)
 

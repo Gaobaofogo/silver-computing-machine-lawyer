@@ -1,0 +1,370 @@
+"""`GET /publicacoes/busca`: o que a API diz da busca no DJEN (spec publicacoes-djen).
+
+Seam: a rota HTTP com relógio falso. As buscas são feitas pelo worker de verdade contra
+o DJEN de imitação, menos quando o worker é o que está parado.
+"""
+from datetime import datetime
+from uuid import UUID
+
+import httpx
+import pytest
+from sqlmodel import Session, delete, select
+
+from apps.api.src.domain.calendario import FUSO
+from apps.api.src.infra import database
+from apps.api.src.models.audit import LogsAcesso
+from apps.api.src.models.auth import User
+from apps.api.src.models.escritorio import Escritorio
+from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
+from apps.api.tests._djen import buscas, esvazia_fila, semeia_escritorio, semeia_usuario
+from apps.api.tests._publicacoes import entra_como
+
+FALHAS = [httpx.Response(500)] * 3  # as 3 tentativas de um pedido
+
+
+@pytest.fixture(autouse=True)
+def ligada(monkeypatch):
+    monkeypatch.setenv("DJEN_BUSCA_LIGADA", "true")
+
+
+@pytest.fixture
+def escritorio(relogio):
+    """Existe, como seus Vínculos, desde bem antes dos dias dos testes."""
+    relogio.vai_para("2026-12-01 09:00")
+    return semeia_escritorio()
+
+
+def advogado(nome, *escritorios, **campos) -> UUID:
+    user_id = semeia_usuario(*escritorios, **campos)
+    with Session(database.engine) as s:
+        s.get(User, user_id).nome = nome
+        s.commit()
+    return user_id
+
+
+def status(user_id, escritorio_id):
+    r = entra_como(user_id, escritorio_id).get("/publicacoes/busca")
+    assert r.status_code == 200, r.text
+    return r.json()["busca"]
+
+
+def instante(quando: str) -> datetime:
+    return datetime.fromisoformat(quando).replace(tzinfo=FUSO)
+
+
+def em(iso: str) -> str:
+    """Instante da resposta no horário de São Paulo, até o minuto."""
+    return datetime.fromisoformat(iso).astimezone(FUSO).strftime("%Y-%m-%d %H:%M")
+
+
+def busca_feita(alvo: str, quando: str, **campos) -> None:
+    with Session(database.engine) as s:
+        s.add(BuscaDjen(**{
+            "tipo": TipoBusca.OAB, "alvo": alvo, "origem": OrigemBusca.AUTOMATICA,
+            "status": StatusBusca.CONCLUIDA, "created_at": instante(quando),
+            "iniciada_em": instante(quando), "terminada_em": instante(quando),
+            "proxima_tentativa_em": instante(quando), **campos,
+        }))
+        s.commit()
+
+
+# --- Em dia, buscando e atrasada, dos dois lados das 05:00 e das 08:00 -------------
+
+@pytest.mark.parametrize("ultima, agora, estado", [
+    ("2026-12-27 05:06", "2026-12-28 04:59", "em_dia"),
+    ("2026-12-27 05:06", "2026-12-28 05:01", "em_dia"),
+    ("2026-12-27 05:06", "2026-12-28 07:59", "em_dia"),
+    ("2026-12-27 05:06", "2026-12-28 08:00", "atrasada"),
+    ("2026-12-27 05:00", "2026-12-28 07:59", "em_dia"),
+    ("2026-12-27 04:59", "2026-12-28 04:59", "atrasada"),
+    ("2026-12-27 04:59", "2026-12-28 07:59", "atrasada"),
+    ("2026-12-28 04:59", "2026-12-28 08:00", "atrasada"),
+    ("2026-12-28 05:00", "2026-12-28 08:00", "em_dia"),
+    ("2026-12-28 05:06", "2026-12-28 23:59", "em_dia"),
+    ("2026-12-28 05:06", "2026-12-29 07:59", "em_dia"),
+])
+def test_a_ultima_busca_concluida_diz_se_esta_em_dia(relogio, escritorio, ultima, agora, estado):
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", ultima)
+    relogio.vai_para(agora)
+
+    busca = status(ana, escritorio)
+
+    assert busca["estado"] == estado
+    if estado == "em_dia":
+        assert (em(busca["atualizado_em"]), busca["desde"]) == (ultima, None)
+    else:
+        assert (busca["atualizado_em"], em(busca["desde"])) == (None, ultima)
+    assert busca["advogados_afetados"] == []  # é a única OAB: não há o que distinguir
+
+
+def test_worker_que_nunca_rodou_aparece_como_atrasada(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    relogio.vai_para("2026-12-28 08:00")
+
+    busca = status(ana, escritorio)
+
+    assert busca["estado"] == "atrasada"
+    assert em(busca["desde"]) == "2026-12-01 09:00"  # desde que a OAB devia ser buscada
+
+
+@pytest.mark.parametrize("agora, estado", [
+    ("2026-12-28 05:01", "buscando"), ("2026-12-28 07:59", "buscando"), ("2026-12-28 08:00", "atrasada"),
+])
+def test_busca_na_fila_so_e_buscando_ate_as_8(relogio, escritorio, agora, estado):
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-27 05:06")
+    busca_feita("12345/CE", "2026-12-28 05:00", status=StatusBusca.EM_ANDAMENTO, terminada_em=None)
+    relogio.vai_para(agora)
+
+    assert status(ana, escritorio)["estado"] == estado
+
+
+def test_busca_que_falhou_espera_a_nova_tentativa_e_nao_mostra_o_erro(worker, djen, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-27 05:06")
+    relogio.vai_para("2026-12-28 05:00")
+    djen.responde_com(*FALHAS)
+    esvazia_fila(worker)
+
+    r = entra_como(ana, escritorio).get("/publicacoes/busca")
+
+    assert r.json()["busca"]["estado"] == "buscando"
+    assert em(r.json()["busca"]["atualizado_em"]) == "2026-12-27 05:06"
+    assert "500" not in r.text
+    relogio.avanca(30 * 60)
+    esvazia_fila(worker)
+    assert status(ana, escritorio)["estado"] == "em_dia"
+
+
+def test_falha_substituida_por_busca_mais_nova_nao_conta_como_espera(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-27 05:00", status=StatusBusca.FALHOU)
+    busca_feita("12345/CE", "2026-12-28 05:00")
+    relogio.vai_para("2026-12-28 09:00")
+
+    assert status(ana, escritorio)["estado"] == "em_dia"
+
+
+def test_busca_por_numero_de_processo_nao_conta(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-28 05:06")
+    busca_feita("00012345620265070001", "2026-12-28 08:30", tipo=TipoBusca.PROCESSO,
+                status=StatusBusca.PENDENTE, escritorio_id=escritorio)
+    relogio.vai_para("2026-12-28 09:00")
+
+    assert status(ana, escritorio)["estado"] == "em_dia"
+
+
+# --- Várias OABs --------------------------------------------------------------------
+
+def test_a_hora_mostrada_e_a_mais_antiga_das_ultimas_buscas(relogio, escritorio):
+    ana = advogado("Ana", escritorio, oab="1/CE")
+    advogado("Bia", escritorio, oab="2/CE")
+    busca_feita("1/CE", "2026-12-28 05:02")
+    busca_feita("2/CE", "2026-12-27 05:01")
+    busca_feita("2/CE", "2026-12-28 05:09")
+    busca_feita("1/CE", "2026-12-28 05:40")
+    relogio.vai_para("2026-12-28 09:00")
+
+    assert em(status(ana, escritorio)["atualizado_em"]) == "2026-12-28 05:09"
+
+
+def test_quando_so_algumas_atrasam_diz_de_quem_sao(relogio, escritorio):
+    ana = advogado("Ana", escritorio, oab="1/CE")
+    advogado("Caio", escritorio, oab="3/CE")
+    advogado("Bia", escritorio, oab="2.000/CE")
+    busca_feita("1/CE", "2026-12-28 05:02")
+    busca_feita("2000/CE", "2026-12-27 05:02")
+    busca_feita("3/CE", "2026-12-26 05:02")
+    relogio.vai_para("2026-12-28 09:00")
+
+    busca = status(ana, escritorio)
+
+    assert busca["estado"] == "atrasada"
+    assert em(busca["desde"]) == "2026-12-26 05:02"
+    assert busca["advogados_afetados"] == [{"nome": "Bia", "oab": "2000/CE"}, {"nome": "Caio", "oab": "3/CE"}]
+
+
+def test_quando_todas_atrasam_nao_lista_ninguem(relogio, escritorio):
+    ana = advogado("Ana", escritorio, oab="1/CE")
+    advogado("Bia", escritorio, oab="2/CE")
+    relogio.vai_para("2026-12-28 09:00")
+
+    assert status(ana, escritorio)["advogados_afetados"] == []
+
+
+def test_oab_ilegivel_e_apontada_sem_atrasar_as_outras(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    advogado("Rui", escritorio, oab="12x45/CE")
+    busca_feita("12345/CE", "2026-12-28 05:06")
+    relogio.vai_para("2026-12-28 09:00")
+
+    busca = status(ana, escritorio)
+
+    assert busca["estado"] == "em_dia"
+    assert busca["oabs_invalidas"] == [{"nome": "Rui", "oab": "12x45/CE"}]
+
+
+# --- Sem OAB e desligada -------------------------------------------------------------
+
+@pytest.mark.parametrize("agora", ["2026-12-28 04:59", "2026-12-28 07:59", "2026-12-28 08:00"])
+def test_sem_oab_valida_de_advogado_ativo(relogio, escritorio, agora):
+    bia = advogado("Bia", escritorio, oab="1/CE", papel="assistente")
+    advogado("Caio", escritorio, oab="2/CE", ativo=False)
+    advogado("Rui", escritorio, oab="sem número/CE")
+    advogado("Zoe", escritorio, oab=None)
+    relogio.vai_para(agora)
+
+    busca = status(bia, escritorio)
+
+    assert busca["estado"] == "sem_oab"
+    assert busca["oabs_invalidas"] == [{"nome": "Rui", "oab": "sem número/CE"}]
+
+
+@pytest.mark.parametrize("agora", ["2026-12-28 04:59", "2026-12-28 07:59", "2026-12-28 08:00"])
+def test_desligada_nesta_instalacao(monkeypatch, relogio, escritorio, agora):
+    monkeypatch.delenv("DJEN_BUSCA_LIGADA")
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-28 05:06")
+    relogio.vai_para(agora)
+
+    busca = status(ana, escritorio)
+
+    assert (busca["estado"], busca["atualizado_em"]) == ("desligada", None)
+
+
+# --- OAB nova: 3 horas para a primeira busca ------------------------------------------
+
+@pytest.mark.parametrize("agora, estado", [
+    ("2026-12-28 10:00", "buscando"), ("2026-12-28 12:59", "buscando"), ("2026-12-28 13:00", "atrasada"),
+])
+def test_vinculo_novo_tem_3_horas(relogio, escritorio, agora, estado):
+    ana = advogado("Ana", escritorio, oab="1/CE")
+    busca_feita("1/CE", "2026-12-28 05:06")
+    relogio.vai_para("2026-12-28 10:00")
+    advogado("Bia", escritorio, oab="2/CE")
+    relogio.vai_para(agora)
+
+    busca = status(ana, escritorio)
+
+    assert busca["estado"] == estado
+    assert [a["nome"] for a in busca["advogados_afetados"]] == (["Bia"] if estado == "atrasada" else [])
+
+
+@pytest.mark.parametrize("agora, estado", [
+    ("2026-12-28 04:59", "buscando"), ("2026-12-28 07:59", "buscando"), ("2026-12-28 08:00", "atrasada"),
+])
+def test_vinculo_da_madrugada_conta_as_3_horas_desde_as_5(relogio, escritorio, agora, estado):
+    relogio.vai_para("2026-12-28 01:30")
+    ana = advogado("Ana", escritorio)
+    relogio.vai_para(agora)
+
+    assert status(ana, escritorio)["estado"] == estado
+
+
+def test_oab_trocada_conta_as_3_horas_da_busca_pedida(relogio, escritorio):
+    """`PUT /users/{id}/oabs` pede a busca em nome do Escritório; o Vínculo é antigo."""
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-28 10:00", origem=OrigemBusca.OAB_NOVA, escritorio_id=escritorio,
+                status=StatusBusca.PENDENTE, iniciada_em=None, terminada_em=None)
+
+    relogio.vai_para("2026-12-28 12:59")
+    assert status(ana, escritorio)["estado"] == "buscando"
+    relogio.vai_para("2026-12-28 13:00")
+    assert status(ana, escritorio)["estado"] == "atrasada"
+
+
+# --- Isolamento -----------------------------------------------------------------------
+
+def test_nada_do_outro_escritorio_aparece(relogio, escritorio):
+    outro = semeia_escritorio("Outro Teste")
+    ana = advogado("Ana", escritorio)
+    advogado("Bia", outro)  # a mesma OAB
+    advogado("Caio", outro, oab="9/CE")
+    advogado("Rui", outro, oab="x/CE")
+    busca_feita("12345/CE", "2026-12-28 05:06")
+    # Pedidas pelo outro Escritório, uma pronta e uma na fila.
+    pedida = {"origem": OrigemBusca.BUSCAR_AGORA, "escritorio_id": outro}
+    busca_feita("12345/CE", "2026-12-28 14:32", **pedida)
+    busca_feita("12345/CE", "2026-12-28 15:00", status=StatusBusca.PENDENTE, **pedida)
+    relogio.vai_para("2026-12-28 15:01")
+
+    busca = status(ana, escritorio)
+
+    assert (busca["estado"], em(busca["atualizado_em"])) == ("em_dia", "2026-12-28 05:06")
+    assert (busca["advogados_afetados"], busca["oabs_invalidas"]) == ([], [])
+
+
+def test_oab_ja_buscada_por_outro_escritorio_e_buscada_de_novo_para_o_vinculo_novo(
+        worker, djen, relogio, escritorio):
+    """A busca das 05:00 não comparou com os Processos de quem ainda não tinha a OAB."""
+    advogado("Bia", semeia_escritorio("Outro Teste"))
+    relogio.vai_para("2026-12-28 05:00")
+    esvazia_fila(worker)
+    relogio.vai_para("2026-12-28 10:00")
+    ana = advogado("Ana", escritorio)
+
+    assert status(ana, escritorio) == {
+        "estado": "buscando", "atualizado_em": None, "desde": None,
+        "advogados_afetados": [], "oabs_invalidas": [],
+        "busca_em_curso": False, "falhou": False, "buscar_agora_em": None,
+    }
+    esvazia_fila(worker)
+
+    busca = status(ana, escritorio)
+    assert (busca["estado"], em(busca["atualizado_em"])) == ("em_dia", "2026-12-28 10:00")
+    assert djen.oabs_buscadas == ["12345/CE", "12345/CE"]
+
+
+def test_pedido_de_outro_escritorio_nao_cancela_a_nova_tentativa_da_automatica(
+        worker, djen, relogio, escritorio):
+    outro = semeia_escritorio("Outro Teste")
+    ana = advogado("Ana", escritorio)
+    advogado("Bia", outro)
+    relogio.vai_para("2026-12-28 05:00")
+    djen.responde_com(*FALHAS)
+    esvazia_fila(worker)
+    busca_feita("12345/CE", "2026-12-28 05:10", origem=OrigemBusca.BUSCAR_AGORA, escritorio_id=outro)
+    relogio.vai_para("2026-12-28 05:40")
+    esvazia_fila(worker)
+
+    assert [b.status for b in buscas()] == [StatusBusca.CONCLUIDA] * 2
+    assert em(status(ana, escritorio)["atualizado_em"]) == "2026-12-28 05:40"
+
+
+def test_vinculo_de_escritorio_excluido_nao_conta(relogio, escritorio):
+    excluido = semeia_escritorio("Excluído Teste")
+    ana = advogado("Ana", excluido)
+    with Session(database.engine) as s:
+        s.exec(delete(Escritorio).where(Escritorio.escritorio_id == excluido))
+        s.commit()
+    relogio.vai_para("2026-12-28 09:00")
+
+    assert status(ana, excluido)["estado"] == "sem_oab"
+
+
+# --- Acesso ---------------------------------------------------------------------------
+
+def test_sem_vinculo_403_e_assistente_ve(relogio, escritorio):
+    bia = advogado("Bia", escritorio, papel="assistente")
+    r = entra_como(bia, None).get("/publicacoes/busca")
+    assert (r.status_code, r.json()["detail"]) == (403, "sem vínculo com o escritório")
+    assert entra_como(bia, escritorio, role="assistente").get("/publicacoes/busca").status_code == 200
+
+
+def test_consulta_entra_no_log_de_acesso(relogio, escritorio):
+    status(advogado("Ana", escritorio), escritorio)
+    with Session(database.engine) as s:
+        assert [log.path for log in s.exec(select(LogsAcesso)).all()] == ["/publicacoes/busca"]
+
+
+def test_compose_passa_a_mesma_chave_para_a_api_e_o_worker():
+    from pathlib import Path
+
+    import yaml
+
+    servicos = yaml.safe_load(
+        (Path(__file__).parents[3] / "docker-compose.yml").read_text())["services"]
+    chaves = {servicos[nome]["environment"].get("DJEN_BUSCA_LIGADA") for nome in ("api", "worker")}
+    assert chaves == {"${DJEN_BUSCA_LIGADA:-false}"}

@@ -8,11 +8,12 @@ from sqlalchemy import engine_from_config, pool
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from apps.api.src.models.auth import User  # noqa: E402
+from apps.api.src.models.auth import OabSuplementar, User  # noqa: E402
 from apps.api.src.models.audit import LogsAcesso  # noqa: E402
 from apps.api.src.models.cliente import Cliente  # noqa: E402
 from apps.api.src.models.escritorio import Escritorio  # noqa: E402
 from apps.api.src.models.processo import MovimentoProcessual, Processo  # noqa: E402
+from apps.api.src.models.publicacao import BuscaDjen, Publicacao, PublicacaoLeitura  # noqa: E402
 from apps.api.src.models.reclamado import Reclamado  # noqa: E402
 from apps.api.src.models.vinculo import VinculoEscritorio  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402

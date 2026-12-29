@@ -5,7 +5,9 @@ Comandos:
   create-admin   Cria/atualiza o primeiro usuário admin via env ADMIN_LOGIN/ADMIN_PASSWORD
                  e cria/associa o Escritório "Escritório Principal".
   link-user      Vincula um User (pelo login) a um Escritório, com as mesmas regras da API
-                 (OAB para advogado, sem Vínculo repetido). Recupera quem ficou sem Vínculo."""
+                 (OAB para advogado, sem Vínculo repetido). Recupera quem ficou sem Vínculo.
+  search-djen    Busca uma OAB uma vez no DJEN de verdade e mostra só contagens e tempos.
+                 Não usa o banco e não grava nada."""
 import argparse
 import os
 import sys
@@ -156,6 +158,33 @@ def cmd_link_user(args):
     return 0
 
 
+def cmd_search_djen(args, client=None):
+    from apps.api.src.domain import calendario
+    from apps.api.src.domain.oab import OabNormal
+    from apps.api.src.services.djen import DjenClient, FalhaDjen
+    from apps.api.src.services.publicacao import JANELA
+
+    oab = OabNormal.ler(args.oab, args.uf)
+    if oab is None:
+        print("OAB invalida: use o número, com a letra se houver (12345 ou 12345-A), e a UF")
+        return 1
+    client = client or DjenClient()
+    hoje = calendario.hoje()
+    total = 0
+    for i, grafia in enumerate(oab.grafias, start=1):
+        print(f"Grafia {i} de {len(oab.grafias)}, últimos {JANELA.days} dias:")
+        try:
+            for n, pagina in enumerate(
+                    client.paginas_da_oab(grafia, oab.uf, hoje - JANELA, hoje), start=1):
+                print(f"  página {n}: {pagina.itens} resultados em {pagina.duracao:.1f} s")
+                total += pagina.itens
+        except FalhaDjen as falha:
+            print(f"  falhou: {falha}")
+            return 1
+    print(f"Total: {total} resultados. Nada foi gravado.")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(prog="manage.py", description="Utilitário administrativo")
     sub = parser.add_subparsers(dest="command")
@@ -164,12 +193,17 @@ def main():
     link_user.add_argument("--login", required=True, help="login do User")
     link_user.add_argument("--escritorio", required=True, metavar="ESCRITORIO_ID", help="id do Escritório")
     link_user.add_argument("--papel", required=True, choices=["advogado", "assistente"])
+    search_djen = sub.add_parser("search-djen", help="Busca uma OAB uma vez no DJEN real; não grava nada")
+    search_djen.add_argument("--oab", required=True, help="número, com a letra se houver: 12345 ou 12345-A")
+    search_djen.add_argument("--uf", required=True, help="UF da seccional")
 
     args = parser.parse_args()
     if args.command == "create-admin":
         sys.exit(cmd_create_admin(args))
     elif args.command == "link-user":
         sys.exit(cmd_link_user(args))
+    elif args.command == "search-djen":
+        sys.exit(cmd_search_djen(args))
     else:
         parser.print_help()
         sys.exit(0)

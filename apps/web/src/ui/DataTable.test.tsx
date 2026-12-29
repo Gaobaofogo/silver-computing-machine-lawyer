@@ -54,6 +54,12 @@ describe('DataTable', () => {
     expect(onRowClick).toHaveBeenCalledTimes(2);
   });
 
+  test('isEmphasized põe só aquelas linhas em negrito', () => {
+    renderTable({ isEmphasized: (r) => r.id === 'r2' });
+    expect(screen.getByText('Bruno Reis').closest('tr')).toHaveClass('font-semibold');
+    expect(screen.getByText('Ana Lima').closest('tr')).not.toHaveClass('font-semibold');
+  });
+
   test('enquanto carrega mostra skeleton e não mostra linhas nem vazio', () => {
     renderTable({ isLoading: true, rows: [] });
     expect(screen.getAllByTestId('skeleton').length).toBeGreaterThan(0);
@@ -88,5 +94,63 @@ describe('DataTable', () => {
     expect(screen.getByRole('button', { name: 'Página anterior' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Próxima página' })).toBeDisabled();
     expect(screen.getByRole('navigation', { name: 'Paginação' })).toHaveTextContent('1 registro');
+  });
+});
+
+describe('DataTable com seleção', () => {
+  const Selecionavel: React.FC<{ onRowClick?: (r: Row) => void; disabled?: boolean; rows?: Row[] }> = ({ rows = ROWS, disabled, onRowClick }) => {
+    const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
+    return (
+      <DataTable<Row>
+        ariaLabel="Pessoas" columns={COLUMNS} rows={rows} rowKey={(r) => r.id} onRowClick={onRowClick}
+        emptyState={<EmptyState title="Nenhuma pessoa encontrada." />}
+        selection={{ selected, onChange: setSelected, rowLabel: (r) => `Selecionar ${r.nome}`, disabled }}
+      />
+    );
+  };
+  const caixa = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+  const PAGINA = 'Selecionar todas as linhas da página';
+
+  test('sem a prop, não há caixas', () => {
+    renderTable();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  test('a caixa da página marca todas, fica mista com algumas e desmarca todas', () => {
+    render(<Selecionavel />);
+    fireEvent.click(caixa('Selecionar Ana Lima'));
+    expect(caixa('Selecionar Ana Lima')).toBeChecked();
+    expect(caixa('Selecionar Bruno Reis')).not.toBeChecked();
+    expect(caixa(PAGINA)).toBePartiallyChecked();
+
+    fireEvent.click(caixa(PAGINA));
+    expect(caixa('Selecionar Bruno Reis')).toBeChecked();
+    expect(caixa(PAGINA)).toBeChecked();
+    expect(caixa(PAGINA)).not.toBePartiallyChecked();
+
+    fireEvent.click(caixa(PAGINA));
+    expect(caixa('Selecionar Ana Lima')).not.toBeChecked();
+    expect(caixa(PAGINA)).not.toBeChecked();
+  });
+
+  test('marcar, clicar em volta da caixa ou teclar nela não abre a linha', () => {
+    const onRowClick = vi.fn();
+    render(<Selecionavel onRowClick={onRowClick} />);
+    const ana = caixa('Selecionar Ana Lima');
+    fireEvent.click(ana);
+    fireEvent.click(ana.closest('td')!);
+    fireEvent.keyDown(ana, { key: 'Enter' });
+    expect(onRowClick).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Ana Lima'));
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+  });
+
+  test('desabilitada ou sem linhas, não dá para marcar', () => {
+    const { rerender } = render(<Selecionavel disabled />);
+    screen.getAllByRole('checkbox').forEach((c) => expect(c).toBeDisabled());
+    rerender(<Selecionavel rows={[]} />);
+    expect(caixa(PAGINA)).toBeDisabled();
+    expect(caixa(PAGINA)).not.toBeChecked();
+    expect(screen.getByText('Nenhuma pessoa encontrada.').closest('td')).toHaveAttribute('colspan', '3');
   });
 });

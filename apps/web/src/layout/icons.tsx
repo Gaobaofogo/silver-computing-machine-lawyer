@@ -35,6 +35,14 @@ export const FolderIcon: React.FC<IconProps> = (p) => (
   </Svg>
 );
 
+export const NewspaperIcon: React.FC<IconProps> = (p) => (
+  <Svg {...p}>
+    <path d="M4 5h13v14H6a2 2 0 0 1-2-2z" />
+    <path d="M17 9h3v8a2 2 0 0 1-2 2h-1" />
+    <path d="M8 9h5M8 12h5M8 15h5" />
+  </Svg>
+);
+
 export const UserIcon: React.FC<IconProps> = (p) => (
   <Svg {...p}>
     <circle cx="12" cy="8" r="4" />

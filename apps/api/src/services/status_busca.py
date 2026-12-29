@@ -1,0 +1,133 @@
+"""Status da busca no DJEN para um Escritório (spec publicacoes-djen, "Search status").
+
+Calculado de `buscas_djen` e do relógio, nunca de um aviso do worker: um worker parado
+também aparece. Nada aqui depende de outro Escritório: a busca que ele pediu não conta,
+mesmo quando a OAB é a mesma.
+"""
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from datetime import datetime, time, timedelta
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import func, or_
+from sqlmodel import Session, select
+
+from apps.api.src.domain import calendario
+from apps.api.src.models.publicacao import BuscaDjen, StatusBusca, TipoBusca
+from apps.api.src.services.buscar_agora import disponivel_em
+from apps.api.src.services.djen import busca_ligada
+from apps.api.src.services.publicacao import OabDeAdvogado, desde_por_oab, oabs_dos_advogados
+
+HORA_DA_BUSCA = time(5, 0)  # quando o worker cria as buscas do dia
+PRAZO = timedelta(hours=3)  # para terminar as do dia, ou a primeira de uma OAB nova
+
+
+@dataclass(frozen=True)
+class StatusDaBusca:
+    estado: Literal["em_dia", "buscando", "atrasada", "sem_oab", "desligada"]
+    # A mais antiga das últimas buscas concluídas; None se falta a de alguma OAB.
+    atualizado_em: datetime | None = None
+    desde: datetime | None = None  # atrasada: desde quando não funciona
+    advogados_afetados: list[OabDeAdvogado] = field(default_factory=list)  # vazia se forem todos
+    oabs_invalidas: list[OabDeAdvogado] = field(default_factory=list)
+    # Em qualquer estado com OAB: uma busca espera a vez ou está rodando. A que falhou e
+    # espera a nova tentativa não conta aqui, e sim em `falhou`.
+    busca_em_curso: bool = False
+    falhou: bool = False  # a busca mais nova de alguma OAB
+    buscar_agora_em: datetime | None = None  # quando dá para pedir outra; None: já dá
+
+
+def status_da_busca(session: Session, escritorio_id: UUID) -> StatusDaBusca:
+    if not busca_ligada():
+        return StatusDaBusca("desligada")
+    return replace(_estado(session, escritorio_id),
+                   buscar_agora_em=disponivel_em(session, escritorio_id))
+
+
+def _estado(session: Session, escritorio_id: UUID) -> StatusDaBusca:
+    cadastradas = oabs_dos_advogados(session, escritorio_id)
+    invalidas = [item for item in cadastradas if item.oab is None]
+    oabs = {oab: escritorios[escritorio_id] for oab, escritorios in desde_por_oab(cadastradas).items()}
+    if not oabs:
+        return StatusDaBusca("sem_oab", oabs_invalidas=invalidas)
+
+    agora = calendario.agora()
+    limite = _limite(agora)
+    ultimas = {oab: _ultima_concluida(session, escritorio_id, str(oab), desde)
+               for oab, desde in oabs.items()}
+    atrasadas = {
+        oab: ultimas[oab] or desde for oab, desde in oabs.items()
+        if (ultimas[oab] is None or ultimas[oab] < limite) and agora >= _prazo_da_primeira(desde)
+    }
+    em_curso = any(_em_curso(session, escritorio_id, str(oab)) for oab in oabs)
+    falhou = any(_falhou(session, escritorio_id, str(oab)) for oab in oabs)
+    if atrasadas:
+        afetados = [item for item in cadastradas if item.oab in atrasadas]
+        return StatusDaBusca(
+            "atrasada", desde=min(atrasadas.values()), oabs_invalidas=invalidas,
+            busca_em_curso=em_curso, falhou=falhou,
+            advogados_afetados=afetados if len(atrasadas) < len(oabs) else [])
+    falta_alguma = None in ultimas.values()
+    return StatusDaBusca(
+        "buscando" if falta_alguma or em_curso or falhou else "em_dia",
+        oabs_invalidas=invalidas, busca_em_curso=em_curso, falhou=falhou,
+        atualizado_em=None if falta_alguma else min(ultimas.values()))
+
+
+def _prazo_da_primeira(desde: datetime) -> datetime:
+    """Até quando a primeira busca de uma OAB nova pode terminar. Antes das 05:00 o worker
+    não cria nenhuma, e as 3 horas só contam a partir daí."""
+    desde = desde.astimezone(calendario.FUSO)
+    return max(desde, datetime.combine(desde.date(), HORA_DA_BUSCA, calendario.FUSO)) + PRAZO
+
+
+def _limite(agora: datetime) -> datetime:
+    """A última busca precisa ter terminado depois disto: 05:00 de hoje, ou de ontem
+    enquanto a de hoje ainda está no prazo."""
+    hoje = datetime.combine(agora.date(), HORA_DA_BUSCA, calendario.FUSO)
+    return hoje if agora >= hoje + PRAZO else hoje - timedelta(days=1)
+
+
+def _buscas_da_oab(alvo: str, escritorio_id: UUID):
+    """Condições das buscas da OAB que contam para o Escritório: as automáticas e as dele."""
+    return (BuscaDjen.tipo == TipoBusca.OAB, BuscaDjen.alvo == alvo,
+            or_(BuscaDjen.escritorio_id.is_(None), BuscaDjen.escritorio_id == escritorio_id))
+
+
+def _ultima_concluida(session: Session, escritorio_id: UUID, alvo: str, desde: datetime) -> datetime | None:
+    """A que começou antes de `desde` não olhou os Processos deste Escritório."""
+    return session.exec(select(func.max(BuscaDjen.terminada_em)).where(
+        *_buscas_da_oab(alvo, escritorio_id),
+        BuscaDjen.status == StatusBusca.CONCLUIDA, BuscaDjen.iniciada_em >= desde)).one()
+
+
+def _em_curso(session: Session, escritorio_id: UUID, alvo: str) -> bool:
+    return session.exec(select(BuscaDjen.busca_id).where(
+        *_buscas_da_oab(alvo, escritorio_id),
+        BuscaDjen.status.in_([StatusBusca.PENDENTE, StatusBusca.EM_ANDAMENTO]),
+    ).limit(1)).first() is not None
+
+
+def _falhou(session: Session, escritorio_id: UUID, alvo: str) -> bool:
+    """Se a busca mais nova falhou e espera a nova tentativa. As mais antigas foram substituídas."""
+    return session.exec(
+        select(BuscaDjen.status).where(*_buscas_da_oab(alvo, escritorio_id))
+        .order_by(BuscaDjen.created_at.desc()).limit(1)).first() == StatusBusca.FALHOU
+
+
+def status_da_busca_to_dict(status: StatusDaBusca) -> dict:
+    return {
+        "estado": status.estado,
+        "atualizado_em": status.atualizado_em.isoformat() if status.atualizado_em else None,
+        "desde": status.desde.isoformat() if status.desde else None,
+        "advogados_afetados": _nomeadas(status.advogados_afetados),
+        "oabs_invalidas": _nomeadas(status.oabs_invalidas),
+        "busca_em_curso": status.busca_em_curso,
+        "falhou": status.falhou,
+        "buscar_agora_em": status.buscar_agora_em.isoformat() if status.buscar_agora_em else None,
+    }
+
+
+def _nomeadas(oabs: Iterable[OabDeAdvogado]) -> list[dict]:
+    return [{"nome": item.nome, "oab": str(item.oab or item.informada)} for item in oabs]

@@ -1,6 +1,7 @@
 import dataclasses
 import logging
 from datetime import date, datetime, timezone
+from typing import Annotated
 
 import os
 import secrets
@@ -29,6 +30,7 @@ from apps.api.src.schemas.documento_escritorio import ContratadoForaDoContrato, 
 from apps.api.src.models.escritorio import DocumentoEscritorio, Escritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
+from apps.api.src.schemas.publicacao import TratarEmLote, TratarPublicacao
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
@@ -46,6 +48,12 @@ from apps.api.src.infra.database import (
     list_logs_acesso, log_acesso_to_dict,
     get_painel,
 )
+from apps.api.src.infra.publicacoes import (
+    create_leitura, get_proxima_pendente_id, get_publicacao,
+    list_publicacoes, oabs_do_usuario, publicacao_item_to_dict, publicacao_to_dict, reabrir_publicacao,
+    tratar_publicacao,
+)
+from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
 from apps.api.src.auth.dependencies import (
@@ -59,11 +67,16 @@ from apps.api.src.services.auth import (
     decode_token, encode_token, get_user_by_login, hash_password, verify_password,
     password_policy, create_user,
 )
-from apps.api.src.schemas.user import UserCreate, UserCriadoOut, UserOut
+from apps.api.src.schemas.user import OabDoUsuario, OabsUpdate, UserCreate, UserCriadoOut, UserOut
 from apps.api.src.services.usuario import (
     EscritorioObrigatorio, LoginJaExiste, PapelAdminNaoPermitido, SenhaFraca,
     create_user_with_vinculo,
 )
+from apps.api.src.services.oabs_do_usuario import OabPrincipalObrigatoria, OabRecusada, edita_oabs
+from apps.api.src.services.publicacao import oabs_suplementares
+from apps.api.src.services.buscar_agora import BuscaIndisponivel, PedidoRecente, pede_busca
+from apps.api.src.services.tratar_em_lote import ListaMudou, PublicacaoNaoEncontrada, trata_em_lote
+from apps.api.src.services.status_busca import status_da_busca, status_da_busca_to_dict
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
     VinculoJaExiste, VinculoNaoEncontrado, admin_administra_escritorio, check_responsavel,
@@ -369,6 +382,13 @@ def listar_reclamados(
 
 
 # Rotas Processo — tenant resolve do vínculo do usuário logado
+def _processo_com_historico(db: Session, row) -> dict:
+    """Um Processo só, com o estado da busca do seu histórico no DJEN."""
+    from apps.api.src.services.historico import estado_do_historico
+    return {**processo_to_dict(row), "id": row.processo_id,
+            "busca_historico": estado_do_historico(db, row)}
+
+
 @app.post("/processos", status_code=201, dependencies=[Depends(require_vinculo())])
 def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = Depends(get_db)):
     if p.valor_causa is not None and not can_alter_valor_causa(user["role"]):
@@ -380,7 +400,7 @@ def criar_processo(p: ProcessoSchema, user=Depends(current_user), db: Session = 
     if reclamado is None or not _tenant_matches(reclamado.escritorio_id, user):
         raise HTTPException(status_code=422, detail="reclamado não encontrado no escritório")
     row = create_processo(db, p, user["escritorio_id"])
-    return {"status": "criado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
+    return {"status": "criado", "processo": _processo_com_historico(db, row)}
 
 def _filtros_de_processos(
     area, rito, data_autuacao_de, data_autuacao_ate, id_cliente, id_reclamado,
@@ -471,7 +491,7 @@ def consultar_processo(id: str, user=Depends(current_user), db: Session = Depend
         raise HTTPException(status_code=404, detail="processo nao encontrado")
     if not _tenant_matches(row.id_escritorio, user):
         raise HTTPException(status_code=404, detail="processo nao encontrado")
-    return {"status": "consultado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
+    return {"status": "consultado", "processo": _processo_com_historico(db, row)}
 
 @app.put("/processos/{id}", dependencies=[Depends(require_vinculo())])
 def atualizar_processo(id: str, p: ProcessoSchema, request: Request, user=Depends(current_user), db: Session = Depends(get_db)):
@@ -486,7 +506,7 @@ def atualizar_processo(id: str, p: ProcessoSchema, request: Request, user=Depend
         raise HTTPException(status_code=404, detail="processo nao encontrado")
     if valor_alterado:
         _log_operacao_sensivel(db, request, user, "PUT_VALOR_CAUSA")
-    return {"status": "atualizado", "processo": {**processo_to_dict(row), "id": row.processo_id}}
+    return {"status": "atualizado", "processo": _processo_com_historico(db, row)}
 
 
 def _log_operacao_sensivel(db: Session, request: Request, user: dict, op: str):
@@ -569,15 +589,101 @@ def listar_movimentos(
         limit=page.limit,
         offset=page.offset,
     )
-    movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
+    movimentos = [
+        {**movimento_to_dict(m), "numero_processo": numero, "publicacao_cancelada": cancelada}
+        for m, numero, cancelada in rows
+    ]
     return {"status": "listado", "movimentos": movimentos, "total": total}
+
+# Rotas Publicação (spec publicacoes-djen) — advogado e assistente veem o mesmo, teor
+# inclusive (ADR-0017). Rotas de caminho fixo vêm antes de `/publicacoes/{id}`.
+def _filtros_de_publicacoes(filtros: Annotated[FiltrosPublicacoes, Query()]) -> FiltrosPublicacoes:
+    """Dependência própria: o FastAPI só abre o modelo em parâmetros se ele for o único da função."""
+    return filtros
+
+@app.get("/publicacoes", dependencies=[Depends(require_vinculo())])
+def listar_publicacoes(
+    filtros: FiltrosPublicacoes = Depends(_filtros_de_publicacoes),
+    page: Pagination = Depends(pagination), user=Depends(current_user), db: Session = Depends(get_db),
+):
+    """Publicações do Escritório ativo que passam pelos filtros (sem `situacao`, as pendentes), mais novas primeiro pela data de
+    disponibilização e paginadas (`pagination`). Só um trecho do teor."""
+    rows, total = list_publicacoes(
+        db, user["escritorio_id"], user["user_id"], filtros, limit=page.limit, offset=page.offset,
+    )
+    return {"status": "listado", "publicacoes": [publicacao_item_to_dict(r) for r in rows], "total": total}
+
+@app.get("/publicacoes/busca", dependencies=[Depends(require_vinculo())])
+def consultar_busca(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Se a busca no DJEN está em dia para o Escritório ativo; sem detalhes técnicos do erro."""
+    status = status_da_busca(db, UUID(user["escritorio_id"]))
+    return {"status": "ok", "busca": status_da_busca_to_dict(status)}
+
+@app.post("/publicacoes/busca", status_code=202, dependencies=[Depends(require_vinculo())])
+def buscar_agora(user=Depends(current_user), db: Session = Depends(get_db)):
+    """Pede uma busca das OABs do Escritório ativo; quem a faz é o worker."""
+    try:
+        pede_busca(db, UUID(user["escritorio_id"]))
+    except BuscaIndisponivel as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PedidoRecente as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(exc.segundos)})
+    return {"status": "pedida"}
+
+@app.post("/publicacoes/tratar-em-lote", dependencies=[Depends(require_vinculo())])
+def tratar_em_lote(payload: TratarEmLote, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Marca várias Publicações como tratadas, por ids ou pelos filtros da lista: tudo ou nada."""
+    try:
+        alteradas = trata_em_lote(db, user["escritorio_id"], user["user_id"], payload)
+    except PublicacaoNaoEncontrada:
+        raise HTTPException(status_code=404, detail="publicacao nao encontrada")
+    except ListaMudou:
+        raise HTTPException(status_code=409, detail="a lista mudou; confira e tente de novo")
+    return {"status": "tratadas", "alteradas": alteradas}
+
+def _publicacao_ou_404(db: Session, id: str, user: dict, trava: bool = False):
+    achada = get_publicacao(db, id, user["escritorio_id"], trava=trava)
+    if achada is None:
+        raise HTTPException(status_code=404, detail="publicacao nao encontrada")
+    return achada
+
+def _publicacao_completa(db: Session, id: str, user: dict, trava: bool = False) -> dict:
+    """A Publicação como a página a mostra, com a próxima pendente da lista."""
+    achada = _publicacao_ou_404(db, id, user, trava)
+    return publicacao_to_dict(*achada, get_proxima_pendente_id(db, achada[0], user["escritorio_id"]))
+
+@app.get("/publicacoes/{id}", dependencies=[Depends(require_vinculo())])
+def consultar_publicacao(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """A Publicação inteira, menos o texto original. Marca-a como lida para quem pediu."""
+    publicacao = _publicacao_completa(db, id, user, trava=True)
+    create_leitura(db, UUID(publicacao["publicacao_id"]), user["user_id"])
+    return {"status": "consultado", "publicacao": publicacao}
+
+@app.post("/publicacoes/{id}/tratar", dependencies=[Depends(require_vinculo())])
+def tratar_publicacao_rota(
+    id: str, payload: TratarPublicacao | None = None,
+    user=Depends(current_user), db: Session = Depends(get_db),
+):
+    """Marca a Publicação como tratada para todo o Escritório, com nota opcional."""
+    publicacao, *_ = _publicacao_ou_404(db, id, user)
+    nota = payload.nota if payload else None
+    if not tratar_publicacao(db, publicacao.publicacao_id, user["user_id"], nota):
+        raise HTTPException(status_code=409, detail="publicacao ja tratada")
+    return {"status": "tratada", "publicacao": _publicacao_completa(db, id, user)}
+
+@app.post("/publicacoes/{id}/reabrir", dependencies=[Depends(require_vinculo())])
+def reabrir_publicacao_rota(id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Volta a Publicação a pendente, sem autor, data e nota."""
+    publicacao, *_ = _publicacao_ou_404(db, id, user)
+    reabrir_publicacao(db, publicacao.publicacao_id)
+    return {"status": "reaberta", "publicacao": _publicacao_completa(db, id, user)}
 
 @app.get("/painel", dependencies=[Depends(require_vinculo())])
 def painel(user=Depends(current_user), db: Session = Depends(get_db)):
     """Números do Dashboard do Escritório ativo (spec dashboard-visao-do-escritorio).
 
     Uma requisição só, com agregações no banco; nunca devolve Dados Sensíveis."""
-    numeros = get_painel(db, user["escritorio_id"], calendario.hoje())
+    numeros = get_painel(db, user["escritorio_id"], user["user_id"], calendario.hoje())
     if user["role"] == "assistente":
         numeros.pop("valor_ativo", None)
     return {"status": "ok", **numeros}
@@ -834,6 +940,7 @@ def me(request: Request, db: Session = Depends(get_db)):
         "nome": payload["nome"],
         "role": payload["role"],
         "escritorio_id": escritorio_id,
+        "tem_oab_valida": bool(oabs_do_usuario(db, u.user_id)),
     }
 
 @app.post("/users", status_code=201, response_model=UserCriadoOut,
@@ -858,10 +965,14 @@ def criar_usuario(payload: UserCreate, admin_id: UUID = Depends(current_admin_id
 def listar_usuarios(admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db)):
     """Só os Users que o admin pode ver (`services/vinculo.py::usuarios_visiveis`)."""
     rows = list_usuarios_visiveis(db, admin_id)
-    return {"users": [
-        UserOut(user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo, oab_numero=row.oab_numero, oab_uf=row.oab_uf).model_dump()
-        for row in rows
-    ]}
+    extras = oabs_suplementares(db, [row.user_id for row in rows])
+    return {"users": [_user_com_oabs(row, extras.get(row.user_id, [])).model_dump() for row in rows]}
+
+def _user_com_oabs(row: _UserModel, suplementares) -> UserOut:
+    return UserOut(
+        user_id=row.user_id, login=row.login, nome=row.nome, role=row.role.value, ativo=row.ativo,
+        oab_numero=row.oab_numero, oab_uf=row.oab_uf,
+        oabs_suplementares=[OabDoUsuario.model_validate(oab) for oab in suplementares])
 
 def _usuario_visivel(
     id: str, admin_id: UUID = Depends(current_admin_id), db: Session = Depends(get_db),
@@ -875,6 +986,18 @@ def _usuario_visivel(
     if row is None:
         raise HTTPException(status_code=404, detail="usuario nao encontrado")
     return row
+
+
+@app.put("/users/{id}/oabs", dependencies=[Depends(require_role("admin"))])
+def editar_oabs(payload: OabsUpdate, row: _UserModel = Depends(_usuario_visivel), db: Session = Depends(get_db)):
+    """Substitui a OAB principal e as suplementares (regras em `services/oabs_do_usuario.py`)."""
+    try:
+        edita_oabs(db, row, payload)
+    except OabRecusada as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except OabPrincipalObrigatoria as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return _user_com_oabs(row, oabs_suplementares(db, [row.user_id]).get(row.user_id, [])).model_dump()
 
 
 def _gerar_senha_temporaria() -> str:

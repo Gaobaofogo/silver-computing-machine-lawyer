@@ -316,6 +316,7 @@ classDiagram
             +descricao: String <2..2000> [0..1]
             +statusAnterior: StatusProcesso [0..1]
             +statusNovo: StatusProcesso [0..1]
+            +publicacaoId: UUID [0..1]
             +createdAt: DateTime
             +updatedAt: DateTime
         }
@@ -427,6 +428,7 @@ stateDiagram-v2
 | `descricao` | String | 0..1 | 2..2000 | Descrição detalhada da movimentação. |
 | `statusAnterior` | StatusProcesso | 0..1 | — | Status antes da movimentação (para auditoria). |
 | `statusNovo` | StatusProcesso | 0..1 | — | Status após a movimentação. |
+| `publicacaoId` | UUID | 0..1 | único | Publicação que gerou esta Movimentação do DJEN; vazio quando ela foi digitada. |
 | `createdAt` | DateTime | 1 | — | Timestamp de criação. |
 | `updatedAt` | DateTime | 1 | — | Timestamp de atualização. |
 
@@ -446,7 +448,7 @@ stateDiagram-v2
 
 **Pendente**: Publicação que ainda não é Tratada, tenha sido Lida ou não.
 
-**Publicação cancelada**: Publicação que o tribunal cancelou depois de disponibilizar. Continua visível, com o motivo e o teor original, e volta a ser Pendente se já estava Tratada.
+**Publicação cancelada**: Publicação que o tribunal cancelou depois de disponibilizar. Continua visível, com o motivo e o teor original, e volta a ser Pendente, e não Lida para todos, se já estava no sistema. A que já chega cancelada entra Tratada e não gera Movimentação.
 
 **Histórico**: Publicações de mais de 30 dias trazidas quando um Processo é cadastrado ou recebe seu número CNJ. Chegam já Tratadas, não contam como não lidas e não geram Movimentação.
 

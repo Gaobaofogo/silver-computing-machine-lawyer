@@ -1,0 +1,264 @@
+"""Worker de busca no DJEN (ADR-0016): `python -m apps.api.src.worker`.
+
+O único processo que fala com o DJEN. A cada ciclo, depois das 05:00
+(America/Sao_Paulo), cria a busca automática de cada OAB que ainda não tem a de hoje,
+e executa a próxima busca de `buscas_djen` cuja hora chegou; as pedidas por alguém vão
+antes das automáticas. A que falha volta em 30
+minutos, até dar certo ou haver outra mais nova da mesma OAB, automática ou pedida pelo
+mesmo Escritório. A busca pelo número traz o histórico só do Processo que a pediu.
+
+Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
+vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
+
+Os logs têm só contagens, durações e tipos de erro: nunca teor, nomes, OABs ou números
+de processo. Resultados de casos não cadastrados não são gravados, contados nem
+registrados.
+"""
+from collections.abc import Callable, Iterator
+from datetime import date, datetime, timedelta, timezone
+import logging
+import signal
+import sys
+from time import sleep
+from traceback import extract_tb
+from uuid import UUID
+
+from sqlalchemy import Connection, and_, exists, or_, text
+from sqlalchemy.orm import aliased
+from sqlmodel import Session, select
+
+from apps.api.src.domain import calendario
+from apps.api.src.domain.oab import OabNormal
+from apps.api.src.infra import database
+from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
+from apps.api.src.services.djen import DjenClient, FalhaDjen, busca_ligada
+from apps.api.src.services.publicacao import (
+    JANELA, desde_por_oab, oab_ainda_buscada, oabs_dos_advogados, processo_do_historico, processos_da_oab,
+    salva_resultados,
+)
+from apps.api.src.services.status_busca import HORA_DA_BUSCA
+
+logger = logging.getLogger(__name__)
+
+PAUSA_ENTRE_CICLOS = 10.0
+NOVA_TENTATIVA = timedelta(minutes=30)
+# Número arbitrário e fixo: a trava é a mesma para todo worker do mesmo banco.
+CHAVE_DA_TRAVA = 7_016_016
+
+
+def _falta_buscar(de_hoje: list[BuscaDjen], escritorios: dict[UUID, datetime]) -> bool:
+    """Se a OAB ainda não tem a busca automática de hoje, ou se algum Escritório passou a
+    tê-la depois que as de hoje começaram: elas não olharam os Processos dele."""
+    if not any(busca.origem == OrigemBusca.AUTOMATICA for busca in de_hoje):
+        return True
+    return any(
+        not any(busca.escritorio_id in (None, escritorio_id)
+                and (busca.status in (StatusBusca.PENDENTE, StatusBusca.FALHOU)  # ainda vai rodar
+                     or busca.iniciada_em >= desde)
+                for busca in de_hoje)
+        for escritorio_id, desde in escritorios.items())
+
+
+class Worker:
+    def __init__(self, djen: DjenClient, esperar: Callable[[float], None] = sleep):
+        self.djen = djen
+        self._esperar = esperar
+        self._dia_do_aviso: date | None = None
+
+    def run(self) -> None:
+        trava = self._espera_a_vez()
+        self._retoma_interrompidas()
+        while True:
+            if trava is not None:
+                # Se a conexão caiu, a trava se perdeu e outro worker pode ter começado:
+                # o erro encerra este processo, e o Compose o reinicia na fila.
+                trava.execute(text("SELECT 1"))
+            if not self.ciclo():
+                self._esperar(PAUSA_ENTRE_CICLOS)
+
+    def _espera_a_vez(self) -> Connection | None:
+        """Volta com a conexão que segura a trava, quando nenhum outro worker a tem."""
+        if database.engine.dialect.name != "postgresql":
+            return None
+        # AUTOCOMMIT: a trava é da conexão, e nenhuma transação fica aberta com ela.
+        conexao = database.engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        avisou = False
+        # Tentar em vez de bloquear no banco: assim o SIGTERM encerra a espera na hora.
+        while not conexao.scalar(text("SELECT pg_try_advisory_lock(:chave)"),
+                                 {"chave": CHAVE_DA_TRAVA}):
+            if not avisou:
+                avisou = True
+                logger.warning("outro worker esta trabalhando; esperando ele terminar")
+            self._esperar(PAUSA_ENTRE_CICLOS)
+        return conexao
+
+    def _retoma_interrompidas(self) -> None:
+        """Só com a trava na mão: sem outro worker, `em_andamento` é resto de um que parou."""
+        with Session(database.engine) as session:
+            interrompidas = session.exec(
+                select(BuscaDjen).where(BuscaDjen.status == StatusBusca.EM_ANDAMENTO)
+                .with_for_update()).all()
+            for busca in interrompidas:
+                busca.status = StatusBusca.PENDENTE
+            session.commit()
+        if interrompidas:
+            logger.info("%d busca(s) interrompida(s) de volta a fila", len(interrompidas))
+
+    def ciclo(self) -> bool:
+        """Executa, ou descarta, no máximo uma busca. False se não havia nenhuma a fazer agora."""
+        with Session(database.engine) as session:
+            self._cria_buscas_do_dia(session)
+            busca = self._proxima(session)
+            if busca is None:
+                return False
+            if busca.tipo == TipoBusca.OAB and not oab_ainda_buscada(session, busca):
+                # O advogado saiu ou trocou de OAB com a busca na fila: ela não serve a mais ninguém.
+                session.delete(busca)
+                session.commit()
+                return True
+            busca_id = busca.busca_id
+        self._executa(busca_id)
+        return True
+
+    def _cria_buscas_do_dia(self, session: Session) -> None:
+        agora = calendario.agora()
+        inicio = datetime.combine(agora.date(), HORA_DA_BUSCA, calendario.FUSO)
+        if agora < inicio:
+            return
+        cadastradas = oabs_dos_advogados(session)
+        ilegiveis = len({item.user_id for item in cadastradas if item.oab is None})
+        if ilegiveis and self._dia_do_aviso != agora.date():
+            self._dia_do_aviso = agora.date()
+            logger.warning("%d usuario(s) com OAB ilegivel ficaram fora da busca", ilegiveis)
+        de_hoje: dict[str, list[BuscaDjen]] = {}
+        for busca in session.exec(select(BuscaDjen).where(
+            BuscaDjen.tipo == TipoBusca.OAB,
+            BuscaDjen.created_at >= inicio.astimezone(timezone.utc),
+        )).all():
+            de_hoje.setdefault(busca.alvo, []).append(busca)
+        session.add_all(
+            BuscaDjen(tipo=TipoBusca.OAB, alvo=str(oab), origem=OrigemBusca.AUTOMATICA)
+            for oab, escritorios in sorted(desde_por_oab(cadastradas).items())
+            if _falta_buscar(de_hoje.get(str(oab), []), escritorios))
+        session.commit()
+
+    def _proxima(self, session: Session) -> BuscaDjen | None:
+        mais_nova = aliased(BuscaDjen)
+        substituida = exists().where(
+            mais_nova.tipo == TipoBusca.OAB,
+            mais_nova.alvo == BuscaDjen.alvo,
+            mais_nova.created_at > BuscaDjen.created_at,
+            # A pedida por um Escritório não vale para os outros que têm a mesma OAB.
+            or_(mais_nova.escritorio_id.is_(None),
+                mais_nova.escritorio_id == BuscaDjen.escritorio_id),
+        )
+        return session.exec(
+            select(BuscaDjen)
+            .where(or_(BuscaDjen.status == StatusBusca.PENDENTE,
+                       and_(BuscaDjen.status == StatusBusca.FALHOU, ~substituida)),
+                   BuscaDjen.proxima_tentativa_em <= calendario.agora_utc())
+            # As pedidas por alguém, de qualquer origem, antes das automáticas.
+            .order_by(BuscaDjen.origem == OrigemBusca.AUTOMATICA,
+                      BuscaDjen.proxima_tentativa_em, BuscaDjen.alvo)
+            .limit(1)
+        ).first()
+
+    @staticmethod
+    def _trava(session: Session, busca_id: UUID) -> BuscaDjen | None:
+        """A busca, travada até o commit, ou None se não existe mais: trocar o número ou
+        excluir o Processo a apaga, e gravar numa linha que sumiu derrubaria o worker."""
+        return session.get(BuscaDjen, busca_id, with_for_update=True)
+
+    def _executa(self, busca_id: UUID) -> None:
+        # Nenhuma sessão fica aberta enquanto se espera o DJEN.
+        comeco = calendario.agora_utc()
+        with Session(database.engine) as session:
+            busca = self._trava(session, busca_id)
+            if busca is None:  # excluída junto com o Processo
+                return
+            busca.status = StatusBusca.EM_ANDAMENTO
+            busca.iniciada_em = comeco
+            busca.terminada_em = None
+            busca.tentativas += 1
+            busca.erro = None
+            if busca.tipo == TipoBusca.PROCESSO:
+                paginas = self._busca_historico(busca.processo_id, busca.alvo)
+            else:
+                paginas = self._busca_oab(OabNormal.da_chave(busca.alvo))
+            session.commit()
+
+        erro = None
+        nivel = logging.WARNING
+        novas = 0
+        try:
+            for novas_da_pagina in paginas:
+                novas += novas_da_pagina
+        except FalhaDjen as falha:
+            erro = str(falha)
+            if falha.status == 422:  # o DJEN não aceitou o pedido: engano nosso
+                nivel = logging.ERROR
+        except Exception as falha:  # um erro nosso não pode parar as outras buscas
+            # Só o tipo: a mensagem pode trazer o teor (parâmetros do SQL, por exemplo).
+            erro = type(falha).__name__
+            nivel = logging.ERROR
+            local = extract_tb(falha.__traceback__)[-1]
+            logger.error("erro inesperado %s em %s:%s", erro, local.filename, local.lineno)
+
+        fim = calendario.agora_utc()
+        with Session(database.engine) as session:
+            busca = self._trava(session, busca_id)
+            if busca is None:
+                return
+            busca.status = StatusBusca.FALHOU if erro else StatusBusca.CONCLUIDA
+            busca.erro = erro
+            busca.terminada_em = fim
+            if erro:
+                busca.proxima_tentativa_em = fim + NOVA_TENTATIVA
+            session.commit()
+        duracao = (fim - comeco).total_seconds()
+        if erro:
+            logger.log(nivel, "busca falhou em %.1f s: %s; %d publicacoes novas; nova tentativa em %d min",
+                       duracao, erro, novas, NOVA_TENTATIVA.total_seconds() // 60)
+        else:
+            logger.info("busca concluida em %.1f s: %d publicacoes novas", duracao, novas)
+
+    def _busca_oab(self, oab: OabNormal) -> Iterator[int]:
+        """Grava cada página assim que chega e diz quantas Publicações são novas nela."""
+        hoje = calendario.hoje()
+        for grafia in oab.grafias:
+            for pagina in self.djen.paginas_da_oab(grafia, oab.uf, hoje - JANELA, hoje):
+                with Session(database.engine) as session:
+                    processos = processos_da_oab(
+                        session, oab, (r.numero for r in pagina.resultados))
+                    novas = salva_resultados(session, pagina.resultados, processos, hoje)
+                yield novas
+
+    def _busca_historico(self, processo_id: UUID, numero: str) -> Iterator[int]:
+        """Como `_busca_oab`, para o Processo que pediu. Para sem erro quando ele já não
+        existe ou tem outro número: não há mais o que buscar."""
+        hoje = calendario.hoje()
+        with Session(database.engine) as session:
+            if processo_do_historico(session, processo_id, numero) is None:
+                return
+        for pagina in self.djen.paginas_do_processo(numero):
+            with Session(database.engine) as session:
+                processo = processo_do_historico(session, processo_id, numero)
+                if processo is None:
+                    return
+                novas = salva_resultados(session, pagina.resultados, [processo], hoje)
+            yield novas
+
+
+def main(esperar: Callable[[float], None] = sleep) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # Como processo 1 do contêiner, o Python ignoraria o SIGTERM do `docker compose stop`.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    if not busca_ligada():
+        logger.warning("busca no DJEN desligada; ligue com DJEN_BUSCA_LIGADA=true e reinicie")
+        while True:  # terminar faria o Compose reiniciar o contêiner sem parar
+            esperar(3600)
+    Worker(DjenClient(), esperar).run()
+
+
+if __name__ == "__main__":
+    main()
