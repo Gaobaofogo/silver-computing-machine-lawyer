@@ -13,6 +13,8 @@ import { PublicacaoFiltros } from './PublicacaoFiltros';
 import { erroDoPeriodo, FILTERS, filtrosAtivos } from './filtrosDaLista';
 import { isNaoLida, type PublicacaoItem } from './publicacaoData';
 import { SituacaoBadge } from './SituacaoBadge';
+import { TratarEmLote } from './TratarEmLote';
+import { useSelecao } from './useSelecao';
 
 interface PublicacoesListResponse {
   status: string;
@@ -42,6 +44,9 @@ const columns: DataTableColumn<PublicacaoItem>[] = [
   },
 ];
 
+const rotuloDaCaixa = (p: PublicacaoItem) =>
+  `Selecionar ${[p.tipo || 'publicação', p.numero_processo, formatDate(p.data_disponibilizacao)].filter(Boolean).join(', ')}`;
+
 /** Por que a lista está vazia. Sem OAB válida, "Minhas" nunca traz nada, e a pessoa precisa saber. */
 const ListaVazia: React.FC<{ filtrada: boolean; minhas: boolean }> = ({ filtrada, minhas }) => {
   // Pergunta na hora: um admin pode ter cadastrado a OAB depois do login.
@@ -66,6 +71,8 @@ export const PublicacaoList: React.FC = () => {
   const navigate = useNavigate();
   const list = useEntityList({ endpoint: '/publicacoes', filters: FILTERS, selectRows: selectPublicacoes });
 
+  const selecao = useSelecao(list);
+
   const erro = erroDoPeriodo(list.filters)
     ?? (list.error ? listLoadError(list.error, 'publicações') : null);
 
@@ -78,6 +85,8 @@ export const PublicacaoList: React.FC = () => {
       </p>
 
       <PublicacaoFiltros list={list} />
+
+      {selecao.disponivel && !erro && <TratarEmLote list={list} selecao={selecao} />}
 
       <DataTable
         ariaLabel="Publicações"
@@ -92,6 +101,9 @@ export const PublicacaoList: React.FC = () => {
           <ListaVazia filtrada={filtrosAtivos(list.filters).length > 0} minhas={list.filters.minhas === 'true'} />
         )}
         pagination={{ page: list.page, pageCount: list.pageCount, total: list.total, onPageChange: list.setPage }}
+        selection={selecao.disponivel ? {
+          selected: selecao.marcadas, onChange: selecao.marcar, rowLabel: rotuloDaCaixa, disabled: list.isStale,
+        } : undefined}
       />
     </section>
   );

@@ -265,8 +265,9 @@ ou `status` também é inválido.
 
 ## Publicações
 
-Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET` e `POST /publicacoes/busca`, `POST /publicacoes/{id}/tratar` e
-`POST /publicacoes/{id}/reabrir` (spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
+Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET` e `POST /publicacoes/busca`,
+`POST /publicacoes/{id}/tratar`, `POST /publicacoes/{id}/reabrir` e `POST /publicacoes/tratar-em-lote`
+(spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
 respostas (ADR-0017).
 
 | Status | Detail | Quando ocorre | Semântica |
@@ -277,6 +278,9 @@ respostas (ADR-0017).
 | 409 | `Nenhum advogado do escritório tem uma OAB válida cadastrada.` | `POST /publicacoes/busca` sem OAB a buscar | Conflito com o estado atual |
 | 429 | `Uma busca já foi pedida há pouco. Aguarde N minutos para pedir outra.` | `POST /publicacoes/busca` a menos de 15 minutos do último pedido do Escritório, de qualquer usuário; `Retry-After` traz os segundos | Limite de pedidos |
 | 409 | `publicacao ja tratada` | `tratar` numa Publicação já Tratada; autor, data e nota do primeiro ficam | Conflito com o estado atual |
+| 404 | `publicacao nao encontrada` | `tratar-em-lote` por `ids`: algum deles inexistente, fora do formato UUID ou de outro Escritório; nenhuma muda | Anti-enumeração |
+| 409 | `a lista mudou; confira e tente de novo` | `tratar-em-lote` por `filtros`: o total filtrado já não é o `total` enviado; nenhuma muda | Conflito com o estado atual |
+| 422 | (validação do Pydantic) | `tratar-em-lote` sem `ids` nem `filtros` com `total`, com os dois modos juntos, com lista vazia ou mais de 100 `ids`, ou com campo ou filtro desconhecido | Requisição malformada |
 | 422 | (validação do Pydantic) | `limit` ou `offset` negativo ou que não é número | Requisição malformada |
 | 422 | (validação do Pydantic) | Filtro inválido, inclusive vazio: `situacao` fora de `pendentes`, `tratadas`, `canceladas` e `todas`; `nao_lidas` ou `minhas` que não é booleano; data fora do formato ISO; `processo_id` fora do formato UUID | Requisição malformada |
 | 422 | `data_de nao pode ser maior que data_ate` (dentro da validação do Pydantic) | Período invertido | Requisição malformada |
@@ -286,7 +290,9 @@ respostas (ADR-0017).
 `tipo`, `tribunal` e `busca` são texto livre e, vazios, não filtram. "Minhas" de quem
 não tem OAB válida também vem vazia; `GET /me` traz `tem_oab_valida`, e a tela explica.
 
-`reabrir` uma Publicação Pendente não é erro: responde 200 e não muda nada.
+`reabrir` uma Publicação Pendente não é erro: responde 200 e não muda nada. No
+`tratar-em-lote`, as já Tratadas também não são erro: ficam como estão, e `alteradas`
+diz quantas mudaram.
 
 O 409 aparece na página como `Esta publicação já foi marcada como tratada por outra
 pessoa.`, seguido do estado atual. Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
