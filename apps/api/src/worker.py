@@ -2,7 +2,8 @@
 
 O único processo que fala com o DJEN. A cada ciclo, depois das 05:00
 (America/Sao_Paulo), cria a busca automática de cada OAB que ainda não tem a de hoje,
-e executa a próxima busca de `buscas_djen` cuja hora chegou. A que falha volta em 30
+e executa a próxima busca de `buscas_djen` cuja hora chegou; as pedidas por alguém vão
+antes das automáticas. A que falha volta em 30
 minutos, até dar certo ou haver outra mais nova da mesma OAB, automática ou pedida pelo
 mesmo Escritório.
 
@@ -150,7 +151,9 @@ class Worker:
             .where(or_(BuscaDjen.status == StatusBusca.PENDENTE,
                        and_(BuscaDjen.status == StatusBusca.FALHOU, ~substituida)),
                    BuscaDjen.proxima_tentativa_em <= calendario.agora_utc())
-            .order_by(BuscaDjen.proxima_tentativa_em, BuscaDjen.alvo)
+            # As pedidas por alguém, de qualquer origem, antes das automáticas.
+            .order_by(BuscaDjen.origem == OrigemBusca.AUTOMATICA,
+                      BuscaDjen.proxima_tentativa_em, BuscaDjen.alvo)
             .limit(1)
         ).first()
 

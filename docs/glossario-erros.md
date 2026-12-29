@@ -265,7 +265,7 @@ ou `status` também é inválido.
 
 ## Publicações
 
-Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET /publicacoes/busca`, `POST /publicacoes/{id}/tratar` e
+Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET` e `POST /publicacoes/busca`, `POST /publicacoes/{id}/tratar` e
 `POST /publicacoes/{id}/reabrir` (spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
 respostas (ADR-0017).
 
@@ -273,6 +273,9 @@ respostas (ADR-0017).
 |--------|--------|----------------|-----------|
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
 | 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada muda nem é marcado como lido | Anti-enumeração |
+| 409 | `A busca de publicações está desligada nesta instalação.` | `POST /publicacoes/busca` sem `DJEN_BUSCA_LIGADA=true` | Conflito com o estado atual |
+| 409 | `Nenhum advogado do escritório tem uma OAB válida cadastrada.` | `POST /publicacoes/busca` sem OAB a buscar | Conflito com o estado atual |
+| 429 | `Uma busca já foi pedida há pouco. Aguarde N minutos para pedir outra.` | `POST /publicacoes/busca` a menos de 15 minutos do último pedido do Escritório, de qualquer usuário; `Retry-After` traz os segundos | Limite de pedidos |
 | 409 | `publicacao ja tratada` | `tratar` numa Publicação já Tratada; autor, data e nota do primeiro ficam | Conflito com o estado atual |
 | 422 | (validação do Pydantic) | `limit` ou `offset` negativo ou que não é número | Requisição malformada |
 | 422 | (validação do Pydantic) | Filtro inválido, inclusive vazio: `situacao` fora de `pendentes`, `tratadas`, `canceladas` e `todas`; `nao_lidas` ou `minhas` que não é booleano; data fora do formato ISO; `processo_id` fora do formato UUID | Requisição malformada |
@@ -291,8 +294,12 @@ qualquer outra falha como `Erro ao carregar a publicação.`
 
 `GET /publicacoes/busca` responde 200 em todos os estados da busca no DJEN, inclusive
 quando ela falha: `estado` é `em_dia`, `buscando`, `atrasada`, `sem_oab` ou `desligada`,
-e o erro técnico fica só em `buscas_djen` e nos logs. Se a própria consulta falha, a tela
+e o erro técnico fica só em `buscas_djen` e nos logs. `busca_em_curso` diz se alguma espera
+a vez ou está rodando, `falhou` se a mais nova de alguma OAB falhou e espera a nova tentativa,
+e `buscar_agora_em` quando o Escritório pode pedir outra (vazio: já pode). Se a própria consulta falha, a tela
 diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
+Recusas de `POST /publicacoes/busca` aparecem como vieram; qualquer outra falha, como
+`Erro ao pedir a busca de publicações.`
 
 ## Dashboard (painel)
 
