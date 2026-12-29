@@ -114,6 +114,14 @@ export function validarCnj(cnj: string): { valid: boolean; formatOk: boolean } {
   return { valid: resto === 1, formatOk: true };
 }
 
+const OAB_NUMERO_ERRO = 'Número da OAB inválido. Use só dígitos e, se houver, a letra no fim (ex.: 12345 ou 12345-A).';
+
+/** Número da OAB, espelho de `OabNormal` em apps/api/src/domain/oab.py. Vazio fica para o `required`. */
+export function validarOabNumero(numero: string): true | string {
+  const semSinais = numero.replace(/[.\s]/g, '');
+  return semSinais === '' || /^0*[1-9][0-9]*-?[A-Z]?$/i.test(semSinais) || OAB_NUMERO_ERRO;
+}
+
 /**
  * Política de senha (ADR-0006 §5), espelho de `password_policy` em apps/api/src/services/auth.py.
  * Se a política mudar, os dois lados mudam juntos.
