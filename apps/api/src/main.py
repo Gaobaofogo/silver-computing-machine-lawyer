@@ -572,7 +572,10 @@ def listar_movimentos(
         limit=page.limit,
         offset=page.offset,
     )
-    movimentos = [{**movimento_to_dict(m), "numero_processo": numero} for m, numero in rows]
+    movimentos = [
+        {**movimento_to_dict(m), "numero_processo": numero, "publicacao_cancelada": cancelada}
+        for m, numero, cancelada in rows
+    ]
     return {"status": "listado", "movimentos": movimentos, "total": total}
 
 # Rotas Publicação (spec publicacoes-djen) — advogado e assistente veem o mesmo, teor
