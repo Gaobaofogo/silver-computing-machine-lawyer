@@ -47,3 +47,7 @@ export const publicacaoKey = (id: string) => ['publicacao', id] as const;
  */
 export const invalidatePublicacoes = (qc: QueryClient): Promise<void> =>
   qc.invalidateQueries({ queryKey: ['entity-list', '/publicacoes'] });
+
+/** Tratar em lote pode mudar qualquer Publicação já aberta, e a próxima pendente de cada uma. */
+export const invalidatePublicacoesAbertas = (qc: QueryClient): Promise<void> =>
+  qc.invalidateQueries({ queryKey: ['publicacao'] });

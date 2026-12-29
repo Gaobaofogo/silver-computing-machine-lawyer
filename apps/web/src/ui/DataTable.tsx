@@ -18,6 +18,16 @@ export interface DataTablePagination {
   onPageChange: (page: number) => void;
 }
 
+export interface DataTableSelection<T> {
+  /** Chaves (`rowKey`) das linhas marcadas. */
+  selected: ReadonlySet<string>;
+  onChange: (selected: ReadonlySet<string>) => void;
+  /** Nome acessível da caixa da linha (ex.: "Selecionar Ana Lima"). */
+  rowLabel: (row: T) => string;
+  /** As linhas na tela estão para mudar: não dá para marcar. */
+  disabled?: boolean;
+}
+
 export interface DataTableProps<T> {
   /** Nome acessível da tabela (ex.: "Clientes"). */
   ariaLabel: string;
@@ -33,6 +43,8 @@ export interface DataTableProps<T> {
   /** Conteúdo mostrado quando não há linhas (normalmente um `EmptyState`). */
   emptyState: React.ReactNode;
   pagination?: DataTablePagination;
+  /** Uma caixa por linha e uma para a página. Marcar não abre a linha. */
+  selection?: DataTableSelection<T>;
 }
 
 const SKELETON_ROWS = 5;
@@ -53,20 +65,22 @@ export function DataTable<T>({
   error,
   emptyState,
   pagination,
+  selection,
 }: DataTableProps<T>) {
+  const span = columns.length + (selection ? 1 : 0);
   const colKey = (c: DataTableColumn<T>, i: number) => c.key ?? (typeof c.header === 'string' ? c.header : String(i));
 
   let body: React.ReactNode;
   if (error) {
-    body = fullWidthRow(columns.length, <p role="alert" className="py-4 text-center text-sm text-error">{error}</p>);
+    body = fullWidthRow(span, <p role="alert" className="py-4 text-center text-sm text-error">{error}</p>);
   } else if (isLoading) {
     body = Array.from({ length: SKELETON_ROWS }, (_, i) => (
       <tr key={`skeleton-${i}`} className="border-b border-border">
-        <td colSpan={columns.length} className={cellClass}><Skeleton /></td>
+        <td colSpan={span} className={cellClass}><Skeleton /></td>
       </tr>
     ));
   } else if (rows.length === 0) {
-    body = fullWidthRow(columns.length, emptyState);
+    body = fullWidthRow(span, emptyState);
   } else {
     body = rows.map((row) => (
       <tr
@@ -80,6 +94,24 @@ export function DataTable<T>({
           },
         })}
       >
+        {selection && (
+          // O clique em volta da caixa também não abre a linha.
+          <td className={cellClass} onClick={(e) => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              className="accent-primary"
+              aria-label={selection.rowLabel(row)}
+              disabled={selection.disabled}
+              checked={selection.selected.has(rowKey(row))}
+              onChange={(e) => {
+                const next = new Set(selection.selected);
+                if (e.target.checked) next.add(rowKey(row));
+                else next.delete(rowKey(row));
+                selection.onChange(next);
+              }}
+            />
+          </td>
+        )}
         {columns.map((c, i) => (
           <td key={colKey(c, i)} className={`${cellClass} ${c.className ?? ''}`}>{c.cell(row)}</td>
         ))}
@@ -93,6 +125,11 @@ export function DataTable<T>({
         <table aria-label={ariaLabel} aria-busy={isLoading} className="w-full border-collapse bg-card text-sm text-text">
           <thead>
             <tr className="bg-surface border-b border-border">
+              {selection && (
+                <td className={cellClass}>
+                  <PageCheckbox keys={error || isLoading ? [] : rows.map(rowKey)} selection={selection} />
+                </td>
+              )}
               {columns.map((c, i) => (
                 <th key={colKey(c, i)} scope="col" className="text-left py-2 px-3 font-semibold text-secondary">{c.header}</th>
               ))}
@@ -103,6 +140,23 @@ export function DataTable<T>({
       </div>
       {pagination && <Pagination {...pagination} />}
     </div>
+  );
+}
+
+/** Marca e desmarca as linhas da página; mista quando só algumas estão marcadas. */
+function PageCheckbox<T>({ keys, selection }: { keys: string[]; selection: DataTableSelection<T> }) {
+  const marked = keys.filter((k) => selection.selected.has(k)).length;
+  const all = keys.length > 0 && marked === keys.length;
+  return (
+    <input
+      type="checkbox"
+      className="accent-primary"
+      aria-label="Selecionar todas as linhas da página"
+      ref={(el) => { if (el) el.indeterminate = marked > 0 && !all; }}
+      disabled={selection.disabled || keys.length === 0}
+      checked={all}
+      onChange={() => selection.onChange(new Set(all ? [] : keys))}
+    />
   );
 }
 
