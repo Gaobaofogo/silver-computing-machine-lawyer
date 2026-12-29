@@ -20,24 +20,17 @@ import { apiErrorMessage, apiFetch, ApiError } from '../../lib/api';
 import { formatBRL } from '../../lib/format';
 import { areaLabel, ritoLabel } from './processoOptions';
 import { podeArquivarProcesso, processoStatusLabel, processoStatusTone } from './processoStatus';
+import type { Movimento } from '../../types/api';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { DescriptionList, DetailView } from '../../ui/DescriptionList';
 import { Tabs } from '../../ui/Tabs';
 import { useToast } from '../../ui/Toast';
 import { useConfirm } from '../../ui/useConfirm';
+import { OrigemDjen } from '../publicacoes/OrigemDjen';
 import { EditarProcessoModal } from './EditarProcessoModal';
 import { RegistrarMovimentoModal } from './RegistrarMovimentoModal';
 import { putBody, type ProcessoDetalheData, type ProcessoPutBody } from './processoDetalheData';
-
-interface Movimento {
-  movimento_id: string;
-  processo_id: string;
-  data_movimento: string;
-  tipo: string;
-  descricao?: string | null;
-  status_novo?: string | null;
-}
 
 const StatusBadge: React.FC<{ value?: string | null }> = ({ value }) =>
   value ? <Badge tone={processoStatusTone(value)}>{processoStatusLabel(value)}</Badge> : null;
@@ -227,6 +220,7 @@ const Movimentacoes: React.FC<{ processoId: string; onRegistrar: () => void }> =
               <div className="font-semibold">{m.tipo}</div>
               {m.descricao && <p className="text-sm text-secondary">{m.descricao}</p>}
               {m.status_novo && <div><StatusBadge value={m.status_novo} /></div>}
+              <OrigemDjen movimento={m} />
             </li>
           ))}
           {ordenados.length === 0 && <li className="text-sm text-muted">Sem movimentos registrados ainda.</li>}

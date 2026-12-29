@@ -167,9 +167,11 @@ def resultado(numero: str = NUMERO, *, texto: str = "Intimação de teste.",
 
 
 def esvazia_fila(worker) -> None:
-    """Roda ciclos até não haver busca a fazer agora."""
-    while worker.ciclo():
-        pass
+    """Roda ciclos até não haver busca a fazer agora. Falha, em vez de travar, se a fila não esvazia."""
+    for _ in range(200):
+        if not worker.ciclo():
+            return
+    raise AssertionError("a fila de buscas não esvazia")
 
 
 # --- dados do sistema ---------------------------------------------------------
