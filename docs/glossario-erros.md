@@ -95,14 +95,14 @@ Racional:
   nomeia o requisito do papel.
 - A guarda vive no serviço (`services/vinculo.py::check_papel_permitido`,
   usada por `create_vinculo_checked` e por `services/usuario.py`) e levanta
-  `ValueError`; as rotas `POST /vinculos` e `POST /users` (com
-  `escritorio_id`) mapeiam esse erro para `422`.
+  `ValueError`; as rotas `POST /vinculos` e `POST /users` mapeiam esse
+  erro para `422`.
 
 ## Vínculos
 
 Rotas `POST /vinculos`, `DELETE /vinculos/{id}` e `GET /vinculos/escritorio/{id}`
 (spec `docs/specs/vinculos-escritorio-atual.md`). Regra única de posse
-(ADR-0008 §5, `services/vinculo.py::admin_administra_escritorio`): o admin
+(ADR-0008 §5, `services/vinculo.py::escritorios_administrados`): o admin
 administra um Escritório quando é o responsável **ou** tem Vínculo nele. Fora
 dela o Escritório responde como inexistente (anti-enumeração).
 
@@ -111,17 +111,18 @@ dela o Escritório responde como inexistente (anti-enumeração).
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
-| 404 | `usuario nao encontrado` | `user_id` inexistente | Recurso inexistente |
+| 404 | `usuario nao encontrado` | `user_id` inexistente **ou** de um User que o admin não pode ver (ver Usuários, lista e ações); o próprio admin sempre pode | Anti-enumeração |
 | 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de Escritório que o admin não administra | Anti-enumeração |
 | 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` para User sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
 | 409 | `vinculo ja existe` | O User já tem Vínculo nesse Escritório | Conflito com o estado atual do recurso |
 
-**`DELETE /vinculos/{id}`** (só admin):
+**`DELETE /vinculos/{id}`** (só admin; checagens nesta ordem):
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
 | 404 | `vinculo nao encontrado` | Vínculo inexistente **ou** de Escritório que o admin não administra | Anti-enumeração |
+| 409 | `ultimo vinculo do usuario; desative o usuario` | Único Vínculo de um advogado ou assistente (o de um admin global pode ser removido); Vínculos de Escritórios já excluídos não contam | Conflito com o estado atual do recurso; nada é removido |
 
 **`GET /vinculos/escritorio/{id}`** (qualquer usuário autenticado):
 
@@ -132,21 +133,35 @@ dela o Escritório responde como inexistente (anti-enumeração).
 ## Usuários (cadastro)
 
 Rota `POST /users` (só admin; spec
-`docs/specs/usuarios-vinculo-ao-criar-e-filtro-instantaneo.md`). Com
-`escritorio_id`, cria o `User` e o Vínculo no mesmo commit; qualquer erro
-abaixo não grava nem um nem outro.
+`docs/specs/usuarios-e-escritorios-do-admin.md`). Cria o `User` (advogado ou
+assistente) e o Vínculo no Escritório de `escritorio_id` no mesmo commit;
+qualquer erro abaixo não grava nem um nem outro.
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
-| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de um Escritório que o admin não administra (regra única de posse, ver Vínculos) | Anti-enumeração: escritório alheio responde como inexistente |
-| 409 | `login ja existe` | `login` já cadastrado | Conflito com o estado atual do recurso |
-| 422 | lista de regras da senha | Senha fora de `password_policy` | Requisição semanticamente inválida |
-| 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` com `escritorio_id` e sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
 | 422 | (validação do Pydantic) | `oab_numero` vazio ou só com espaços; `oab_uf` fora de duas letras | Requisição semanticamente inválida |
+| 422 | `papel admin so pode ser criado por create-admin` | Papel `admin`, com ou sem `escritorio_id` | Admins globais são criados só no servidor, com `scripts/manage.py create-admin` |
+| 422 | `escritorio obrigatorio` | Sem `escritorio_id` (ou nulo) | Advogado e assistente têm sempre ao menos um Vínculo |
+| 422 | lista de regras da senha | Senha fora de `password_policy` | Requisição semanticamente inválida |
+| 409 | `login ja existe` | `login` já cadastrado | Conflito com o estado atual do recurso |
+| 404 | `escritorio nao encontrado` | `escritorio_id` inexistente **ou** de um Escritório que o admin não administra (regra única de posse, ver Vínculos) | Anti-enumeração: escritório alheio responde como inexistente |
+| 422 | `vinculo com papel advogado exige oab preenchida` | Papel `advogado` sem `oab_numero`/`oab_uf` | Mesma decisão da 04g |
 
-O papel `admin` nunca recebe Vínculo: `escritorio_id` é ignorado e nenhum dos
-erros de escritório/OAB acima se aplica.
+## Usuários (lista e ações)
+
+Rotas `GET /users`, `PATCH /users/{id}/desativar` e `POST /users/{id}/resetar-senha`
+(só admin; spec `docs/specs/usuarios-e-escritorios-do-admin.md`). O admin vê os
+Users com Vínculo num Escritório que administra (regra única de posse, ver
+Vínculos), mais a si mesmo (ADR-0008 §5, `services/vinculo.py::usuarios_visiveis`).
+`GET /users` devolve só esses; as duas ações conferem a visibilidade antes de
+qualquer outra regra.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
+| 404 | `usuario nao encontrado` | `id` inexistente, malformado **ou** de um User que o admin não pode ver | Anti-enumeração: User alheio responde como inexistente |
+| 409 | `ultimo admin ativo nao pode ser desativado` | Só em desativar: o User é o último admin ativo | Conflito com o estado atual do recurso |
 
 ## Relatórios (Procuração por Cliente)
 
@@ -258,6 +273,23 @@ parâmetros além do `escritorio_id`; para assistentes a resposta só não traz
 |--------|--------|----------------|-----------|
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
 
+## Escritórios
+
+Rotas `POST /escritorios` e `/escritorios/{id}` (spec `docs/specs/usuarios-e-escritorios-do-admin.md`).
+Mesma regra única de posse dos Vínculos: o admin só consulta, edita e apaga os
+Escritórios que administra, e o mesmo vale para o logo e os Documentos do
+Escritório. `GET /escritorios` lista só esses. O não-admin lê (`GET
+/escritorios/{id}` e `GET /escritorios/{id}/logo`) os Escritórios em que tem
+Vínculo. O 404 vem antes de ler ou alterar qualquer coisa e antes da validação
+dos campos do corpo.
+
+| Status | Detail | Quando ocorre | Semântica |
+|--------|--------|----------------|-----------|
+| 403 | (de `require_role`) | Não-admin numa rota só de admin (lista, edição, exclusão, envio e remoção do logo, Documentos) | Autorização recusada |
+| 404 | `escritorio nao encontrado` | Escritório inexistente, `id` fora do formato UUID, Escritório que o admin não administra ou, na leitura, de que o não-admin não é membro | Anti-enumeração |
+| 422 | `responsavel nao encontrado` | `POST /escritorios`, ou `PUT /escritorios/{id}` que troca o Responsável, com `responsavel_id` inexistente **ou** de um User que o admin não pode ver (ver Usuários, lista e ações). Na edição, o Responsável atual é sempre aceito | Anti-enumeração: User alheio responde como inexistente; nada é gravado |
+| 404 | `logo nao encontrado` | `GET /escritorios/{id}/logo` de um Escritório que o usuário pode ver, mas sem logo | Recurso inexistente |
+
 ## Documentos do Escritório (Seções)
 
 Rotas `GET` e `PUT /escritorios/{id}/documentos/{documento}` (só admin; spec
@@ -269,7 +301,7 @@ não altera o que estava salvo.
 |--------|--------|----------------|-----------|
 | 403 | (de `require_role`) | Quem chama não é admin | Autorização recusada |
 | 404 | `documento nao encontrado` | `documento` fora dos três acima | Recurso inexistente |
-| 404 | `escritorio nao encontrado` | Escritório inexistente ou `id` fora do formato UUID | Recurso inexistente |
+| 404 | `escritorio nao encontrado` | Escritório inexistente, `id` fora do formato UUID **ou** Escritório que o admin não administra (ver Escritórios) | Anti-enumeração |
 | 422 | `contratado só é aceito no documento contrato` | `contratado` enviado para a Declaração ou a Procuração | Requisição semanticamente inválida |
 | 422 | `msg`: `no máximo 50 Seções por documento` | Mais de 50 Seções (`loc`: `["body", "secoes"]`) | Validação do corpo |
 | 422 | `msg`: `título da Seção acima de 200 caracteres` | Título aparado com mais de 200 caracteres (`loc`: `["body", "secoes", i, "titulo"]`) | Validação do corpo |

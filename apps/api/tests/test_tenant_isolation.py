@@ -171,7 +171,7 @@ class TestEscritorioAdminOuMembro:
         r = client.get(f"/escritorios/{ids['e_b']}", cookies=_login(client, "adv-a@test"))
         assert r.status_code == 404
 
-    def test_admin_le_qualquer_escritorio(self, env):
+    def test_admin_le_escritorio_de_que_e_responsavel(self, env):
         client, ids = env
         r = client.get(f"/escritorios/{ids['e_b']}", cookies=_login(client, "admin@test"))
         assert r.status_code == 200

@@ -72,11 +72,12 @@ entre conexões da mesma thread."""
 import os
 from decimal import Decimal
 from datetime import date, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel.sql.expression import SelectOfScalar
 
 SQLITE_DEFAULT = "sqlite://"
 URL = os.getenv("DATABASE_URL", SQLITE_DEFAULT)
@@ -1038,17 +1039,13 @@ def set_escritorio_logo(session, row, logo_key: str | None):
     return row
 
 
-def list_escritorios(session, ids=None) -> list:
+def list_escritorios(session, ids: SelectOfScalar[UUID]) -> list:
+    """Escritórios cujo `escritorio_id` está na subconsulta `ids`."""
     from apps.api.src.models.escritorio import Escritorio
     from sqlmodel import select
-    if ids is not None:
-        from uuid import UUID
-        try:
-            uuids = [UUID(str(i)) for i in ids]
-        except Exception:
-            return []
-        return list(session.exec(select(Escritorio).where(Escritorio.escritorio_id.in_(uuids))))
-    return list(session.exec(select(Escritorio)))
+    return list(session.exec(
+        select(Escritorio).where(Escritorio.escritorio_id.in_(ids))
+    ))
 
 
 def escritorio_to_dict(row) -> dict:
@@ -1123,19 +1120,6 @@ def get_user(session, user_id):
     except Exception:
         return None
     return session.get(User, uid)
-
-
-def create_vinculo(session, payload):
-    from apps.api.src.models.vinculo import VinculoEscritorio
-    row = VinculoEscritorio(
-        user_id=payload.user_id,
-        escritorio_id=payload.escritorio_id,
-        role=payload.role,
-    )
-    session.add(row)
-    session.commit()
-    session.refresh(row)
-    return row
 
 
 def get_vinculo(session, vinculo_id):

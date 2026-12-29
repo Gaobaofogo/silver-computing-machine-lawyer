@@ -22,6 +22,7 @@ from apps.api.tests._partes import seed_partes
 
 ESCRITORIO_A = "00000000-0000-0000-0000-0000000000a1"
 ESCRITORIO_B = "00000000-0000-0000-0000-0000000000b2"
+ADMIN = "00000000-0000-0000-0000-000000000000"  # Responsável pelos dois Escritórios
 ADVOGADO_A = "00000000-0000-0000-0000-00000000a001"
 
 client = TestClient(app)
@@ -37,7 +38,7 @@ def _seed_escritorio(escritorio_id: str, nome: str) -> None:
         s.add(Escritorio(
             escritorio_id=UUID(escritorio_id), razao_social=f"{nome} Ltda", nome_fantasia=nome,
             cnpj="11.111.111/0001-11", endereco="Rua do Escritório, 1", telefone="(84) 3321-4225",
-            responsavel_id=UUID("00000000-0000-0000-0000-000000000001"),
+            responsavel_id=UUID(ADMIN),
         ))
         s.commit()
 
@@ -50,7 +51,7 @@ def _como(role: str, escritorio_id: str | None, user_id: str = ADVOGADO_A) -> No
 
 
 def _salva(escritorio_id: str, documento: str, secoes, contratado=None) -> None:
-    _como("admin", None, "00000000-0000-0000-0000-000000000000")
+    _como("admin", None, ADMIN)
     body = {"secoes": secoes}
     if documento == "contrato":
         body["contratado"] = contratado

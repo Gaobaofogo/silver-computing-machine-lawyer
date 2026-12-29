@@ -21,6 +21,7 @@ class UserCreate(BaseModel):
     nome: str = Field(min_length=1, max_length=200)
     role: str
     password: str
+    # Obrigatório: a falta vira o 422 `escritorio obrigatorio` em `services/usuario.py`.
     escritorio_id: Optional[UUID] = None
     oab_numero: Optional[str] = Field(default=None, max_length=20)
     oab_uf: Optional[str] = Field(default=None, pattern=r"^[A-Za-z]{2}$")
@@ -61,14 +62,14 @@ class UserOut(BaseModel):
 
 
 class UserCriadoOut(UserOut):
-    """Resposta de `POST /users`: o User criado e o Vínculo feito junto, ou null."""
+    """Resposta de `POST /users`: o User criado e o Vínculo feito junto."""
 
-    vinculo: Optional[VinculoEscritorioOut] = None
+    vinculo: VinculoEscritorioOut
 
     @classmethod
-    def from_models(cls, user, vinculo=None) -> "UserCriadoOut":
+    def from_models(cls, user, vinculo) -> "UserCriadoOut":
         return cls(
             user_id=user.user_id, login=user.login, nome=user.nome, role=user.role.value,
             ativo=user.ativo, oab_numero=user.oab_numero, oab_uf=user.oab_uf,
-            vinculo=VinculoEscritorioOut.model_validate(vinculo, from_attributes=True) if vinculo else None,
+            vinculo=VinculoEscritorioOut.model_validate(vinculo, from_attributes=True),
         )
