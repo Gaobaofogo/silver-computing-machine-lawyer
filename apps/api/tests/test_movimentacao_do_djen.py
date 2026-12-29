@@ -17,7 +17,7 @@ from apps.api.tests._publicacoes import entra_como, semeia_publicacao
 
 
 @pytest.fixture
-def escritorio():
+def escritorio(relogio):  # o relógio falso primeiro: Vínculo com data futura é sempre buscado de novo
     return semeia_escritorio()
 
 
