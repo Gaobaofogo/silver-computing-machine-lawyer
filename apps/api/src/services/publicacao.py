@@ -1,6 +1,8 @@
 """Quais OABs são buscadas, quais Processos casam e como um resultado é gravado
 (ADR-0015; spec publicacoes-djen)."""
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func
@@ -8,39 +10,78 @@ from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
 from apps.api.src.domain.oab import OabNormal
+from apps.api.src.infra.publicacoes import digitos_do_numero
 from apps.api.src.models.auth import User
 from apps.api.src.models.escritorio import Escritorio
 from apps.api.src.models.processo import MovimentoProcessual, Processo
-from apps.api.src.models.publicacao import Publicacao
+from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, Publicacao, TipoBusca
 from apps.api.src.models.vinculo import PapelVinculo, VinculoEscritorio
 from apps.api.src.services.djen import ResultadoDjen
 from apps.api.src.services.texto_publicacao import texto_limpo
 
 
-def escritorios_por_oab(session: Session) -> tuple[dict[OabNormal, set[UUID]], int]:
-    """Cada OAB a buscar com os Escritórios onde um dono dela é `advogado`, e quantos
-    usuários têm OAB que não dá para ler.
+@dataclass(frozen=True)
+class OabDeAdvogado:
+    """Uma OAB cadastrada de quem é `advogado` num Escritório."""
+    user_id: UUID
+    nome: str
+    escritorio_id: UUID
+    informada: str  # como foi cadastrada
+    oab: OabNormal | None  # None: não dá para ler, e não é buscada
+    desde: datetime  # quando passou a ser buscada para este Escritório
 
-    Só contam usuários ativos, e o papel que vale é o do Vínculo, não o global.
+
+def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> list[OabDeAdvogado]:
+    """As OABs a buscar, de um Escritório ou de todos: a única lista delas, usada pelo
+    worker e pelo status da busca.
+
+    Só contam usuários ativos, e o papel que vale é o do Vínculo, não o global. `desde` é
+    o mais recente entre a criação do Vínculo e a busca que o Escritório pediu pela OAB
+    nova; `users.updated_at` não serve, porque muda por outros motivos.
     """
-    linhas = session.exec(
-        select(User.user_id, User.oab_numero, User.oab_uf, VinculoEscritorio.escritorio_id)
+    stmt = (
+        select(User.user_id, User.nome, User.oab_numero, User.oab_uf,
+               VinculoEscritorio.escritorio_id, VinculoEscritorio.created_at)
         .join(VinculoEscritorio, VinculoEscritorio.user_id == User.user_id)
         # Vínculo de Escritório já excluído não conta.
         .join(Escritorio, Escritorio.escritorio_id == VinculoEscritorio.escritorio_id)
         .where(User.ativo, VinculoEscritorio.role == PapelVinculo.ADVOGADO)
-    ).all()
-    oabs: dict[OabNormal, set[UUID]] = {}
-    ilegiveis = set()
-    for user_id, numero, uf, escritorio_id in linhas:
+        .order_by(User.nome, User.user_id)
+    )
+    novas = (
+        select(BuscaDjen.escritorio_id, BuscaDjen.alvo, func.max(BuscaDjen.created_at))
+        .where(BuscaDjen.tipo == TipoBusca.OAB, BuscaDjen.origem == OrigemBusca.OAB_NOVA,
+               BuscaDjen.escritorio_id.is_not(None))
+        .group_by(BuscaDjen.escritorio_id, BuscaDjen.alvo)
+    )
+    if escritorio_id is not None:
+        stmt = stmt.where(VinculoEscritorio.escritorio_id == escritorio_id)
+        novas = novas.where(BuscaDjen.escritorio_id == escritorio_id)
+    pedidas = {(quem, alvo): quando for quem, alvo, quando in session.exec(novas).all()}
+    oabs = []
+    for user_id, nome, numero, uf, id_escritorio, vinculada_em in session.exec(stmt).all():
         if not (numero or "").strip():
             continue
         oab = OabNormal.ler(numero, uf)
-        if oab is None:
-            ilegiveis.add(user_id)
-        else:
-            oabs.setdefault(oab, set()).add(escritorio_id)
-    return oabs, len(ilegiveis)
+        oabs.append(OabDeAdvogado(
+            user_id=user_id, nome=nome, escritorio_id=id_escritorio, oab=oab,
+            informada="/".join(parte.strip() for parte in (numero, uf) if parte),
+            desde=max(vinculada_em, pedidas.get((id_escritorio, str(oab)), vinculada_em)),
+        ))
+    return oabs
+
+
+def desde_por_oab(oabs: Iterable[OabDeAdvogado]) -> dict[OabNormal, dict[UUID, datetime]]:
+    """Cada OAB legível com os Escritórios onde um dono dela é `advogado`, e desde quando.
+    Com mais de um dono no Escritório, vale o mais antigo."""
+    por_oab: dict[OabNormal, dict[UUID, datetime]] = {}
+    for item in oabs:
+        if item.oab is None:
+            continue
+        escritorios = por_oab.setdefault(item.oab, {})
+        escritorios[item.escritorio_id] = min(
+            item.desde, escritorios.get(item.escritorio_id, item.desde))
+    return por_oab
 
 
 def processos_da_oab(session: Session, oab: OabNormal, numeros: Iterable[str]) -> list[Processo]:
@@ -50,22 +91,14 @@ def processos_da_oab(session: Session, oab: OabNormal, numeros: Iterable[str]) -
     As linhas ficam travadas até o commit: ninguém exclui o Processo nem troca seu
     número entre a comparação e a gravação.
     """
-    escritorios = escritorios_por_oab(session)[0].get(oab, set())
+    escritorios = desde_por_oab(oabs_dos_advogados(session)).get(oab)
     if not escritorios:
         return []
     return list(session.exec(
         select(Processo)
-        .where(Processo.id_escritorio.in_(escritorios), _digitos_do_numero().in_(set(numeros)))
+        .where(Processo.id_escritorio.in_(escritorios), digitos_do_numero().in_(set(numeros)))
         .with_for_update(read=True)
     ).all())
-
-
-def _digitos_do_numero():
-    """Expressão SQL do número CNJ do Processo sem a pontuação."""
-    expressao = Processo.numero_processo
-    for sinal in ("-", ".", " "):
-        expressao = func.replace(expressao, sinal, "")
-    return expressao
 
 
 def salva_resultados(session: Session, resultados: list[ResultadoDjen],

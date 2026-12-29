@@ -173,6 +173,9 @@ export interface ResetSenhaResponse extends StatusResponse { login: string; senh
 
 // Respostas { status, ... }
 export interface StatusResponse { status: string }
-export interface MeResponse extends UserOut { }
+export interface MeResponse extends UserOut {
+  /** O usuário tem uma OAB que dá para comparar com a das Publicações. */
+  tem_oab_valida?: boolean;
+}
 export interface ClienteResponse extends StatusResponse { cliente: Cliente }
 export interface ReclamadoResponse extends StatusResponse { reclamado: Reclamado }

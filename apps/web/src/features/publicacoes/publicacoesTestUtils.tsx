@@ -2,12 +2,13 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { vi } from 'vitest';
 import { ConfirmProvider } from '../../ui/useConfirm';
 import { ToastProvider } from '../../ui/Toast';
 import { PublicacaoDetalhe } from './PublicacaoDetalhe';
 import { PublicacaoList } from './PublicacaoList';
+import type { BuscaStatus } from './buscaStatus';
 import type { Publicacao, PublicacaoItem } from './publicacaoData';
 
 export const publicacaoItem = (campos: Partial<PublicacaoItem> = {}): PublicacaoItem => ({
@@ -51,26 +52,46 @@ export const publicacao = (campos: Partial<Publicacao> = {}): Publicacao => ({
   ...campos,
 });
 
+export const buscaStatus = (campos: Partial<BuscaStatus> = {}): BuscaStatus => ({
+  estado: 'em_dia',
+  atualizado_em: '2026-12-28T08:06:00+00:00',
+  desde: null,
+  advogados_afetados: [],
+  oabs_invalidas: [],
+  ...campos,
+});
+
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 export interface Pedido { method: string; path: string; params: Record<string, string>; init?: RequestInit }
 
-/** Servidor falso: responde por método e caminho; o que não tiver resposta é 404. Devolve os pedidos. */
+/**
+ * Servidor falso: responde por método e caminho; o que não tiver resposta é 404. Devolve os pedidos.
+ * Sem uma resposta para o status da busca, ele está em dia e fica fora dos pedidos.
+ */
 export const servidorFalso = (rotas: Record<string, (pedido: Pedido) => Response>): Pedido[] => {
   const pedidos: Pedido[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     const pedido = { method: init?.method ?? 'GET', path: url.pathname, params: Object.fromEntries(url.searchParams), init };
+    const rota = `${pedido.method} ${pedido.path}`;
+    if (rota === 'GET /publicacoes/busca' && !rotas[rota]) return json({ status: 'ok', busca: buscaStatus() });
     pedidos.push(pedido);
-    return rotas[`${pedido.method} ${pedido.path}`]?.(pedido) ?? json({ detail: 'nao encontrado' }, 404);
+    return rotas[rota]?.(pedido) ?? json({ detail: 'nao encontrado' }, 404);
   }));
   return pedidos;
 };
 
 const Endereco: React.FC = () => {
   const { pathname, search } = useLocation();
-  return <div data-testid="endereco">{decodeURIComponent(pathname + search)}</div>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <div data-testid="endereco">{decodeURIComponent(pathname + search)}</div>
+      <button type="button" onClick={() => navigate(-1)}>Voltar do navegador</button>
+    </>
+  );
 };
 
 /** Abre a lista ou a página de uma Publicação, sem o resto do App. */
