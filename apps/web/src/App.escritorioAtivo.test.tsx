@@ -82,7 +82,7 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
   if (path === `/clientes/c-${nome}`) return json(200, { status: 'ok', cliente: { cliente_id: `c-${nome}`, nome_completo: `Cliente ${nome}` } });
   if (path === `/reclamados/r-${nome}`) return json(200, { status: 'ok', reclamado: { reclamado_id: `r-${nome}`, tipo: 'pf', nome: `Reclamado ${nome}` } });
   if (path === '/publicacoes/busca') {
-    return json(200, { status: 'ok', busca: { estado: 'em_dia', atualizado_em: '2026-12-28T08:06:00+00:00', desde: null, advogados_afetados: [], oabs_invalidas: [] } });
+    return json(200, { status: 'ok', busca: { estado: 'em_dia', atualizado_em: '2026-12-28T08:06:00+00:00', desde: null, advogados_afetados: [], oabs_invalidas: [], busca_em_curso: false, falhou: false, buscar_agora_em: null } });
   }
   if (path === '/publicacoes') {
     return json(200, { status: 'ok', total, publicacoes: [{ publicacao_id: `pub-${nome}`, processo_id: `p-${nome}`, data_disponibilizacao: '2026-12-28', tipo: `Intimação ${nome}`, trecho: 'Teor', lida: true }] });

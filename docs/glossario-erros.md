@@ -292,6 +292,8 @@ e o erro técnico fica só em `buscas_djen` e nos logs. `busca_em_curso` diz se 
 a vez ou está rodando, `falhou` se a mais nova de alguma OAB falhou e espera a nova tentativa,
 e `buscar_agora_em` quando o Escritório pode pedir outra (vazio: já pode). Se a própria consulta falha, a tela
 diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
+Recusas de `POST /publicacoes/busca` aparecem como vieram; qualquer outra falha, como
+`Erro ao pedir a busca de publicações.`
 
 ## Dashboard (painel)
 

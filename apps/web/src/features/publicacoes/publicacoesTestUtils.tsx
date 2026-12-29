@@ -58,6 +58,9 @@ export const buscaStatus = (campos: Partial<BuscaStatus> = {}): BuscaStatus => (
   desde: null,
   advogados_afetados: [],
   oabs_invalidas: [],
+  busca_em_curso: false,
+  falhou: false,
+  buscar_agora_em: null,
   ...campos,
 });
 
