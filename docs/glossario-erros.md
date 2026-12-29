@@ -274,6 +274,12 @@ respostas (ADR-0017).
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
 | 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada é marcado como lido | Anti-enumeração |
 | 422 | (validação do Pydantic) | `limit` ou `offset` negativo ou que não é número | Requisição malformada |
+| 422 | (validação do Pydantic) | Filtro inválido, inclusive vazio: `situacao` fora de `pendentes`, `tratadas`, `canceladas` e `todas`; `nao_lidas` ou `minhas` que não é booleano; data fora do formato ISO; `processo_id` fora do formato UUID | Requisição malformada |
+| 422 | `data_de nao pode ser maior que data_ate` (dentro da validação do Pydantic) | Período invertido | Requisição malformada |
+
+`processo_id` de outro Escritório ou inexistente não é erro: a lista vem vazia.
+`tipo`, `tribunal` e `busca` são texto livre e, vazios, não filtram. "Minhas" de quem
+não tem OAB válida também vem vazia; `GET /me` traz `tem_oab_valida`, e a tela explica.
 
 Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
 qualquer outra falha como `Erro ao carregar a publicação.`
