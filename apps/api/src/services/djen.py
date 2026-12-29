@@ -3,7 +3,7 @@
 Só o worker de busca e o comando manual `manage.py search-djen` usam este módulo;
 a API nunca fala com o DJEN (ADR-0016).
 
-`DjenClient.paginas_da_oab(...)` lê página por página até vir uma com menos de 100
+`DjenClient.paginas_da_oab(...)` e `paginas_do_processo(...)` leem página por página até vir uma com menos de 100
 itens. O `count` da resposta é ignorado: ele nem sempre é o total. Antes de **todo**
 pedido há uma pausa de 3 segundos, inclusive do primeiro, para que nem reiniciar o
 worker passe do ritmo; depois de um 429 a pausa é de 1 minuto. Cada pedido tem até 3
@@ -102,6 +102,10 @@ class DjenClient:
             "dataDisponibilizacaoInicio": de.isoformat(),
             "dataDisponibilizacaoFim": ate.isoformat(),
         })
+
+    def paginas_do_processo(self, numero: str) -> Iterator[PaginaDjen]:
+        """Tudo do caso com estes 20 dígitos, de qualquer data."""
+        return self._paginas({"numeroProcesso": numero})
 
     def _paginas(self, filtros: dict) -> Iterator[PaginaDjen]:
         for numero in range(1, MAX_PAGINAS + 1):

@@ -1,3 +1,5 @@
+import type { BuscaHistorico } from '../publicacoes/publicacaoData';
+
 /** Processo como `GET /processos/{id}` devolve. */
 export interface ProcessoDetalheData {
   processo_id: string;
@@ -10,10 +12,12 @@ export interface ProcessoDetalheData {
   id_rito: string;
   status: string;
   observacao: string | null;
+  /** Só leitura. */
+  busca_historico: BuscaHistorico;
 }
 
 /** Corpo de `PUT /processos/{id}`: o backend substitui o Processo inteiro. */
-export type ProcessoPutBody = Omit<ProcessoDetalheData, 'processo_id'>;
+export type ProcessoPutBody = Omit<ProcessoDetalheData, 'processo_id' | 'busca_historico'>;
 
 /** Corpo do PUT a partir do Processo atual, com as alterações aplicadas. */
 export const putBody = (p: ProcessoDetalheData, changes: Partial<ProcessoPutBody> = {}): ProcessoPutBody => ({
