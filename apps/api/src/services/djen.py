@@ -6,8 +6,9 @@ a API nunca fala com o DJEN (ADR-0016).
 `DjenClient.paginas_da_oab(...)` lê página por página até vir uma com menos de 100
 itens. O `count` da resposta é ignorado: ele nem sempre é o total. Antes de **todo**
 pedido há uma pausa de 3 segundos, inclusive do primeiro, para que nem reiniciar o
-worker passe do ritmo. Qualquer problema vira `FalhaDjen`, cuja mensagem é técnica e
-curta, sem nada da resposta nem do que foi buscado.
+worker passe do ritmo; depois de um 429 a pausa é de 1 minuto. Cada pedido tem até 3
+tentativas. Se nenhuma dá certo, sai `FalhaDjen`, cuja mensagem é técnica e curta, sem
+nada da resposta nem do que foi buscado.
 """
 from __future__ import annotations
 
@@ -28,7 +29,11 @@ ITENS_POR_PAGINA = 100
 # O DJEN corta qualquer busca em 10.000 resultados.
 MAX_PAGINAS = 100
 PAUSA_ENTRE_PEDIDOS = 3.0
+PAUSA_APOS_429 = 60.0
+TENTATIVAS_POR_PEDIDO = 3
 TIMEOUT = 90.0
+
+logger = logging.getLogger(__name__)
 
 # Em INFO o httpx registra a URL inteira, com a OAB ou o número do processo.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -88,6 +93,7 @@ class DjenClient:
             headers={"User-Agent": "cliente-djen/1.0", "Accept": "application/json"},
         )
         self._esperar = esperar
+        self._pausa = PAUSA_ENTRE_PEDIDOS  # antes do próximo pedido, seja de que busca for
 
     def paginas_da_oab(self, numero: str, uf: str, de: date, ate: date) -> Iterator[PaginaDjen]:
         """Tudo que cita a OAB, na grafia dada, disponibilizado no período."""
@@ -106,7 +112,18 @@ class DjenClient:
         raise FalhaDjen("busca passou do limite de resultados")
 
     def _pagina(self, params: dict) -> PaginaDjen:
-        self._esperar(PAUSA_ENTRE_PEDIDOS)
+        for tentativa in range(1, TENTATIVAS_POR_PEDIDO + 1):
+            try:
+                return self._pede(params)
+            except FalhaDjen as falha:
+                logger.warning("pedido ao DJEN falhou (tentativa %d de %d): %s",
+                               tentativa, TENTATIVAS_POR_PEDIDO, falha)
+                if tentativa == TENTATIVAS_POR_PEDIDO:
+                    raise
+
+    def _pede(self, params: dict) -> PaginaDjen:
+        self._esperar(self._pausa)
+        self._pausa = PAUSA_ENTRE_PEDIDOS
         comeco = time.monotonic()
         try:
             resposta = self._http.get("/comunicacao", params=params)
@@ -115,6 +132,8 @@ class DjenClient:
         except httpx.HTTPError:
             raise FalhaDjen("erro de rede") from None
         duracao = time.monotonic() - comeco
+        if resposta.status_code == 429:
+            self._pausa = PAUSA_APOS_429
         if resposta.status_code != 200:
             raise FalhaDjen(f"HTTP {resposta.status_code}", resposta.status_code)
         try:

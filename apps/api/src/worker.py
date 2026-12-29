@@ -2,7 +2,11 @@
 
 O único processo que fala com o DJEN. A cada ciclo, depois das 05:00
 (America/Sao_Paulo), cria a busca automática de cada OAB que ainda não tem a de hoje,
-e executa a próxima busca de `buscas_djen` cuja hora chegou.
+e executa a próxima busca de `buscas_djen` cuja hora chegou. A que falha volta em 30
+minutos, até dar certo ou haver outra mais nova da mesma OAB.
+
+Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
+vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
 
 Os logs têm só contagens, durações e tipos de erro: nunca teor, nomes, OABs ou números
 de processo. Resultados de casos não cadastrados não são gravados, contados nem
@@ -17,6 +21,8 @@ from time import sleep
 from traceback import extract_tb
 from uuid import UUID
 
+from sqlalchemy import Connection, and_, exists, or_, text
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
@@ -33,6 +39,9 @@ logger = logging.getLogger(__name__)
 HORA_DA_BUSCA = time(5, 0)
 JANELA = timedelta(days=30)
 PAUSA_ENTRE_CICLOS = 10.0
+NOVA_TENTATIVA = timedelta(minutes=30)
+# Número arbitrário e fixo: a trava é a mesma para todo worker do mesmo banco.
+CHAVE_DA_TRAVA = 7_016_016
 
 
 class Worker:
@@ -42,9 +51,42 @@ class Worker:
         self._dia_do_aviso: date | None = None
 
     def run(self) -> None:
+        trava = self._espera_a_vez()
+        self._retoma_interrompidas()
         while True:
+            if trava is not None:
+                # Se a conexão caiu, a trava se perdeu e outro worker pode ter começado:
+                # o erro encerra este processo, e o Compose o reinicia na fila.
+                trava.execute(text("SELECT 1"))
             if not self.ciclo():
                 self._esperar(PAUSA_ENTRE_CICLOS)
+
+    def _espera_a_vez(self) -> Connection | None:
+        """Volta com a conexão que segura a trava, quando nenhum outro worker a tem."""
+        if database.engine.dialect.name != "postgresql":
+            return None
+        # AUTOCOMMIT: a trava é da conexão, e nenhuma transação fica aberta com ela.
+        conexao = database.engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        avisou = False
+        # Tentar em vez de bloquear no banco: assim o SIGTERM encerra a espera na hora.
+        while not conexao.scalar(text("SELECT pg_try_advisory_lock(:chave)"),
+                                 {"chave": CHAVE_DA_TRAVA}):
+            if not avisou:
+                avisou = True
+                logger.warning("outro worker esta trabalhando; esperando ele terminar")
+            self._esperar(PAUSA_ENTRE_CICLOS)
+        return conexao
+
+    def _retoma_interrompidas(self) -> None:
+        """Só com a trava na mão: sem outro worker, `em_andamento` é resto de um que parou."""
+        with Session(database.engine) as session:
+            interrompidas = session.exec(
+                select(BuscaDjen).where(BuscaDjen.status == StatusBusca.EM_ANDAMENTO)).all()
+            for busca in interrompidas:
+                busca.status = StatusBusca.PENDENTE
+            session.commit()
+        if interrompidas:
+            logger.info("%d busca(s) interrompida(s) de volta a fila", len(interrompidas))
 
     def ciclo(self) -> bool:
         """Executa no máximo uma busca. False se não havia nenhuma a fazer agora."""
@@ -77,9 +119,16 @@ class Worker:
         session.commit()
 
     def _proxima(self, session: Session) -> BuscaDjen | None:
+        mais_nova = aliased(BuscaDjen)
+        substituida = exists().where(
+            mais_nova.tipo == TipoBusca.OAB,
+            mais_nova.alvo == BuscaDjen.alvo,
+            mais_nova.created_at > BuscaDjen.created_at,
+        )
         return session.exec(
             select(BuscaDjen)
-            .where(BuscaDjen.status == StatusBusca.PENDENTE,
+            .where(or_(BuscaDjen.status == StatusBusca.PENDENTE,
+                       and_(BuscaDjen.status == StatusBusca.FALHOU, ~substituida)),
                    BuscaDjen.proxima_tentativa_em <= calendario.agora_utc())
             .order_by(BuscaDjen.proxima_tentativa_em, BuscaDjen.alvo)
             .limit(1)
@@ -92,21 +141,26 @@ class Worker:
             busca = session.get(BuscaDjen, busca_id)
             busca.status = StatusBusca.EM_ANDAMENTO
             busca.iniciada_em = comeco
+            busca.terminada_em = None
             busca.tentativas += 1
             busca.erro = None
             oab = OabNormal.da_chave(busca.alvo)
             session.commit()
 
         erro = None
+        nivel = logging.WARNING
         novas = 0
         try:
             for novas_da_pagina in self._busca_oab(oab):
                 novas += novas_da_pagina
         except FalhaDjen as falha:
             erro = str(falha)
+            if falha.status == 422:  # o DJEN não aceitou o pedido: engano nosso
+                nivel = logging.ERROR
         except Exception as falha:  # um erro nosso não pode parar as outras buscas
             # Só o tipo: a mensagem pode trazer o teor (parâmetros do SQL, por exemplo).
             erro = type(falha).__name__
+            nivel = logging.ERROR
             local = extract_tb(falha.__traceback__)[-1]
             logger.error("erro inesperado %s em %s:%s", erro, local.filename, local.lineno)
 
@@ -116,10 +170,13 @@ class Worker:
             busca.status = StatusBusca.FALHOU if erro else StatusBusca.CONCLUIDA
             busca.erro = erro
             busca.terminada_em = fim
+            if erro:
+                busca.proxima_tentativa_em = fim + NOVA_TENTATIVA
             session.commit()
         duracao = (fim - comeco).total_seconds()
         if erro:
-            logger.error("busca falhou em %.1f s: %s; %d publicacoes novas", duracao, erro, novas)
+            logger.log(nivel, "busca falhou em %.1f s: %s; %d publicacoes novas; nova tentativa em %d min",
+                       duracao, erro, novas, NOVA_TENTATIVA.total_seconds() // 60)
         else:
             logger.info("busca concluida em %.1f s: %d publicacoes novas", duracao, novas)
 
