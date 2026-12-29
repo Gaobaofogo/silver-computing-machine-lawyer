@@ -42,6 +42,8 @@ export interface EntityList<TRow, K extends string = string> {
   page: number;
   pageCount: number;
   isLoading: boolean;
+  /** The rows and total on screen still belong to the previous filters or page. */
+  isStale: boolean;
   error: unknown;
   filters: EntityListFilters<K>;
   /**
@@ -312,6 +314,7 @@ export function useEntityList<TRow, TBody, K extends string = string>(
     page,
     pageCount,
     isLoading: active.isLoading || pastLastPage,
+    isStale: isServer && serverQuery.isPlaceholderData,
     error: active.error,
     filters,
     setFilters,
