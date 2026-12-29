@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, beforeEach, afterEach } from 'vitest';
@@ -7,6 +7,8 @@ import Dashboard from './Dashboard';
 import { useCurrentOffice } from '../../contexts/OfficeContext';
 import { useAuth } from '../auth/useAuth';
 import { ToastProvider } from '../../ui/Toast';
+import type { BuscaStatus } from '../publicacoes/buscaStatus';
+import { buscaStatus } from '../publicacoes/publicacoesTestUtils';
 
 vi.mock('../auth/useAuth', () => ({ useAuth: vi.fn() }));
 
@@ -35,6 +37,7 @@ const PAINEL = {
   status: 'ok',
   totais: { processos: 12, clientes: 7, reclamados: 3, movimentos: 41 },
   por_status: { Cadastrado: 4, 'Em Andamento': 5, Concluido: 2, Arquivado: 1 },
+  publicacoes: { pendentes: 5, nao_lidas: 2 },
   sem_numero: 3,
   parados: {
     dias: 30,
@@ -73,6 +76,7 @@ const PAINEL_VAZIO = {
   status: 'ok',
   totais: { processos: 0, clientes: 0, reclamados: 0, movimentos: 0 },
   por_status: { Cadastrado: 0, 'Em Andamento': 0, Concluido: 0, Arquivado: 0 },
+  publicacoes: { pendentes: 0, nao_lidas: 0 },
   sem_numero: 0,
   parados: SEM_PARADOS,
   ultimas_movimentacoes: [],
@@ -89,13 +93,22 @@ const PAINEL_VAZIO = {
   ].map((mes) => ({ mes, total: 0 })),
 };
 
+/** Resposta de `/publicacoes/busca`; as de `mockApi` são as das outras rotas, em ordem. */
+let respostaDaBusca: () => Response;
+
 const mockApi = (...responses: Array<() => Promise<Response>>) => {
   let call = 0;
-  global.fetch = vi.fn(() => responses[Math.min(call++, responses.length - 1)]()) as any;
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => (
+    pathOf(input) === '/publicacoes/busca'
+      ? respostaDaBusca()
+      : responses[Math.min(call++, responses.length - 1)]()
+  )) as any;
 };
 
+const pathOf = (input: unknown): string => new URL(String(input), 'http://localhost').pathname;
+
 const requestedPaths = (): string[] =>
-  vi.mocked(global.fetch).mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname);
+  vi.mocked(global.fetch).mock.calls.map(([input]) => pathOf(input));
 
 beforeEach(() => {
   vi.mocked(useAuth).mockReturnValue({ user: { user_id: 'u1', nome: 'Ana', role: 'advogado' } } as any);
@@ -108,6 +121,7 @@ beforeEach(() => {
     setCurrentOffice: async () => {},
     refresh: async () => {},
   } as any);
+  respostaDaBusca = () => okJson({ status: 'ok', busca: buscaStatus() });
   mockApi(() => Promise.resolve(okJson(PAINEL)));
 });
 
@@ -131,11 +145,11 @@ const renderDash = () => {
 const hrefOf = async (name: string | RegExp) => (await screen.findByRole('link', { name })).getAttribute('href');
 
 describe('Dashboard', () => {
-  test('faz uma única requisição, a /painel', async () => {
+  test('pede só o painel e, para o bloco Publicações, o status da busca', async () => {
     renderDash();
     await screen.findByRole('link', { name: 'Processos: 12' });
 
-    expect(requestedPaths()).toEqual(['/painel']);
+    expect(requestedPaths()).toEqual(['/painel', '/publicacoes/busca']);
   });
 
   test('mostra o título e os atalhos de criação', async () => {
@@ -273,7 +287,7 @@ describe('Dashboard', () => {
     mockApi(() => new Promise<Response>(() => {}));
     renderDash();
 
-    expect(screen.getAllByTestId('skeleton')).toHaveLength(8);
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(9);
   });
 
   test('com erro mostra uma mensagem e "Tentar novamente" refaz a requisição', async () => {
@@ -286,7 +300,7 @@ describe('Dashboard', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }));
 
     expect(await screen.findByRole('link', { name: 'Processos: 12' })).toBeInTheDocument();
-    expect(requestedPaths()).toEqual(['/painel', '/painel']);
+    expect(requestedPaths()).toEqual(['/painel', '/painel', '/publicacoes/busca']);
   });
 
   test('escritório sem registros mostra o estado vazio com os três atalhos', async () => {
@@ -295,10 +309,93 @@ describe('Dashboard', () => {
 
     expect(await screen.findByText('Ainda não há registros neste escritório.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(requestedPaths()).toEqual(['/painel']);
     // Uma vez só: no estado vazio, não também no cabeçalho.
     expect(screen.getAllByRole('link', { name: 'Novo Processo' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Novo Cliente' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Novo Reclamado' })).toHaveLength(1);
+  });
+
+  describe('Publicações', () => {
+    const bloco = async () =>
+      (await screen.findByRole('heading', { level: 3, name: 'Publicações' })).parentElement!;
+    const comNumeros = (pendentes: number, nao_lidas: number) =>
+      mockApi(() => Promise.resolve(okJson({ ...PAINEL, publicacoes: { pendentes, nao_lidas } })));
+    const comBusca = (campos: Partial<BuscaStatus>) => {
+      respostaDaBusca = () => okJson({ status: 'ok', busca: buscaStatus(campos) });
+    };
+
+    test('é o primeiro bloco de "Precisa de atenção"', async () => {
+      renderDash();
+      await bloco();
+
+      const secao = screen.getByRole('heading', { level: 2, name: 'Precisa de atenção' }).parentElement!;
+      expect(within(secao).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Publicações');
+    });
+
+    test('cada número abre a lista já filtrada', async () => {
+      renderDash();
+
+      expect(await hrefOf('5 publicações pendentes')).toBe('/publicacoes?escritorio_id=o1');
+      expect(await hrefOf('2 não lidas por você')).toBe('/publicacoes?nao_lidas=true&escritorio_id=o1');
+    });
+
+    test('concorda com um só', async () => {
+      comNumeros(1, 1);
+      renderDash();
+
+      expect(await screen.findByRole('link', { name: '1 publicação pendente' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '1 não lida por você' })).toBeInTheDocument();
+    });
+
+    test('com pendentes já abertas, diz que nenhuma está por ler', async () => {
+      comNumeros(5, 0);
+      renderDash();
+
+      expect(await bloco()).toHaveTextContent('Nenhuma não lida por você.');
+      expect(screen.queryByRole('link', { name: /por você/ })).not.toBeInTheDocument();
+    });
+
+    test('sem pendentes, diz isso', async () => {
+      comNumeros(0, 0);
+      renderDash();
+
+      expect(await bloco()).toHaveTextContent('Nenhuma publicação pendente.');
+      expect(within(await bloco()).queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    test.each<[Partial<BuscaStatus>, string]>([
+      [{ estado: 'atrasada', desde: '2026-12-27T08:06:00+00:00' }, 'Não foi possível buscar publicações desde 27/12. Confira no DJEN.'],
+      [{ estado: 'sem_oab', atualizado_em: null }, 'nenhum advogado do escritório tem uma OAB válida'],
+      [{ estado: 'desligada', atualizado_em: null }, 'A busca de publicações está desligada nesta instalação'],
+    ])('avisa quando a busca não traz publicações: %o', async (busca, texto) => {
+      comNumeros(0, 0);
+      comBusca(busca);
+      renderDash();
+
+      const alerta = await within(await bloco()).findByRole('alert');
+      expect(alerta).toHaveTextContent(texto);
+      expect(within(alerta).getByRole('link', { name: 'Confira no DJEN' })).toHaveAttribute('href', 'https://comunica.pje.jus.br/');
+      expect(await bloco()).toHaveTextContent('Nenhuma publicação pendente.');
+    });
+
+    test('se o status da busca não carrega, avisa e mantém os números', async () => {
+      respostaDaBusca = () => okJson({ detail: 'falhou' }, 500);
+      renderDash();
+
+      expect(await within(await bloco()).findByRole('alert')).toHaveTextContent('Não foi possível verificar');
+      expect(screen.getByRole('link', { name: '5 publicações pendentes' })).toBeInTheDocument();
+    });
+
+    test.each(['em_dia', 'buscando'] as const)('com a busca %s não mostra o status', async (estado) => {
+      comBusca({ estado });
+      renderDash();
+      await waitFor(() => expect(requestedPaths()).toContain('/publicacoes/busca'));
+      await act(async () => {});
+
+      expect(within(await bloco()).queryByRole('alert')).not.toBeInTheDocument();
+      expect(await bloco()).not.toHaveTextContent(/Atualizado|Buscando/);
+    });
   });
 
   describe('Processos parados', () => {
@@ -351,8 +448,8 @@ describe('Dashboard', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
 
       expect(await screen.findByText('Nenhum processo parado há 30 dias ou mais.')).toBeInTheDocument();
-      expect(requestedPaths()).toEqual(['/painel', '/movimentos', '/painel']);
-      const [, init] = vi.mocked(global.fetch).mock.calls[1];
+      expect(requestedPaths()).toEqual(['/painel', '/publicacoes/busca', '/movimentos', '/painel']);
+      const [, init] = vi.mocked(global.fetch).mock.calls[2];
       expect(JSON.parse(String(init?.body))).toMatchObject({ processo_id: 'p2', status_anterior: 'Cadastrado' });
     });
 
