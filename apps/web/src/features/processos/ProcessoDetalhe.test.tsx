@@ -147,6 +147,27 @@ describe('ProcessoDetalhe — dados', () => {
     expect(screen.queryByTestId('area')).not.toBeInTheDocument();
   });
 
+  test('na linha do tempo, as Movimentações do DJEN têm a marca e o link da Publicação', async () => {
+    movimentos = [
+      MOVS[1],
+      { movimento_id: 'm3', processo_id: 'p1', data_movimento: '2026-12-01', tipo: 'Intimação',
+        descricao: '1ª Vara · Despacho', status_novo: null, publicacao_id: 'pub1', publicacao_cancelada: false },
+      { movimento_id: 'm4', processo_id: 'p1', data_movimento: '2026-12-02', tipo: 'Edital',
+        descricao: null, status_novo: null, publicacao_id: 'pub2', publicacao_cancelada: true },
+    ];
+    renderAs('advogado');
+    await loaded();
+    fireEvent.click(screen.getByRole('tab', { name: 'Movimentações' }));
+    const [digitada, normal, cancelada] = (await screen.findAllByRole('listitem')).map((li) => within(li));
+
+    expect(digitada.queryByText('DJEN')).not.toBeInTheDocument();
+    expect(digitada.queryByRole('link')).not.toBeInTheDocument();
+    expect(normal.getByText('DJEN')).toBeInTheDocument();
+    expect(normal.queryByText('Cancelada')).not.toBeInTheDocument();
+    expect(normal.getByRole('link', { name: 'Ver publicação' })).toHaveAttribute('href', '/publicacoes/pub1');
+    expect(cancelada.getByText('Cancelada')).toBeInTheDocument();
+  });
+
   test('assistente não vê valor_causa', async () => {
     renderAs('assistente');
     await loaded();
