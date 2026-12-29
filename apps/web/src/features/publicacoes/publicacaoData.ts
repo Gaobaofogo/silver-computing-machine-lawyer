@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { pendentesKey } from './pendentes';
 
 /** Linha de `GET /publicacoes`. */
 export interface PublicacaoItem {
@@ -43,7 +44,11 @@ export const publicacaoKey = (id: string) => ['publicacao', id] as const;
 
 /**
  * Abrir, tratar ou reabrir uma Publicação muda o que as outras telas mostram: aqui
- * ficam todas as chaves a atualizar, menos a da própria Publicação.
+ * ficam todas as chaves a atualizar (listas, contagem da sidebar e Dashboard), menos a
+ * da própria Publicação. Toda ação que muda as contagens passa por aqui.
  */
-export const invalidatePublicacoes = (qc: QueryClient): Promise<void> =>
-  qc.invalidateQueries({ queryKey: ['entity-list', '/publicacoes'] });
+export const invalidatePublicacoes = async (qc: QueryClient): Promise<void> => {
+  await Promise.all([['entity-list', '/publicacoes'], pendentesKey, ['painel']].map(
+    (queryKey) => qc.invalidateQueries({ queryKey }),
+  ));
+};

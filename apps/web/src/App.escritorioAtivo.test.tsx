@@ -59,6 +59,7 @@ const servidor = ({ method, path, params, escritorio }: Pedido, init?: RequestIn
       status: 'ok',
       totais: { processos: TOTAL_PROCESSOS[nome], clientes: 1, reclamados: 1, movimentos: 0 },
       por_status: { Cadastrado: 1, 'Em Andamento': 0, Concluido: 0, Arquivado: 0 },
+      publicacoes: { pendentes: 0, nao_lidas: 0 },
       sem_numero: 0,
       parados: { dias: 30, total: 0, processos: [] },
       ultimas_movimentacoes: [],
