@@ -1,4 +1,4 @@
-"""Worker de busca no DJEN (spec publicacoes-djen, ticket 01): da resposta do DJEN
+"""Worker de busca no DJEN (spec publicacoes-djen, tickets 01 e 02): da resposta do DJEN
 às linhas gravadas, pelo DJEN de imitação de `_djen.py`."""
 from datetime import date, timedelta
 import logging
@@ -13,6 +13,7 @@ from apps.api.src.models.auth import Role
 from apps.api.src.models.processo import StatusProcesso
 from apps.api.src.models.publicacao import OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.models.vinculo import VinculoEscritorio
+from apps.api.src.worker import PAUSA_ENTRE_CICLOS, Worker
 from apps.api.tests._djen import (
     NUMERO, OUTRO_NUMERO, buscas, esvazia_fila, publicacoes, resultado, semeia_escritorio,
     semeia_processo, semeia_usuario,
@@ -331,7 +332,7 @@ def test_falha_fica_registrada_e_nao_para_as_outras(worker, djen, caplog, respos
     semeia_usuario(escritorio, oab="2/CE")
     semeia_processo(escritorio)
     djen.publica("2/CE", resultado(NUMERO))
-    # Quantas tentativas cada pedido faz é assunto do ticket 02: a OAB 1 falha em todas.
+    # A OAB 1 falha em todas as tentativas.
     original = djen._responde
 
     def _so_a_primeira_falha(request):
@@ -350,6 +351,144 @@ def test_falha_fica_registrada_e_nao_para_as_outras(worker, djen, caplog, respos
     assert (concluida.status, concluida.erro) == (StatusBusca.CONCLUIDA, None)
     assert len(publicacoes()) == 1
     assert "NOME-DE-PARTE" not in caplog.text
+
+
+@pytest.mark.parametrize("resposta, espera", [
+    (httpx.Response(429), 60),
+    (httpx.Response(500), 3),
+    (httpx.ReadTimeout("x"), 3),
+    (httpx.ConnectError("x"), 3),
+    (httpx.Response(200, text="<html>"), 3),
+    (httpx.Response(422), 3),
+])
+def test_falha_passageira_e_resolvida_na_mesma_busca(worker, djen, relogio, resposta, espera):
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio)
+    semeia_processo(escritorio)
+    djen.publica("12345/CE", resultado(NUMERO))
+    djen.responde_com(resposta, resposta)
+
+    esvazia_fila(worker)
+
+    [busca] = buscas()
+    assert (busca.status, busca.tentativas, busca.erro) == (StatusBusca.CONCLUIDA, 1, None)
+    assert len(publicacoes()) == 1
+    assert len(djen.pedidos) == 3
+    assert relogio.esperas == [3, espera, espera]
+
+
+def test_429_tambem_atrasa_a_busca_seguinte(worker, djen):
+    # O limite é do IP: a próxima OAB não pode chegar antes de 1 minuto.
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio, oab="1/CE")
+    semeia_usuario(escritorio, oab="2/CE")
+    djen.responde_com(*[httpx.Response(429)] * 3)
+
+    esvazia_fila(worker)
+
+    assert djen.oabs_buscadas == ["1/CE", "1/CE", "1/CE", "2/CE"]
+    assert (djen.pedidos[3].quando - djen.pedidos[2].quando).total_seconds() >= 60
+
+
+def test_pedido_desiste_depois_de_90_segundos(worker, djen):
+    semeia_usuario(semeia_escritorio())
+
+    esvazia_fila(worker)
+
+    assert set(djen.pedidos[0].timeout.values()) == {90.0}
+
+
+def test_busca_que_falhou_tenta_de_novo_a_cada_30_minutos_ate_dar_certo(worker, djen, relogio):
+    semeia_usuario(semeia_escritorio())
+    djen.responde_com(*[httpx.Response(503)] * 6)
+
+    esvazia_fila(worker)
+
+    [busca] = buscas()
+    assert (busca.status, busca.tentativas, busca.erro) == (StatusBusca.FALHOU, 1, "HTTP 503")
+    assert busca.proxima_tentativa_em - busca.terminada_em == timedelta(minutes=30)
+    assert len(djen.pedidos) == 3
+
+    relogio.avanca(29 * 60)
+    esvazia_fila(worker)
+    assert len(djen.pedidos) == 3
+
+    relogio.avanca(60)
+    esvazia_fila(worker)
+    [busca] = buscas()
+    assert (busca.status, busca.tentativas) == (StatusBusca.FALHOU, 2)
+    assert len(djen.pedidos) == 6
+
+    relogio.avanca(30 * 60)
+    esvazia_fila(worker)
+    [busca] = buscas()
+    assert (busca.status, busca.tentativas, busca.erro) == (StatusBusca.CONCLUIDA, 3, None)
+
+
+def test_busca_mais_nova_da_mesma_oab_substitui_a_que_falhou(worker, djen, relogio):
+    semeia_usuario(semeia_escritorio(), oab="1/CE")
+    relogio.vai_para("2026-12-28 23:50")
+    djen.responde_com(*[httpx.Response(503)] * 3)
+    esvazia_fila(worker)
+
+    relogio.vai_para("2026-12-29 05:00")
+    esvazia_fila(worker)
+
+    # A de ontem venceu às 00:20, mas a de hoje já existe.
+    ontem, de_hoje = buscas()
+    assert (ontem.status, ontem.tentativas) == (StatusBusca.FALHOU, 1)
+    assert de_hoje.status == StatusBusca.CONCLUIDA
+    assert len(djen.pedidos) == 3 + 1
+
+
+def test_busca_mais_nova_de_outra_oab_nao_substitui(worker, djen, relogio):
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio, oab="1/CE")
+    djen.responde_com(*[httpx.Response(503)] * 3)
+    esvazia_fila(worker)
+    relogio.avanca(60)
+    semeia_usuario(escritorio, oab="2/CE")
+    esvazia_fila(worker)
+
+    relogio.avanca(30 * 60)
+    esvazia_fila(worker)
+
+    assert [b.status for b in buscas()] == [StatusBusca.CONCLUIDA] * 2
+
+
+def test_falha_na_pagina_2_guarda_a_1_e_completa_depois_sem_repetir(worker, djen, relogio):
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio)
+    semeia_processo(escritorio)
+    djen.publica("12345/CE", *(resultado(NUMERO) for _ in range(130)))
+    djen.responde_com(None, *[httpx.Response(500)] * 3)
+
+    esvazia_fila(worker)
+
+    [busca] = buscas()
+    assert busca.status == StatusBusca.FALHOU
+    assert len(publicacoes()) == 100
+
+    relogio.avanca(30 * 60)
+    esvazia_fila(worker)
+
+    [busca] = buscas()
+    assert busca.status == StatusBusca.CONCLUIDA
+    assert len({p.djen_id for p in publicacoes()}) == len(publicacoes()) == 130
+
+
+@pytest.mark.parametrize("status, nivel", [(422, logging.ERROR), (503, logging.WARNING)])
+def test_422_e_erro_nosso_e_sai_no_log_como_erro(worker, djen, caplog, status, nivel):
+    semeia_usuario(semeia_escritorio())
+    djen.responde_com(*[httpx.Response(status, text="CORPO")] * 3)
+
+    esvazia_fila(worker)
+
+    [busca] = buscas()
+    assert (busca.status, busca.erro) == (StatusBusca.FALHOU, f"HTTP {status}")
+    assert busca.proxima_tentativa_em > busca.terminada_em
+    assert max(r.levelno for r in caplog.records) == nivel
+    assert "CORPO" not in caplog.text and "12345" not in caplog.text
 
 
 def test_erro_inesperado_ao_salvar_vira_falha_so_com_o_tipo(worker, djen, caplog, monkeypatch):
@@ -417,7 +556,6 @@ class _Parou(Exception):
 
 
 def test_worker_ligado_espera_entre_ciclos_e_busca_na_hora(djen, relogio):
-    from apps.api.src.worker import Worker
     semeia_usuario(semeia_escritorio())
     relogio.vai_para("2026-12-28 04:58")
 
@@ -431,6 +569,31 @@ def test_worker_ligado_espera_entre_ciclos_e_busca_na_hora(djen, relogio):
 
     [pedido] = djen.pedidos
     assert pedido.quando.strftime("%H:%M") == "05:00"
+
+
+@pytest.mark.parametrize("paginas_antes", [0, 1])
+def test_busca_interrompida_e_retomada_quando_o_worker_sobe(djen, relogio, paginas_antes):
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio)
+    semeia_processo(escritorio)
+    djen.publica("12345/CE", *(resultado(NUMERO) for _ in range(130)))
+    # O SIGTERM do `docker compose stop` vira SystemExit no meio do pedido.
+    djen.responde_com(*[None] * paginas_antes, SystemExit(0))
+    with pytest.raises(SystemExit):
+        Worker(djen.cliente(), esperar=relogio.esperar).run()
+    [busca] = buscas()
+    assert busca.status == StatusBusca.EM_ANDAMENTO
+
+    def esperar(segundos):
+        relogio.esperar(segundos)
+        if segundos == PAUSA_ENTRE_CICLOS:  # fila vazia
+            raise _Parou
+    with pytest.raises(_Parou):
+        Worker(djen.cliente(), esperar=esperar).run()
+
+    [busca] = buscas()
+    assert (busca.status, busca.tentativas) == (StatusBusca.CONCLUIDA, 2)
+    assert len({p.djen_id for p in publicacoes()}) == len(publicacoes()) == 130
 
 
 @pytest.mark.parametrize("valor, ligada", [

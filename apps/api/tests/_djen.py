@@ -68,6 +68,7 @@ class Pedido:
     path: str
     params: dict
     headers: httpx.Headers
+    timeout: dict
 
 
 class DjenImitado:
@@ -100,10 +101,11 @@ class DjenImitado:
 
     def _responde(self, request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
-        self.pedidos.append(Pedido(self.relogio.agora(), request.url.path, params, request.headers))
+        self.pedidos.append(Pedido(self.relogio.agora(), request.url.path, params, request.headers,
+                                   request.extensions["timeout"]))
         self.relogio.avanca(self.demora)
         roteirizada = self._roteiro.pop(0) if self._roteiro else None
-        if isinstance(roteirizada, Exception):
+        if isinstance(roteirizada, BaseException):
             raise roteirizada
         if roteirizada is not None:
             return roteirizada
