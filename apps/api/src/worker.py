@@ -1,11 +1,12 @@
 """Worker de busca no DJEN (ADR-0016): `python -m apps.api.src.worker`.
 
-O único processo que fala com o DJEN. A cada ciclo, depois das 05:00
-(America/Sao_Paulo), cria a busca automática de cada OAB que ainda não tem a de hoje,
+O único processo que fala com o DJEN. A cada ciclo, cria a busca automática de cada OAB
+que não tem nenhuma desde a última vez que a hora chegou (`domain/agenda_da_busca.py`),
 e executa a próxima busca de `buscas_djen` cuja hora chegou; as pedidas por alguém vão
-antes das automáticas. A que falha volta em 30
-minutos, até dar certo ou haver outra mais nova da mesma OAB, automática ou pedida pelo
-mesmo Escritório. A busca pelo número traz o histórico só do Processo que a pediu.
+antes das automáticas. Uma busca perdida com o servidor desligado roda assim que ele
+volta, a qualquer hora. A que falha volta em 30 minutos, até dar certo ou haver outra
+mais nova da mesma OAB, automática ou pedida pelo mesmo Escritório. A busca pelo número
+traz o histórico só do Processo que a pediu.
 
 Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
 vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
@@ -27,7 +28,7 @@ from sqlalchemy import Connection, and_, exists, or_, text
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
-from apps.api.src.domain import calendario
+from apps.api.src.domain import agenda_da_busca, calendario
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra import database
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
@@ -36,7 +37,6 @@ from apps.api.src.services.publicacao import (
     JANELA, desde_por_oab, oab_ainda_buscada, oabs_dos_advogados, processo_do_historico, processos_da_oab,
     salva_resultados,
 )
-from apps.api.src.services.status_busca import HORA_DA_BUSCA
 
 logger = logging.getLogger(__name__)
 
@@ -46,16 +46,21 @@ NOVA_TENTATIVA = timedelta(minutes=30)
 CHAVE_DA_TRAVA = 7_016_016
 
 
-def _falta_buscar(de_hoje: list[BuscaDjen], escritorios: dict[UUID, datetime]) -> bool:
-    """Se a OAB ainda não tem a busca automática de hoje, ou se algum Escritório passou a
-    tê-la depois que as de hoje começaram: elas não olharam os Processos dele."""
-    if not any(busca.origem == OrigemBusca.AUTOMATICA for busca in de_hoje):
+def _falta_buscar(recentes: list[BuscaDjen], escritorios: dict[UUID, datetime],
+                  devida: datetime) -> bool:
+    """Se falta a busca automática da OAB. `recentes` são as criadas desde `devida`, a
+    última vez que a hora chegou.
+
+    Quem já tinha a OAB naquela hora precisa de uma automática. Quem passou a tê-la depois
+    só precisa de uma, automática ou pedida por ele, que olhe os seus Processos."""
+    if (any(desde <= devida for desde in escritorios.values())
+            and not any(busca.origem == OrigemBusca.AUTOMATICA for busca in recentes)):
         return True
     return any(
         not any(busca.escritorio_id in (None, escritorio_id)
                 and (busca.status in (StatusBusca.PENDENTE, StatusBusca.FALHOU)  # ainda vai rodar
                      or busca.iniciada_em >= desde)
-                for busca in de_hoje)
+                for busca in recentes)
         for escritorio_id, desde in escritorios.items())
 
 
@@ -107,7 +112,7 @@ class Worker:
     def ciclo(self) -> bool:
         """Executa, ou descarta, no máximo uma busca. False se não havia nenhuma a fazer agora."""
         with Session(database.engine) as session:
-            self._cria_buscas_do_dia(session)
+            self._cria_buscas_devidas(session)
             busca = self._proxima(session)
             if busca is None:
                 return False
@@ -120,26 +125,24 @@ class Worker:
         self._executa(busca_id)
         return True
 
-    def _cria_buscas_do_dia(self, session: Session) -> None:
+    def _cria_buscas_devidas(self, session: Session) -> None:
         agora = calendario.agora()
-        inicio = datetime.combine(agora.date(), HORA_DA_BUSCA, calendario.FUSO)
-        if agora < inicio:
-            return
+        devida = agenda_da_busca.ultima_devida(agenda_da_busca.HORA_PADRAO, agora)
         cadastradas = oabs_dos_advogados(session)
         ilegiveis = len({item.user_id for item in cadastradas if item.oab is None})
         if ilegiveis and self._dia_do_aviso != agora.date():
             self._dia_do_aviso = agora.date()
             logger.warning("%d usuario(s) com OAB ilegivel ficaram fora da busca", ilegiveis)
-        de_hoje: dict[str, list[BuscaDjen]] = {}
+        recentes: dict[str, list[BuscaDjen]] = {}
         for busca in session.exec(select(BuscaDjen).where(
             BuscaDjen.tipo == TipoBusca.OAB,
-            BuscaDjen.created_at >= inicio.astimezone(timezone.utc),
+            BuscaDjen.created_at >= devida.astimezone(timezone.utc),
         )).all():
-            de_hoje.setdefault(busca.alvo, []).append(busca)
+            recentes.setdefault(busca.alvo, []).append(busca)
         session.add_all(
             BuscaDjen(tipo=TipoBusca.OAB, alvo=str(oab), origem=OrigemBusca.AUTOMATICA)
             for oab, escritorios in sorted(desde_por_oab(cadastradas).items())
-            if _falta_buscar(de_hoje.get(str(oab), []), escritorios))
+            if _falta_buscar(recentes.get(str(oab), []), escritorios, devida))
         session.commit()
 
     def _proxima(self, session: Session) -> BuscaDjen | None:

@@ -87,15 +87,19 @@ def test_buscar_de_novo_nao_cria_nada_repetido(worker, djen, relogio):
 # --- horário --------------------------------------------------------------------
 
 def test_nada_e_buscado_antes_das_5(worker, djen, relogio):
+    """Com a de ontem feita."""
+    relogio.vai_para("2026-12-27 05:00")
     semeia_usuario(semeia_escritorio())
+    esvazia_fila(worker)
+    assert len(djen.pedidos) == 1
 
     relogio.vai_para("2026-12-28 04:59:59")
     assert worker.ciclo() is False
-    assert (djen.pedidos, buscas()) == ([], [])
+    assert (len(djen.pedidos), len(buscas())) == (1, 1)
 
     relogio.vai_para("2026-12-28 05:00:00")
     esvazia_fila(worker)
-    assert len(djen.pedidos) == 1
+    assert len(djen.pedidos) == 2
 
 
 def test_cada_oab_e_buscada_uma_vez_por_dia(worker, djen, relogio):
@@ -117,6 +121,37 @@ def test_worker_que_sobe_atrasado_busca_no_mesmo_dia(worker, djen, relogio):
     esvazia_fila(worker)
 
     assert djen.oabs_buscadas == ["12345/CE"]
+
+
+@pytest.mark.parametrize("volta", ["2026-12-28 00:10", "2026-12-28 04:59"])
+def test_busca_perdida_roda_quando_o_worker_volta_e_a_do_dia_tambem(worker, djen, relogio, volta):
+    relogio.vai_para("2026-12-26 05:00")
+    semeia_usuario(semeia_escritorio())
+    esvazia_fila(worker)  # a do dia 27 se perde, com o servidor desligado
+    contagem = []
+    for hora in (volta, "2026-12-28 04:59:30", "2026-12-28 05:00", "2026-12-28 23:59"):
+        relogio.vai_para(hora)
+        esvazia_fila(worker)
+        contagem.append(len(djen.pedidos))
+
+    assert contagem == [2, 2, 3, 3]
+
+
+def test_vinculo_novo_e_buscado_logo_antes_das_5(worker, djen, relogio):
+    relogio.vai_para("2026-12-27 05:00")
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio, oab="1/CE")
+    esvazia_fila(worker)
+
+    relogio.vai_para("2026-12-28 02:00")
+    semeia_usuario(escritorio, oab="2/CE")
+    esvazia_fila(worker)
+    esvazia_fila(worker)
+    assert djen.oabs_buscadas == ["1/CE", "2/CE"]
+
+    relogio.vai_para("2026-12-28 05:00")
+    esvazia_fila(worker)
+    assert djen.oabs_buscadas == ["1/CE", "2/CE", "1/CE", "2/CE"]
 
 
 # --- quais OABs -----------------------------------------------------------------
@@ -573,7 +608,10 @@ class _Parou(Exception):
 
 
 def test_worker_ligado_espera_entre_ciclos_e_busca_na_hora(djen, relogio):
+    relogio.vai_para("2026-12-27 05:00")
     semeia_usuario(semeia_escritorio())
+    esvazia_fila(Worker(djen.cliente(), esperar=relogio.esperar))
+    djen.pedidos.clear()
     relogio.vai_para("2026-12-28 04:58")
 
     def esperar(segundos):

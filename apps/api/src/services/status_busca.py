@@ -9,23 +9,20 @@ mesmo quando a OAB é a mesma.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from datetime import datetime, time, timedelta
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
-from apps.api.src.domain import calendario
+from apps.api.src.domain import agenda_da_busca, calendario
 from apps.api.src.infra.database import get_vinculo_by_user_escritorio
 from apps.api.src.models.publicacao import BuscaDjen, StatusBusca, TipoBusca
 from apps.api.src.models.vinculo import PapelVinculo
 from apps.api.src.services.buscar_agora import disponivel_em
 from apps.api.src.services.djen import busca_ligada
 from apps.api.src.services.publicacao import OabDeAdvogado, desde_por_oab, oabs_dos_advogados
-
-HORA_DA_BUSCA = time(5, 0)  # quando o worker cria as buscas do dia
-PRAZO = timedelta(hours=3)  # para terminar as do dia, ou a primeira de uma OAB nova
 
 
 @dataclass(frozen=True)
@@ -69,12 +66,13 @@ def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> Status
         return StatusDaBusca("sem_oab", oabs_invalidas=invalidas)
 
     agora = calendario.agora()
-    limite = _limite(agora)
+    limite = agenda_da_busca.concluida_desde(agenda_da_busca.HORA_PADRAO, agora)
     ultimas = {oab: _ultima_concluida(session, escritorio_id, str(oab), desde)
                for oab, desde in oabs.items()}
     atrasadas = {
         oab: ultimas[oab] or desde for oab, desde in oabs.items()
-        if (ultimas[oab] is None or ultimas[oab] < limite) and agora >= _prazo_da_primeira(desde)
+        if (ultimas[oab] is None or ultimas[oab] < limite)
+        and agora >= agenda_da_busca.prazo_da_primeira(desde)
     }
     em_curso = any(_em_curso(session, escritorio_id, str(oab)) for oab in oabs)
     falhou = any(_falhou(session, escritorio_id, str(oab)) for oab in oabs)
@@ -89,20 +87,6 @@ def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> Status
         "buscando" if falta_alguma or em_curso or falhou else "em_dia",
         oabs_invalidas=invalidas, busca_em_curso=em_curso, falhou=falhou,
         atualizado_em=None if falta_alguma else min(ultimas.values()))
-
-
-def _prazo_da_primeira(desde: datetime) -> datetime:
-    """Até quando a primeira busca de uma OAB nova pode terminar. Antes das 05:00 o worker
-    não cria nenhuma, e as 3 horas só contam a partir daí."""
-    desde = desde.astimezone(calendario.FUSO)
-    return max(desde, datetime.combine(desde.date(), HORA_DA_BUSCA, calendario.FUSO)) + PRAZO
-
-
-def _limite(agora: datetime) -> datetime:
-    """A última busca precisa ter terminado depois disto: 05:00 de hoje, ou de ontem
-    enquanto a de hoje ainda está no prazo."""
-    hoje = datetime.combine(agora.date(), HORA_DA_BUSCA, calendario.FUSO)
-    return hoje if agora >= hoje + PRAZO else hoje - timedelta(days=1)
 
 
 def _buscas_da_oab(alvo: str, escritorio_id: UUID):
