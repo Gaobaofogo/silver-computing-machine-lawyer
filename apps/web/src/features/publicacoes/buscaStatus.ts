@@ -3,8 +3,10 @@ import { apiFetch } from '../../lib/api';
 
 export interface OabDeAdvogado { nome: string; oab: string }
 
-/** `GET /publicacoes/busca`: se a busca no DJEN está em dia para o Escritório ativo. */
+/** `GET /publicacoes/busca`: se a busca no DJEN está em dia no Escritório ativo. */
 export interface BuscaStatus {
+  /** De quem são as OABs de todos os campos: só as de quem consulta (advogado) ou as do Escritório (assistente). */
+  visao: 'propria' | 'escritorio';
   estado: 'em_dia' | 'buscando' | 'atrasada' | 'sem_oab' | 'desligada';
   /** A mais antiga das últimas buscas das OABs; null se alguma nunca foi buscada. */
   atualizado_em: string | null;

@@ -616,8 +616,9 @@ def listar_publicacoes(
 
 @app.get("/publicacoes/busca", dependencies=[Depends(require_vinculo())])
 def consultar_busca(user=Depends(current_user), db: Session = Depends(get_db)):
-    """Se a busca no DJEN está em dia para o Escritório ativo; sem detalhes técnicos do erro."""
-    status = status_da_busca(db, UUID(user["escritorio_id"]))
+    """Se a busca no DJEN está em dia: a das próprias OABs, para quem é advogado no
+    Escritório ativo, ou a de todas, para o assistente. Sem detalhes técnicos do erro."""
+    status = status_da_busca(db, UUID(user["escritorio_id"]), UUID(user["user_id"]))
     return {"status": "ok", "busca": status_da_busca_to_dict(status)}
 
 @app.post("/publicacoes/busca", status_code=202, dependencies=[Depends(require_vinculo())])
