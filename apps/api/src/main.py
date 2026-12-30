@@ -548,7 +548,8 @@ def criar_movimento(m: MovimentoProcessualSchema, user=Depends(current_user), db
     from apps.api.src.services.processo import transicionar_status
     from apps.api.src.models.processo import Processo as _ProcModel, StatusProcesso as _SP
     payload = MovimentoProcessualSchema.model_validate(m.model_dump())
-    proc = get_processo(db, str(payload.processo_id))
+    # Travado: sem isso, uma exclusão no mesmo instante deixaria a Movimentação sem Processo.
+    proc = get_processo(db, str(payload.processo_id), trava=True)
     if proc is None or not _tenant_matches(proc.id_escritorio, user):
         raise HTTPException(status_code=404, detail="processo nao encontrado")
     if payload.status_novo == _SP.ARQUIVADO and user["role"] not in ("advogado", "admin"):

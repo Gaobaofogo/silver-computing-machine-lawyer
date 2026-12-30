@@ -1,5 +1,6 @@
 """Número trocado e Processo excluído (spec publicacoes-djen, ticket 13): as Publicações do
-número antigo saem com suas leituras, Movimentações e buscas, e nada de outro Processo muda."""
+número antigo saem com suas leituras, Movimentações e buscas; a exclusão leva também as
+Movimentações digitadas; e nada de outro Processo muda."""
 from datetime import date
 from uuid import UUID, uuid4
 
@@ -78,6 +79,7 @@ def _restam(processo_id) -> dict:
 
 
 SO_A_DIGITADA = {"publicacoes": 0, "leituras": 0, "do_djen": 0, "digitadas": 1}
+NADA = {"publicacoes": 0, "leituras": 0, "do_djen": 0, "digitadas": 0}
 TUDO = {"publicacoes": 2, "leituras": 2, "do_djen": 1, "digitadas": 1}
 
 
@@ -159,7 +161,7 @@ def test_a_troca_e_um_commit_so(client, processo, monkeypatch):
 
 # --- Processo excluído ----------------------------------------------------------------
 
-def test_excluir_leva_publicacoes_leituras_movimentacoes_do_djen_e_buscas(client, escritorio, processo):
+def test_excluir_leva_publicacoes_leituras_todas_as_movimentacoes_e_buscas(client, escritorio, processo):
     with Session(database.engine) as s:
         s.add(BuscaDjen(tipo=TipoBusca.PROCESSO, alvo=DIGITOS, processo_id=processo,
                         origem=OrigemBusca.NUMERO_NOVO, escritorio_id=escritorio))
@@ -167,9 +169,18 @@ def test_excluir_leva_publicacoes_leituras_movimentacoes_do_djen_e_buscas(client
 
     _exclui(client, processo)
 
-    assert _restam(processo) == SO_A_DIGITADA
+    assert _restam(processo) == NADA
     assert [b for b in buscas() if b.tipo == TipoBusca.PROCESSO] == []
     assert client.get("/publicacoes", params={"situacao": "todas"}).json()["total"] == 0
+
+
+def test_excluir_processo_sem_numero_leva_as_movimentacoes_digitadas(client, escritorio):
+    processo_id = semeia_processo(escritorio, None)
+    _movimenta(client, processo_id)
+
+    _exclui(client, processo_id)
+
+    assert _restam(processo_id) == NADA
 
 
 # --- nada de outro Processo muda ------------------------------------------------------
@@ -195,7 +206,8 @@ def test_outro_processo_com_o_mesmo_numero_fica_como_esta(client, escritorio, wo
 
     acao(client, alterado)
 
-    assert _restam(alterado) == {"publicacoes": 0, "leituras": 1, "do_djen": 0, "digitadas": 1}
+    digitadas = 0 if acao is _exclui else 1  # a troca de número não mexe nas digitadas
+    assert _restam(alterado) == {"publicacoes": 0, "leituras": 1, "do_djen": 0, "digitadas": digitadas}
     assert _restam(vizinho) == {"publicacoes": 1, "leituras": 1, "do_djen": 1, "digitadas": 1}
     assert (DIGITOS, StatusBusca.PENDENTE) in _nao_concluidas()
 

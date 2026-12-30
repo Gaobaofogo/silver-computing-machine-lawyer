@@ -149,8 +149,8 @@ export const ProcessoDetalhe: React.FC<{ id: string }> = ({ id }) => {
   const handleExcluir = async () => {
     const ok = await confirm({
       title: 'Excluir processo?',
-      description: 'O processo e seus movimentos deixarão de aparecer no escritório. '
-        + 'As publicações do processo e as movimentações delas serão excluídas.',
+      description: 'O processo, suas publicações e todas as suas movimentações serão excluídos. '
+        + 'Esta ação não pode ser desfeita.',
       confirmLabel: 'Excluir',
       destructive: true,
     });
