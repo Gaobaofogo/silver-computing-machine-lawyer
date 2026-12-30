@@ -20,8 +20,8 @@ _ARQUIVO = (Path(__file__).resolve().parents[1] / "alembic" / "versions"
 _TABELAS = {"publicacoes", "buscas_djen"}
 
 
-def _migracao():
-    spec = importlib.util.spec_from_file_location("migracao_0009", _ARQUIVO)
+def _migracao(arquivo=_ARQUIVO):
+    spec = importlib.util.spec_from_file_location(arquivo.stem, arquivo)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -39,9 +39,9 @@ def engine():
     return engine
 
 
-def _run(engine, passo):
+def _run(engine, passo, arquivo=_ARQUIVO):
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
-        getattr(_migracao(), passo)()
+        getattr(_migracao(arquivo), passo)()
 
 
 def _esquema(engine) -> dict:
@@ -65,6 +65,7 @@ def test_upgrade_cria_as_tabelas_iguais_as_dos_modelos(engine):
     SQLModel.metadata.create_all(dos_modelos)
 
     _run(engine, "upgrade")
+    _run(engine, "upgrade", _ARQUIVO.with_name("0013_busca_user_id.py"))  # traz `user_id`
 
     assert _esquema(engine) == _esquema(dos_modelos)
 

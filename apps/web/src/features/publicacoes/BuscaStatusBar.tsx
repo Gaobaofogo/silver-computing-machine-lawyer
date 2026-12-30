@@ -92,7 +92,7 @@ const OabsComProblema: React.FC<{ busca: BuscaStatus }> = ({ busca }) => {
   );
 };
 
-/** O status da busca com "Buscar agora". Quando uma busca em curso termina, atualiza a lista. */
+/** O status da busca, com "Buscar agora" para o advogado. Quando uma busca em curso termina, atualiza a lista. */
 export const BuscaStatusBar: React.FC = () => {
   const queryClient = useQueryClient();
   const { data: busca, isError } = useBuscaStatus({ acompanhar: true });
@@ -108,7 +108,7 @@ export const BuscaStatusBar: React.FC = () => {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1"><Situacao busca={busca} isError={isError} /></div>
-      <BuscarAgora busca={busca} />
+      {busca?.visao === 'propria' && <BuscarAgora busca={busca} />}
     </div>
   );
 };

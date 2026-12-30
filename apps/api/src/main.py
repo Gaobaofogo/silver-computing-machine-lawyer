@@ -621,11 +621,16 @@ def consultar_busca(user=Depends(current_user), db: Session = Depends(get_db)):
     status = status_da_busca(db, UUID(user["escritorio_id"]), UUID(user["user_id"]))
     return {"status": "ok", "busca": status_da_busca_to_dict(status)}
 
-@app.post("/publicacoes/busca", status_code=202, dependencies=[Depends(require_vinculo())])
+@app.post(
+    "/publicacoes/busca", status_code=202,
+    dependencies=[Depends(require_vinculo_role(
+        "advogado", "apenas advogados vinculados ao escritório podem buscar agora",
+    ))],
+)
 def buscar_agora(user=Depends(current_user), db: Session = Depends(get_db)):
-    """Pede uma busca das OABs do Escritório ativo; quem a faz é o worker."""
+    """Pede uma busca das próprias OABs; quem a faz é o worker."""
     try:
-        pede_busca(db, UUID(user["escritorio_id"]))
+        pede_busca(db, UUID(user["escritorio_id"]), UUID(user["user_id"]))
     except BuscaIndisponivel as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except PedidoRecente as exc:
