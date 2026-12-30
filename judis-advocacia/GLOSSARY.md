@@ -253,7 +253,7 @@ classDiagram
 - **Admin** é uma **persona global** que administra N escritórios; cada Escritório tem exatamente um **Responsável** e pode ter **vários Admins** que o administram, cada um por Vínculo. Ao criar um Escritório, o Responsável e, se for outro, o Admin que o criou ganham Vínculo nele: `advogado` com **Oab** completa, senão `assistente`.
 - **Admin** vê apenas os dados dos escritórios que administra (Q18-a), isto é, aqueles de que é o Responsável ou em que tem **Vínculo**, e apenas os Users com Vínculo em algum deles, mais a si mesmo (ADR-0008 §5, emenda de 2026-12-28). Só pode vincular a um Escritório os Users que vê.
 - **Vínculo** (`VinculoEscritorio`) registra `userId`, `escritorioId` e `role` (`advogado` ou `assistente`). O `admin` global **não** aparece no vínculo — é uma permissão de criação/administração, não de atuação. Todo User `advogado` ou `assistente` tem sempre **ao menos um** Vínculo: nasce vinculado ao Escritório ativo do admin que o cria, e o último Vínculo não pode ser removido (o admin desativa o User). Vínculo de Escritório já excluído não conta. Admins globais são criados só no servidor, com `scripts/manage.py create-admin`. Um User que ficou sem Vínculo é recuperado no servidor com `scripts/manage.py link-user --login <login> --escritorio <escritorio_id> --papel <advogado|assistente>`, que segue as regras da API (**Oab** para `advogado`, sem Vínculo repetido).
-- **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9). A **Oab principal** é a impressa nos documentos; as **Oabs suplementares** servem à busca de Publicações. Só o admin as edita.
+- **Oab** é um **Value Object** no `User`; exigida ao criar o vínculo `advogado` (Q8-Q9). A **Oab principal** é a impressa nos documentos; as **Oabs suplementares** servem à busca de Publicações. Só o admin as edita. A **Hora da busca** é a exceção: é do próprio advogado (6.2.4).
 - **Admin** pode **auto-vincular-se como advogado** em qualquer escritório que administra, mantendo poderes globais de admin e capacidades de advogado.
 - **Partes** é o nome da tela que reúne os **Clientes** e os **Reclamados** de um Escritório, cada um na sua aba. É só um nome de tela: não é entidade, e Cliente e Reclamado continuam cadastros separados.
 - **Seção** é um par título + corpo em texto formatado, escrito pelo **Escritório**, que um **Documento do Escritório** imprime depois dos seus blocos fixos. Cada Escritório tem **uma lista ordenada de Seções por Documento**. O título é opcional: com título, a Seção sai como "N - TÍTULO" (maiúsculas, numeração automática pela posição, continuando a numeração fixa do Documento); sem título, sai só o corpo e não consome número. Corpo vazio imprime só o título; Seção sem título e sem corpo não existe. _Evitar_: cláusula, bloco de texto, texto do Escritório.
@@ -453,6 +453,14 @@ stateDiagram-v2
 **Histórico**: Publicações de mais de 30 dias trazidas quando um Processo é cadastrado ou recebe seu número CNJ. Chegam já Tratadas, não contam como não lidas e não geram Movimentação.
 
 Quando o número CNJ de um Processo é trocado, as Publicações do número antigo pertencem a outro caso e são removidas, com suas Movimentações do DJEN. Quando o Processo é excluído, saem com ele todas as suas Publicações e Movimentações, inclusive as digitadas.
+
+**Busca diária**: a busca automática de Publicações pelas OABs de um advogado, uma vez por dia, na **Hora da busca** dele. _Evitar_: sincronização, atualização automática.
+
+**Hora da busca**: hora do dia, de 03:00 a 23:59 (America/Sao_Paulo), em que começa a **Busca diária** de **um advogado**. É da pessoa, e não do Escritório nem da OAB: vale para todas as suas OABs em todos os seus Escritórios. Só ele a altera; quem nunca a escolheu tem 05:00. Alterá-la nunca deixa o dia sem busca: se a de hoje ainda não foi feita e a hora nova já passou, ela é feita no momento da alteração; se já foi feita, a hora nova vale a partir de amanhã. _Evitar_: horário do Escritório, agendamento.
+
+**Busca extra**: busca automática única, feita quando a alteração da **Hora da busca** deixaria mais de 24 horas entre duas buscas. É feita às 05:00 anteriores à primeira busca na hora nova ou, se elas já passaram e a busca de hoje ainda não foi feita, no momento da alteração. Acontece uma só vez, antes de a hora nova começar a valer; depois volta a haver só a **Busca diária**.
+
+**Buscar agora**: busca que um advogado pede na tela, só pelas suas OABs. Não substitui a **Busca diária**.
 
 **Movimentação do DJEN**: `MovimentoProcessual` criado automaticamente por uma Publicação que não é Histórico, uma para cada Publicação, de qualquer tipo. Conta como Movimentação para a regra de **Processo parado**.
 
