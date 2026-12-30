@@ -93,10 +93,13 @@ def oabs_suplementares(session: Session, user_ids: Iterable[UUID]) -> dict[UUID,
 
 
 def oab_ainda_buscada(session: Session, busca: BuscaDjen) -> bool:
-    """Se alguém ainda se qualifica para a OAB da busca, no Escritório que a pediu ou,
-    se ninguém pediu, em qualquer um."""
-    escritorios = desde_por_oab(oabs_dos_advogados(session, busca.escritorio_id))
-    return OabNormal.da_chave(busca.alvo) in escritorios
+    """Se a busca ainda serve a alguém que se qualifica para a OAB: no Escritório onde foi
+    pedida, a pessoa que a pediu, em qualquer um, ou, se ninguém pediu, todos."""
+    oab = OabNormal.da_chave(busca.alvo)
+    return any(
+        item.oab == oab and (busca.escritorio_id in (None, item.escritorio_id)
+                             or item.user_id == busca.user_id)
+        for item in oabs_dos_advogados(session))
 
 
 def desde_por_oab(oabs: Iterable[OabDeAdvogado]) -> dict[OabNormal, dict[UUID, datetime]]:

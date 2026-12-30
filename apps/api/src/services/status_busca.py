@@ -4,8 +4,8 @@
 Quem é `advogado` no Escritório vê só as próprias OABs; o `assistente` vê as de todos.
 
 Calculado de `buscas_djen` e do relógio, nunca de um aviso do worker: um worker parado
-também aparece. Nada aqui depende de outro Escritório: a busca que ele pediu não conta,
-mesmo quando a OAB é a mesma.
+também aparece. Nada aqui revela outro Escritório: a busca pedida nele só conta se foi o
+dono da OAB, entre os que a visão mostra, quem a pediu.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -41,7 +41,8 @@ class StatusDaBusca:
     # espera a nova tentativa não conta aqui, e sim em `falhou`.
     busca_em_curso: bool = False
     falhou: bool = False  # a busca mais nova de alguma OAB
-    buscar_agora_em: datetime | None = None  # quando dá para pedir outra; None: já dá
+    # Quando a pessoa pode pedir outra; None: já pode, ou é assistente e não pede.
+    buscar_agora_em: datetime | None = None
 
 
 def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> StatusDaBusca:
@@ -52,7 +53,8 @@ def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> Sta
     if not busca_ligada():
         return StatusDaBusca("desligada", visao=visao)
     return replace(_estado(session, escritorio_id, user_id if propria else None),
-                   visao=visao, buscar_agora_em=disponivel_em(session, escritorio_id))
+                   visao=visao,
+                   buscar_agora_em=disponivel_em(session, user_id) if propria else None)
 
 
 def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> StatusDaBusca:
@@ -65,19 +67,21 @@ def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> Status
     desde_no_escritorio = desde_por_oab(do_escritorio)
     oabs = {item.oab: desde_no_escritorio[item.oab][escritorio_id]
             for item in cadastradas if item.oab is not None}
+    contam = {oab: _buscas_que_contam(
+        str(oab), escritorio_id, {item.user_id for item in cadastradas if item.oab == oab}) for oab in oabs}
     if not oabs:
         return StatusDaBusca("sem_oab", oabs_invalidas=invalidas)
 
     agora = calendario.agora()
     limite = _limite(agora)
-    ultimas = {oab: _ultima_concluida(session, escritorio_id, str(oab), desde)
+    ultimas = {oab: _ultima_concluida(session, contam[oab], desde)
                for oab, desde in oabs.items()}
     atrasadas = {
         oab: ultimas[oab] or desde for oab, desde in oabs.items()
         if (ultimas[oab] is None or ultimas[oab] < limite) and agora >= _prazo_da_primeira(desde)
     }
-    em_curso = any(_em_curso(session, escritorio_id, str(oab)) for oab in oabs)
-    falhou = any(_falhou(session, escritorio_id, str(oab)) for oab in oabs)
+    em_curso = any(_em_curso(session, contam[oab]) for oab in oabs)
+    falhou = any(_falhou(session, contam[oab]) for oab in oabs)
     if atrasadas:
         afetados = [item for item in cadastradas if item.oab in atrasadas]
         return StatusDaBusca(
@@ -105,30 +109,32 @@ def _limite(agora: datetime) -> datetime:
     return hoje if agora >= hoje + PRAZO else hoje - timedelta(days=1)
 
 
-def _buscas_da_oab(alvo: str, escritorio_id: UUID):
-    """Condições das buscas da OAB que contam para o Escritório: as automáticas e as dele."""
+def _buscas_que_contam(alvo: str, escritorio_id: UUID, donos: set[UUID]) -> tuple:
+    """Condições das buscas da OAB que contam: as automáticas, as pedidas neste Escritório e
+    as que um dos donos pediu em qualquer um."""
     return (BuscaDjen.tipo == TipoBusca.OAB, BuscaDjen.alvo == alvo,
-            or_(BuscaDjen.escritorio_id.is_(None), BuscaDjen.escritorio_id == escritorio_id))
+            or_(BuscaDjen.escritorio_id.is_(None), BuscaDjen.escritorio_id == escritorio_id,
+                BuscaDjen.user_id.in_(donos)))
 
 
-def _ultima_concluida(session: Session, escritorio_id: UUID, alvo: str, desde: datetime) -> datetime | None:
+def _ultima_concluida(session: Session, contam: tuple, desde: datetime) -> datetime | None:
     """A que começou antes de `desde` não olhou os Processos deste Escritório."""
     return session.exec(select(func.max(BuscaDjen.terminada_em)).where(
-        *_buscas_da_oab(alvo, escritorio_id),
+        *contam,
         BuscaDjen.status == StatusBusca.CONCLUIDA, BuscaDjen.iniciada_em >= desde)).one()
 
 
-def _em_curso(session: Session, escritorio_id: UUID, alvo: str) -> bool:
+def _em_curso(session: Session, contam: tuple) -> bool:
     return session.exec(select(BuscaDjen.busca_id).where(
-        *_buscas_da_oab(alvo, escritorio_id),
+        *contam,
         BuscaDjen.status.in_([StatusBusca.PENDENTE, StatusBusca.EM_ANDAMENTO]),
     ).limit(1)).first() is not None
 
 
-def _falhou(session: Session, escritorio_id: UUID, alvo: str) -> bool:
+def _falhou(session: Session, contam: tuple) -> bool:
     """Se a busca mais nova falhou e espera a nova tentativa. As mais antigas foram substituídas."""
     return session.exec(
-        select(BuscaDjen.status).where(*_buscas_da_oab(alvo, escritorio_id))
+        select(BuscaDjen.status).where(*contam)
         .order_by(BuscaDjen.created_at.desc()).limit(1)).first() == StatusBusca.FALHOU
 
 

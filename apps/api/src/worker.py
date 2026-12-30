@@ -4,8 +4,8 @@ O único processo que fala com o DJEN. A cada ciclo, depois das 05:00
 (America/Sao_Paulo), cria a busca automática de cada OAB que ainda não tem a de hoje,
 e executa a próxima busca de `buscas_djen` cuja hora chegou; as pedidas por alguém vão
 antes das automáticas. A que falha volta em 30
-minutos, até dar certo ou haver outra mais nova da mesma OAB, automática ou pedida pelo
-mesmo Escritório. A busca pelo número traz o histórico só do Processo que a pediu.
+minutos, até dar certo ou haver outra mais nova da mesma OAB, automática ou pedida pela
+mesma pessoa ou pelo mesmo Escritório. A busca pelo número traz o histórico só do Processo que a pediu.
 
 Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
 vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
@@ -148,9 +148,11 @@ class Worker:
             mais_nova.tipo == TipoBusca.OAB,
             mais_nova.alvo == BuscaDjen.alvo,
             mais_nova.created_at > BuscaDjen.created_at,
-            # A pedida por um Escritório não vale para os outros que têm a mesma OAB.
+            # A pedida só vale para o Escritório onde foi pedida e para quem a pediu, e não
+            # para os outros que têm a mesma OAB.
             or_(mais_nova.escritorio_id.is_(None),
-                mais_nova.escritorio_id == BuscaDjen.escritorio_id),
+                mais_nova.escritorio_id == BuscaDjen.escritorio_id,
+                mais_nova.user_id == BuscaDjen.user_id),
         )
         return session.exec(
             select(BuscaDjen)
