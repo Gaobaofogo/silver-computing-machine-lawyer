@@ -368,6 +368,8 @@ describe('Dashboard', () => {
       [{ estado: 'atrasada', desde: '2026-12-27T08:06:00+00:00' }, 'Não foi possível buscar publicações desde 27/12. Confira no DJEN.'],
       [{ estado: 'sem_oab', atualizado_em: null }, 'nenhum advogado do escritório tem uma OAB válida'],
       [{ estado: 'desligada', atualizado_em: null }, 'A busca de publicações está desligada nesta instalação'],
+      [{ visao: 'propria', estado: 'atrasada', desde: '2026-12-27T08:06:00+00:00' }, 'Não foi possível buscar suas publicações desde 27/12. Confira no DJEN.'],
+      [{ visao: 'propria', estado: 'sem_oab', atualizado_em: null }, 'você não tem uma OAB válida cadastrada. Peça a um administrador'],
     ])('avisa quando a busca não traz publicações: %o', async (busca, texto) => {
       comNumeros(0, 0);
       comBusca(busca);

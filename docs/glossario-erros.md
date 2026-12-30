@@ -274,7 +274,7 @@ ou `status` também é inválido.
 Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET` e `POST /publicacoes/busca`,
 `POST /publicacoes/{id}/tratar`, `POST /publicacoes/{id}/reabrir` e `POST /publicacoes/tratar-em-lote`
 (spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
-respostas (ADR-0017).
+respostas (ADR-0017), menos em `GET /publicacoes/busca` (spec `docs/specs/hora-da-busca-djen.md`).
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
@@ -306,7 +306,10 @@ qualquer outra falha como `Erro ao carregar a publicação.`
 
 `GET /publicacoes/busca` responde 200 em todos os estados da busca no DJEN, inclusive
 quando ela falha: `estado` é `em_dia`, `buscando`, `atrasada`, `sem_oab` ou `desligada`,
-e o erro técnico fica só em `buscas_djen` e nos logs. `busca_em_curso` diz se alguma espera
+e o erro técnico fica só em `buscas_djen` e nos logs. `visao` diz de quem é a resposta, pelo
+Vínculo no Escritório ativo e não pelo papel global: `propria`, para `advogado`, fala só das
+OABs dele, e nada do que acontece com as de um colega aparece; `escritorio`, para
+`assistente`, fala das OABs de todos os advogados e traz os nomes dos afetados. `busca_em_curso` diz se alguma espera
 a vez ou está rodando, `falhou` se a mais nova de alguma OAB falhou e espera a nova tentativa,
 e `buscar_agora_em` quando o Escritório pode pedir outra (vazio: já pode). Se a própria consulta falha, a tela
 diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
