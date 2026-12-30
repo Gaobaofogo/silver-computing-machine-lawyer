@@ -1,4 +1,7 @@
-"""Status da busca no DJEN para um Escritório (spec publicacoes-djen, "Search status").
+"""Status da busca no DJEN para quem consulta (specs publicacoes-djen e hora-da-busca-djen,
+"Search status").
+
+Quem é `advogado` no Escritório vê só as próprias OABs; o `assistente` vê as de todos.
 
 Calculado de `buscas_djen` e do relógio, nunca de um aviso do worker: um worker parado
 também aparece. Nada aqui depende de outro Escritório: a busca que ele pediu não conta,
@@ -14,7 +17,9 @@ from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
 from apps.api.src.domain import agenda_da_busca, calendario
+from apps.api.src.infra.database import get_vinculo_by_user_escritorio
 from apps.api.src.models.publicacao import BuscaDjen, StatusBusca, TipoBusca
+from apps.api.src.models.vinculo import PapelVinculo
 from apps.api.src.services.buscar_agora import disponivel_em
 from apps.api.src.services.djen import busca_ligada
 from apps.api.src.services.publicacao import OabDeAdvogado, desde_por_oab, oabs_dos_advogados
@@ -23,6 +28,7 @@ from apps.api.src.services.publicacao import OabDeAdvogado, desde_por_oab, oabs_
 @dataclass(frozen=True)
 class StatusDaBusca:
     estado: Literal["em_dia", "buscando", "atrasada", "sem_oab", "desligada"]
+    visao: Literal["propria", "escritorio"] = "escritorio"
     # A mais antiga das últimas buscas concluídas; None se falta a de alguma OAB.
     atualizado_em: datetime | None = None
     desde: datetime | None = None  # atrasada: desde quando não funciona
@@ -35,17 +41,27 @@ class StatusDaBusca:
     buscar_agora_em: datetime | None = None  # quando dá para pedir outra; None: já dá
 
 
-def status_da_busca(session: Session, escritorio_id: UUID) -> StatusDaBusca:
+def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> StatusDaBusca:
+    """O papel que decide a visão é o do Vínculo neste Escritório, não o global."""
+    vinculo = get_vinculo_by_user_escritorio(session, user_id, escritorio_id)
+    propria = vinculo is not None and vinculo.role == PapelVinculo.ADVOGADO
+    visao = "propria" if propria else "escritorio"
     if not busca_ligada():
-        return StatusDaBusca("desligada")
-    return replace(_estado(session, escritorio_id),
-                   buscar_agora_em=disponivel_em(session, escritorio_id))
+        return StatusDaBusca("desligada", visao=visao)
+    return replace(_estado(session, escritorio_id, user_id if propria else None),
+                   visao=visao, buscar_agora_em=disponivel_em(session, escritorio_id))
 
 
-def _estado(session: Session, escritorio_id: UUID) -> StatusDaBusca:
-    cadastradas = oabs_dos_advogados(session, escritorio_id)
+def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> StatusDaBusca:
+    """Das OABs do User `so_de` ou, sem ele, das de todo o Escritório."""
+    do_escritorio = oabs_dos_advogados(session, escritorio_id)
+    cadastradas = [item for item in do_escritorio if so_de is None or item.user_id == so_de]
     invalidas = [item for item in cadastradas if item.oab is None]
-    oabs = {oab: escritorios[escritorio_id] for oab, escritorios in desde_por_oab(cadastradas).items()}
+    # `desde` conta todos os donos da OAB no Escritório: o worker não a busca de novo quando
+    # um colega já a tinha.
+    desde_no_escritorio = desde_por_oab(do_escritorio)
+    oabs = {item.oab: desde_no_escritorio[item.oab][escritorio_id]
+            for item in cadastradas if item.oab is not None}
     if not oabs:
         return StatusDaBusca("sem_oab", oabs_invalidas=invalidas)
 
@@ -102,6 +118,7 @@ def _falhou(session: Session, escritorio_id: UUID, alvo: str) -> bool:
 
 def status_da_busca_to_dict(status: StatusDaBusca) -> dict:
     return {
+        "visao": status.visao,
         "estado": status.estado,
         "atualizado_em": status.atualizado_em.isoformat() if status.atualizado_em else None,
         "desde": status.desde.isoformat() if status.desde else None,

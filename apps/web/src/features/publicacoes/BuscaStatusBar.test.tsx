@@ -89,6 +89,47 @@ test.each([
   expect(within(alerta).getByRole('link', { name: 'Confira no DJEN' })).toBeInTheDocument();
 });
 
+// --- Visão do advogado: só as próprias OABs --------------------------------------------
+
+const ATRASADA: Partial<BuscaStatus> = { estado: 'atrasada', ...SEM_HORA, desde: '2026-12-27T08:06:00+00:00' };
+const propria = (campos: Partial<BuscaStatus>) => abrirCom({ visao: 'propria', ...campos });
+
+test.each<[Partial<BuscaStatus>, string]>([
+  [{ estado: 'em_dia' }, 'Suas publicações: atualizadas hoje às 05:06.'],
+  [{ estado: 'buscando' }, 'Buscando suas publicações… Última atualização: hoje às 05:06.'],
+  [{ estado: 'buscando', ...SEM_HORA }, 'Buscando suas publicações…'],
+])('advogado, sem problema: o texto fala das próprias publicações: %o', async (campos, texto) => {
+  propria(campos);
+
+  await waitFor(() => expect(screen.getAllByRole('status').map((el) => el.textContent)).toContain(texto));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+const OAB_DO_RUI = [{ nome: 'Rui Teste', oab: '12x45/CE' }];
+const FALHA_PROPRIA = 'A última busca das suas publicações falhou. O sistema vai tentar de novo em até 30 minutos.';
+
+test.each<[Partial<BuscaStatus>, string]>([
+  [ATRASADA, 'Não foi possível buscar suas publicações desde 27/12. Confira no DJEN.'],
+  [{ ...ATRASADA, busca_em_curso: true },
+    'Não foi possível buscar suas publicações desde 27/12. Confira no DJEN. Buscando suas publicações…'],
+  [{ ...ATRASADA, falhou: true },
+    `Não foi possível buscar suas publicações desde 27/12. Confira no DJEN. ${FALHA_PROPRIA}`],
+  [{ ...ATRASADA, advogados_afetados: [{ nome: 'Rui Teste', oab: '678/RN' }] },
+    'Não foi possível buscar suas publicações desde 27/12. Confira no DJEN.Suas OABs afetadas: 678/RN.'],
+  [{ estado: 'buscando', falhou: true },
+    `${FALHA_PROPRIA} Última atualização: hoje às 05:06. Confira no DJEN.`],
+  [{ estado: 'em_dia', oabs_invalidas: OAB_DO_RUI },
+    'Suas publicações: atualizadas hoje às 05:06.Sua OAB inválida, fora da busca: 12x45/CE. Peça a um administrador para corrigir.'],
+  [{ estado: 'sem_oab', ...SEM_HORA },
+    'Suas publicações não podem ser buscadas: você não tem uma OAB válida cadastrada. Peça a um administrador para cadastrar ou corrigir sua OAB. Confira no DJEN.'],
+  [{ estado: 'desligada', ...SEM_HORA },
+    'A busca de publicações está desligada nesta instalação: nenhuma publicação nova sua vai chegar. Confira no DJEN.'],
+])('advogado, com problema: o alerta fala com a pessoa: %o', async (campos, texto) => {
+  propria(campos);
+
+  expect((await screen.findByRole('alert')).textContent).toBe(texto);
+});
+
 const FALHOU = 'Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.';
 
 test('se o status não carrega, diz que não conseguiu verificar', async () => {
