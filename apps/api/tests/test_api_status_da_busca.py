@@ -171,7 +171,7 @@ def test_a_hora_mostrada_e_a_mais_antiga_das_ultimas_buscas(relogio, escritorio,
     busca_feita("1/CE", "2026-12-28 05:02")
     busca_feita("2/CE", "2026-12-27 05:01")
     busca_feita("2/CE", "2026-12-28 05:09")
-    busca_feita("1/CE", "2026-12-28 05:40")
+    busca_feita("1/CE", "2026-12-28 05:40", origem=OrigemBusca.BUSCAR_AGORA, escritorio_id=escritorio)
     relogio.vai_para("2026-12-28 09:00")
 
     assert em(status(bruno, escritorio)["atualizado_em"]) == "2026-12-28 05:09"
@@ -292,6 +292,69 @@ def test_o_vinculo_no_escritorio_ativo_decide_a_visao(relogio, escritorio, papel
     assert ve(outro) == ("escritorio", ["Rui"])
 
 
+# --- A hora de cada um -----------------------------------------------------------------
+
+@pytest.mark.parametrize("hora, ultima, agora, estado", [
+    ("05:00", "2026-12-27 05:06", "2026-12-28 07:59", "em_dia"),
+    ("05:00", "2026-12-27 05:06", "2026-12-28 08:00", "atrasada"),
+    ("18:00", "2026-12-27 18:06", "2026-12-28 08:00", "em_dia"),
+    ("18:00", "2026-12-27 18:06", "2026-12-28 20:59", "em_dia"),
+    ("18:00", "2026-12-27 18:06", "2026-12-28 21:00", "atrasada"),
+    ("18:00", "2026-12-28 18:00", "2026-12-28 21:00", "em_dia"),
+    ("23:50", "2026-12-27 23:56", "2026-12-29 02:49", "em_dia"),
+    ("23:50", "2026-12-27 23:56", "2026-12-29 02:50", "atrasada"),
+    ("23:50", "2026-12-29 00:10", "2026-12-29 02:50", "em_dia"),
+])
+def test_a_busca_tem_3_horas_a_partir_da_hora_de_quem_a_escolheu(
+        relogio, escritorio, bruno, hora, ultima, agora, estado):
+    ana = advogado("Ana", escritorio, hora=hora)
+    busca_feita("12345/CE", ultima)
+    relogio.vai_para(agora)
+
+    assert status(ana, escritorio)["estado"] == estado
+    assert status(bruno, escritorio)["estado"] == estado
+
+
+@pytest.mark.parametrize("agora, atrasados", [
+    ("2026-12-28 07:59", []), ("2026-12-28 08:00", ["Ana"]), ("2026-12-28 20:59", ["Ana"]),
+])
+def test_no_escritorio_cada_oab_e_julgada_pela_hora_do_dono(
+        relogio, escritorio, bruno, agora, atrasados):
+    advogado("Ana", escritorio, oab="1/CE")
+    advogado("Bia", escritorio, oab="2/CE", hora="18:00")
+    busca_feita("1/CE", "2026-12-27 05:06")
+    busca_feita("2/CE", "2026-12-27 18:06")
+    relogio.vai_para(agora)
+
+    assert [a["nome"] for a in status(bruno, escritorio)["advogados_afetados"]] == atrasados
+
+
+def test_dois_donos_da_mesma_oab_sao_julgados_cada_um_pela_sua_hora(relogio, escritorio, bruno):
+    ana = advogado("Ana", escritorio)
+    bia = advogado("Bia", escritorio, hora="18:00")
+    busca_feita("12345/CE", "2026-12-28 05:06")
+    relogio.vai_para("2026-12-28 21:00")
+
+    assert status(ana, escritorio)["estado"] == "em_dia"
+    assert status(bia, escritorio)["estado"] == "atrasada"
+    assert [a["nome"] for a in status(bruno, escritorio)["advogados_afetados"]] == ["Bia"]
+
+
+@pytest.mark.parametrize("ultima, estado", [
+    ("2026-12-27 23:56", "em_dia"),  # o worker não faz outra por causa do Vínculo novo
+    ("2026-12-26 23:56", "atrasada"),  # a do colega já estava atrasada
+])
+def test_vinculo_novo_com_a_oab_de_um_colega_e_julgado_pela_hora_dele(
+        relogio, escritorio, ultima, estado):
+    advogado("Bia", escritorio, hora="23:50")
+    busca_feita("12345/CE", ultima)
+    relogio.vai_para("2026-12-28 10:00")
+    ana = advogado("Ana", escritorio)  # as 05:00 de hoje vieram antes do Vínculo dela
+    relogio.vai_para("2026-12-28 13:30")
+
+    assert status(ana, escritorio)["estado"] == estado
+
+
 # --- Sem OAB e desligada -------------------------------------------------------------
 
 @pytest.mark.parametrize("agora", ["2026-12-28 04:59", "2026-12-28 07:59", "2026-12-28 08:00"])
@@ -381,6 +444,71 @@ def test_nada_do_outro_escritorio_aparece(relogio, escritorio, bruno):
         assert (busca["estado"], em(busca["atualizado_em"])) == ("em_dia", "2026-12-28 05:06")
         assert (busca["advogados_afetados"], busca["oabs_invalidas"]) == ([], [])
         assert busca["busca_em_curso"] is False
+
+
+@pytest.mark.parametrize("respostas_do_outro", [[], FALHAS])
+def test_a_hora_escolhida_no_outro_escritorio_nao_aparece(
+        worker, djen, relogio, escritorio, bruno, respostas_do_outro):
+    outro = semeia_escritorio("Outro Teste")
+    ana = advogado("Ana", escritorio)
+    bia = advogado("Bia", outro, hora="14:00")  # a mesma OAB
+    relogio.vai_para("2026-12-28 05:00")
+    esvazia_fila(worker)
+    antes = [status(quem, escritorio) for quem in (ana, bruno)]
+    assert [busca["estado"] for busca in antes] == ["em_dia"] * 2
+
+    relogio.vai_para("2026-12-28 14:00")
+    djen.responde_com(*respostas_do_outro)
+    esvazia_fila(worker)
+
+    assert len(buscas()) == 2
+    assert [status(quem, escritorio) for quem in (ana, bruno)] == antes
+    assert status(bia, outro)["falhou"] is bool(respostas_do_outro)
+    if not respostas_do_outro:
+        assert em(status(bia, outro)["atualizado_em"]) == "2026-12-28 14:00"
+    relogio.vai_para("2026-12-29 05:00")
+    esvazia_fila(worker)
+    assert em(status(ana, escritorio)["atualizado_em"]) == "2026-12-29 05:00"
+
+
+def test_a_busca_da_hora_do_outro_escritorio_na_fila_nao_aparece(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    advogado("Bia", semeia_escritorio("Outro Teste"), hora="14:00")
+    busca_feita("12345/CE", "2026-12-28 05:06")
+    busca_feita("12345/CE", "2026-12-28 14:00", status=StatusBusca.PENDENTE,
+                iniciada_em=None, terminada_em=None)
+    relogio.vai_para("2026-12-28 14:01")
+
+    busca = status(ana, escritorio)
+    assert (busca["estado"], busca["busca_em_curso"]) == ("em_dia", False)
+
+
+def test_a_hora_do_outro_escritorio_nao_atrasa_nem_adianta_o_aviso(relogio, escritorio):
+    ana = advogado("Ana", escritorio, hora="18:00")
+    advogado("Bia", semeia_escritorio("Outro Teste"))
+    busca_feita("12345/CE", "2026-12-27 18:06")
+    busca_feita("12345/CE", "2026-12-28 05:06")
+    relogio.vai_para("2026-12-28 20:59")
+    assert em(status(ana, escritorio)["atualizado_em"]) == "2026-12-27 18:06"
+    relogio.vai_para("2026-12-28 21:00")
+    assert em(status(ana, escritorio)["desde"]) == "2026-12-27 18:06"
+
+
+def test_a_busca_do_outro_escritorio_conta_quando_substitui_a_que_falhou(
+        worker, djen, relogio, escritorio):
+    """A que falhou não roda mais: sem contar a outra, o aviso de atraso seria falso."""
+    ana = advogado("Ana", escritorio)
+    advogado("Bia", semeia_escritorio("Outro Teste"), hora="05:20")
+    relogio.vai_para("2026-12-28 05:00")
+    djen.responde_com(*FALHAS)
+    esvazia_fila(worker)
+    assert status(ana, escritorio)["falhou"] is True
+    relogio.vai_para("2026-12-28 05:20")
+    esvazia_fila(worker)
+    relogio.vai_para("2026-12-28 09:00")
+
+    busca = status(ana, escritorio)
+    assert (busca["estado"], em(busca["atualizado_em"])) == ("em_dia", "2026-12-28 05:20")
 
 
 def test_oab_ja_buscada_por_outro_escritorio_e_buscada_de_novo_para_o_vinculo_novo(

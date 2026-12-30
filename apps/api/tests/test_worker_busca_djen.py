@@ -9,7 +9,7 @@ import pytest
 from sqlmodel import Session
 
 from apps.api.src.infra import database
-from apps.api.src.models.auth import Role
+from apps.api.src.models.auth import OabSuplementar, Role
 from apps.api.src.models.processo import StatusProcesso
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.models.vinculo import VinculoEscritorio
@@ -152,6 +152,97 @@ def test_vinculo_novo_e_buscado_logo_antes_das_5(worker, djen, relogio):
     relogio.vai_para("2026-12-28 05:00")
     esvazia_fila(worker)
     assert djen.oabs_buscadas == ["1/CE", "2/CE", "1/CE", "2/CE"]
+
+
+# --- a hora de cada um ------------------------------------------------------------
+
+def _buscadas_em(worker, djen, relogio, *horas):
+    """As OABs buscadas em cada hora, em ordem."""
+    por_hora = []
+    for hora in horas:
+        ja = len(djen.pedidos)
+        relogio.vai_para(hora)
+        esvazia_fila(worker)
+        por_hora.append(sorted(djen.oabs_buscadas[ja:]))
+    return por_hora
+
+
+def test_as_oabs_de_cada_um_sao_buscadas_na_hora_dele_uma_vez_por_dia(worker, djen, relogio):
+    relogio.vai_para("2026-12-27 04:00")
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio, oab="1/CE")
+    bia = semeia_usuario(escritorio, oab="2/CE", hora="18:00")
+    with Session(database.engine) as s:
+        s.add(OabSuplementar(user_id=bia, numero="3", uf="RN"))
+        s.commit()
+    esvazia_fila(worker)  # a primeira de cada OAB nova, logo
+
+    assert _buscadas_em(
+        worker, djen, relogio,
+        "2026-12-27 05:00", "2026-12-27 17:59", "2026-12-27 18:00", "2026-12-27 23:59",
+        "2026-12-28 04:59", "2026-12-28 05:00", "2026-12-28 17:59", "2026-12-28 18:00",
+    ) == [["1/CE"], [], ["2/CE", "3/RN"], [], [], ["1/CE"], [], ["2/CE", "3/RN"]]
+
+
+def test_oab_de_duas_contas_e_buscada_na_hora_de_cada_uma(worker, djen, relogio):
+    relogio.vai_para("2026-12-27 04:00")
+    semeia_usuario(semeia_escritorio("A Teste"))
+    semeia_usuario(semeia_escritorio("B Teste"), hora="14:00")
+    esvazia_fila(worker)
+
+    assert _buscadas_em(
+        worker, djen, relogio, "2026-12-27 05:00", "2026-12-27 13:59", "2026-12-27 14:00",
+        "2026-12-27 23:00", "2026-12-28 05:00", "2026-12-28 14:00",
+    ) == [["12345/CE"], [], ["12345/CE"], [], ["12345/CE"], ["12345/CE"]]
+
+
+def test_uma_busca_serve_as_duas_contas_se_as_duas_horas_ja_chegaram(worker, djen, relogio):
+    relogio.vai_para("2026-12-26 04:00")
+    semeia_usuario(semeia_escritorio("A Teste"))
+    semeia_usuario(semeia_escritorio("B Teste"), hora="14:00")
+    esvazia_fila(worker)
+
+    assert _buscadas_em(worker, djen, relogio, "2026-12-27 16:00", "2026-12-27 23:00") == [
+        ["12345/CE"], []]
+
+
+def test_a_das_23h50_perdida_roda_a_meia_noite_e_dez_e_a_do_dia_tambem(worker, djen, relogio):
+    relogio.vai_para("2026-12-26 23:50")
+    semeia_usuario(semeia_escritorio(), hora="23:50")
+    esvazia_fila(worker)  # a do dia 27 se perde, com o worker parado
+
+    assert _buscadas_em(
+        worker, djen, relogio, "2026-12-28 00:10", "2026-12-28 05:00", "2026-12-28 23:49",
+        "2026-12-28 23:50", "2026-12-29 00:10",
+    ) == [["12345/CE"], [], [], ["12345/CE"], []]
+
+
+def test_vinculo_novo_num_escritorio_que_ja_tem_a_oab_espera_a_hora_dele(worker, djen, relogio):
+    """A busca do colega já olhou os Processos do Escritório."""
+    relogio.vai_para("2026-12-27 23:50")
+    escritorio = semeia_escritorio()
+    semeia_usuario(escritorio, hora="23:50")
+    esvazia_fila(worker)
+    relogio.vai_para("2026-12-28 10:00")
+    semeia_usuario(escritorio)  # 05:00
+
+    assert _buscadas_em(
+        worker, djen, relogio, "2026-12-28 10:01", "2026-12-28 23:50", "2026-12-29 05:00",
+    ) == [[], ["12345/CE"], ["12345/CE"]]
+
+
+def test_falha_ja_substituida_nao_conta_como_a_primeira_busca_do_vinculo_novo(worker, djen, relogio):
+    relogio.vai_para("2026-12-27 04:00")
+    semeia_usuario(semeia_escritorio("A Teste"))
+    semeia_usuario(semeia_escritorio("B Teste"), hora="05:20")
+    esvazia_fila(worker)
+    djen.responde_com(*[httpx.Response(500)] * 3)
+    _buscadas_em(worker, djen, relogio, "2026-12-27 05:00", "2026-12-27 05:20")
+    relogio.vai_para("2026-12-27 10:00")
+    semeia_usuario(semeia_escritorio("C Teste"))
+
+    assert _buscadas_em(worker, djen, relogio, "2026-12-27 10:01", "2026-12-27 10:02") == [
+        ["12345/CE"], []]
 
 
 # --- quais OABs -----------------------------------------------------------------
@@ -567,7 +658,8 @@ def test_erro_inesperado_ao_salvar_vira_falha_so_com_o_tipo(worker, djen, caplog
 def test_logs_so_tem_contagem_duracao_e_tipo_de_erro(worker, djen, caplog):
     caplog.set_level(logging.DEBUG)
     escritorio = semeia_escritorio("NOME-DO-ESCRITORIO")
-    semeia_usuario(escritorio, oab="98765/CE")
+    user_id = semeia_usuario(escritorio, oab="98765/CE", hora="04:37")
+    semeia_usuario(escritorio, oab="ilegivel/CE", hora="04:37")
     semeia_processo(escritorio)
     djen.publica("98765/CE", resultado(
         NUMERO, texto="TEOR-SECRETO", advogados=[("NOME-ADV", "98765", "CE")],
@@ -577,7 +669,8 @@ def test_logs_so_tem_contagem_duracao_e_tipo_de_erro(worker, djen, caplog):
 
     assert len(publicacoes()) == 1
     assert "1 publicacoes novas" in caplog.text
-    for segredo in ("98765", "TEOR-SECRETO", "NOME-", NUMERO, "00012345620265070001"):
+    for segredo in ("98765", "TEOR-SECRETO", "NOME-", NUMERO, "00012345620265070001",
+                    "Usuário de Teste", str(user_id), "04:37", "4:37", "time(4, 37"):
         assert segredo not in caplog.text
 
 
