@@ -193,6 +193,9 @@ def test_quem_nao_se_qualifica_nao_pede_busca(admin, escritorio, campos):
 def test_a_oab_nova_e_buscada_fora_da_hora_da_busca_automatica(admin, ana, escritorio, worker, djen, relogio):
     semeia_processo(escritorio)
     djen.publica("678/RN", resultado())
+    relogio.vai_para("2026-12-27 05:00")
+    esvazia_fila(worker)
+    djen.pedidos.clear()
     relogio.vai_para("2026-12-28 03:00")
 
     edita(admin, ana, "12345/CE", "678/RN")
@@ -200,6 +203,21 @@ def test_a_oab_nova_e_buscada_fora_da_hora_da_busca_automatica(admin, ana, escri
 
     assert djen.oabs_buscadas == ["678/RN"]
     assert len(publicacoes()) == 1
+
+
+def test_a_oab_nova_e_buscada_uma_vez_so_ate_a_hora_seguinte(admin, ana, worker, djen, relogio):
+    relogio.vai_para("2026-12-28 05:00")
+    esvazia_fila(worker)
+    djen.pedidos.clear()
+    relogio.vai_para("2026-12-28 10:00")
+
+    edita(admin, ana, "12345/CE", "678/RN")
+    esvazia_fila(worker)
+    assert djen.oabs_buscadas == ["678/RN"]
+
+    relogio.vai_para("2026-12-29 05:00")
+    esvazia_fila(worker)
+    assert djen.oabs_buscadas == ["678/RN", "12345/CE", "678/RN"]
 
 
 def test_a_oab_nova_passa_na_frente_das_automaticas(admin, ana, escritorio, worker, djen, relogio):
@@ -340,6 +358,9 @@ def test_oab_de_quem_saiu_nao_e_mais_buscada_e_as_publicacoes_ficam(
 def test_busca_pedida_por_quem_perdeu_a_oab_para_mesmo_que_outro_escritorio_a_tenha(
         admin, ana, worker, djen, relogio):
     semeia_usuario(semeia_escritorio("Outro Teste"), oab="678/RN")
+    relogio.vai_para("2026-12-27 05:00")
+    esvazia_fila(worker)
+    djen.pedidos.clear()
     relogio.vai_para("2026-12-28 03:00")
     edita(admin, ana, "12345/CE", "678/RN")
     edita(admin, ana, "12345/CE")

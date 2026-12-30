@@ -339,9 +339,9 @@ def test_vinculo_novo_tem_3_horas(relogio, escritorio, bruno, agora, estado):
 
 
 @pytest.mark.parametrize("agora, estado", [
-    ("2026-12-28 04:59", "buscando"), ("2026-12-28 07:59", "buscando"), ("2026-12-28 08:00", "atrasada"),
+    ("2026-12-28 01:30", "buscando"), ("2026-12-28 04:29", "buscando"), ("2026-12-28 04:30", "atrasada"),
 ])
-def test_vinculo_da_madrugada_conta_as_3_horas_desde_as_5(relogio, escritorio, agora, estado):
+def test_vinculo_da_madrugada_tambem_tem_3_horas(relogio, escritorio, agora, estado):
     relogio.vai_para("2026-12-28 01:30")
     ana = advogado("Ana", escritorio)
     relogio.vai_para(agora)
