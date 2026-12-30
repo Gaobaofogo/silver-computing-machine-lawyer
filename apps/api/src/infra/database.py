@@ -579,7 +579,9 @@ def list_processos_do_reclamado(session, escritorio_id, reclamado_id, cliente_id
     return list(session.exec(stmt))
 
 
-def get_processo(session, processo_id: str):
+def get_processo(session, processo_id: str, trava: bool = False):
+    """O Processo, ou None. Com `trava`, a linha fica travada até o commit: ninguém o
+    exclui enquanto se grava algo dele."""
     from apps.api.src.models.processo import Processo
     from uuid import UUID
     try:
@@ -587,7 +589,7 @@ def get_processo(session, processo_id: str):
     except ValueError:
         return None
     try:
-        return session.get(Processo, pid)
+        return session.get(Processo, pid, with_for_update=trava or None)
     except Exception:
         return None
 
@@ -627,20 +629,24 @@ def update_processo(session, processo_id: str, payload, escritorio_id=None):
 
 
 def delete_processo(session, processo_id: str, escritorio_id=None) -> bool:
-    from apps.api.src.models.processo import Processo
+    """Exclui o Processo e tudo que é só dele, num só commit: Movimentações (digitadas e
+    do DJEN), Publicações, leituras e buscas."""
+    from sqlalchemy import delete
+    from apps.api.src.models.processo import MovimentoProcessual, Processo
     from apps.api.src.services.historico import ao_excluir_processo
     from uuid import UUID
     try:
         pid = UUID(processo_id)
     except ValueError:
         return False
-    # Travado: nenhuma busca grava Publicações dele enquanto sai.
+    # Travado: ninguém grava Publicação nem Movimentação dele enquanto sai.
     row = session.get(Processo, pid, with_for_update=True, populate_existing=True)
     if row is None:
         return False
     if not _pertence_ao_escritorio(row.id_escritorio, escritorio_id):
         return False
     ao_excluir_processo(session, row)
+    session.exec(delete(MovimentoProcessual).where(MovimentoProcessual.processo_id == pid))
     session.delete(row)
     session.commit()
     return True

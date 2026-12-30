@@ -452,7 +452,7 @@ stateDiagram-v2
 
 **Histórico**: Publicações de mais de 30 dias trazidas quando um Processo é cadastrado ou recebe seu número CNJ. Chegam já Tratadas, não contam como não lidas e não geram Movimentação.
 
-Quando o número CNJ de um Processo é trocado, as Publicações do número antigo pertencem a outro caso e são removidas, com suas Movimentações do DJEN.
+Quando o número CNJ de um Processo é trocado, as Publicações do número antigo pertencem a outro caso e são removidas, com suas Movimentações do DJEN. Quando o Processo é excluído, saem com ele todas as suas Publicações e Movimentações, inclusive as digitadas.
 
 **Movimentação do DJEN**: `MovimentoProcessual` criado automaticamente por uma Publicação que não é Histórico, uma para cada Publicação, de qualquer tipo. Conta como Movimentação para a regra de **Processo parado**.
 

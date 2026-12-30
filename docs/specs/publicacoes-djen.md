@@ -205,7 +205,7 @@ All `/publicacoes` routes use `require_vinculo()`, take the Escritório from the
 - **`GET /movimentos`** gains `publicacao_id` and whether that Publicação is cancelada.
 - **`GET /processos/{id}`** gains the state of its history search (none, waiting, done or failing).
 - **`POST /processos`** and **`PUT /processos/{id}`**: when the Processo ends up with a number it didn't have before, ask for the search by number. The comparison uses digits only, so changing only the format isn't a change. If it had another number, delete the old number's Publicações, their reads and their Movimentações, and cancel its waiting search, all in the same commit. Clearing the number does the same without a new search. A DJEN problem can never make saving a Processo fail.
-- **`DELETE /processos/{id}`** also deletes its Publicações, their reads, their Movimentações and its waiting searches. Movimentações typed by hand keep today's behaviour.
+- **`DELETE /processos/{id}`** also deletes its Publicações, their reads, its searches and all its Movimentações, typed by hand or from the DJEN, so that no case content is left behind (LGPD).
 - **`PUT /users/{id}/oabs`** (admin only): replaces the main OAB and the list of extras.
   - A user the admin can't see → 404, following the rule of `usuarios-e-escritorios-do-admin`.
   - Invalid format, or the same OAB twice for this user → 422.

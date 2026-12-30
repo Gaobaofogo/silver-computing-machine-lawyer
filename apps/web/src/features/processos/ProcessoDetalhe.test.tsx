@@ -421,7 +421,9 @@ describe('ProcessoDetalhe — status e exclusão (ADR-0007)', () => {
     await loaded();
     fireEvent.click(screen.getByRole('button', { name: 'Excluir processo' }));
     const confirmacao = await screen.findByRole('alertdialog', { name: /excluir processo/i });
-    expect(confirmacao).toHaveTextContent('As publicações do processo e as movimentações delas serão excluídas');
+    expect(confirmacao).toHaveTextContent(
+      'O processo, suas publicações e todas as suas movimentações serão excluídos. Esta ação não pode ser desfeita.',
+    );
     fireEvent.click(within(confirmacao).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(calls('DELETE', '/processos/p1')).toHaveLength(0);
