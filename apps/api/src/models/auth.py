@@ -6,7 +6,7 @@
 - `OabSuplementar`: as outras OABs do User, usadas só na busca de Publicações. Os documentos imprimem a principal,
   que fica no User.
 """
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 import enum
 from uuid import UUID, uuid4
 
@@ -30,6 +30,8 @@ class User(SQLModel, table=True):
     senha_hash: str = Field(min_length=60, max_length=200)  # bcrypt digest ~60 chars
     oab_numero: str | None = Field(default=None, max_length=20, index=True)
     oab_uf: str | None = Field(default=None, max_length=2, index=True)
+    # Hora da busca diária no DJEN, em São Paulo. Vazia: a padrão de `domain/agenda_da_busca.py`.
+    hora_busca: time | None = Field(default=None)
     ativo: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(

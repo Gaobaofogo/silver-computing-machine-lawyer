@@ -1,9 +1,9 @@
 """Worker de busca no DJEN (ADR-0016): `python -m apps.api.src.worker`.
 
 O único processo que fala com o DJEN. A cada ciclo, cria a busca automática de cada OAB
-que não tem nenhuma desde a última vez que a hora chegou (`domain/agenda_da_busca.py`),
-e executa a próxima busca de `buscas_djen` cuja hora chegou; as pedidas por alguém vão
-antes das automáticas. Uma busca perdida com o servidor desligado roda assim que ele
+que não tem nenhuma desde a última vez que a hora de um dono dela chegou
+(`domain/agenda_da_busca.py`), e executa a próxima busca de `buscas_djen` cuja hora
+chegou; as pedidas por alguém vão antes das automáticas. Uma busca perdida com o servidor desligado roda assim que ele
 volta, a qualquer hora. A que falha volta em 30 minutos, até dar certo ou haver outra
 mais nova da mesma OAB, automática ou pedida pela mesma pessoa ou pelo mesmo Escritório.
 A busca pelo número traz o histórico só do Processo que a pediu.
@@ -34,8 +34,8 @@ from apps.api.src.infra import database
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.services.djen import DjenClient, FalhaDjen, busca_ligada
 from apps.api.src.services.publicacao import (
-    JANELA, desde_por_oab, oab_ainda_buscada, oabs_dos_advogados, processo_do_historico, processos_da_oab,
-    salva_resultados,
+    JANELA, OabDeAdvogado, desde_por_oab, oab_ainda_buscada, oabs_dos_advogados, processo_do_historico,
+    processos_da_oab, salva_resultados,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,22 +46,39 @@ NOVA_TENTATIVA = timedelta(minutes=30)
 CHAVE_DA_TRAVA = 7_016_016
 
 
-def _falta_buscar(recentes: list[BuscaDjen], escritorios: dict[UUID, datetime],
-                  devida: datetime) -> bool:
-    """Se falta a busca automática da OAB. `recentes` são as criadas desde `devida`, a
-    última vez que a hora chegou.
+def _falta_buscar(donos: list[OabDeAdvogado], recentes: list[BuscaDjen], agora: datetime) -> bool:
+    """Se falta a busca automática de uma OAB, para algum dos seus donos. `recentes` são as
+    buscas dela, ao menos desde a última vez que a hora de cada dono chegou.
 
-    Quem já tinha a OAB naquela hora precisa de uma automática. Quem passou a tê-la depois
-    só precisa de uma, automática ou pedida por ele, que olhe os seus Processos."""
-    if (any(desde <= devida for desde in escritorios.values())
-            and not any(busca.origem == OrigemBusca.AUTOMATICA for busca in recentes)):
-        return True
-    return any(
-        not any(busca.escritorio_id in (None, escritorio_id)
-                and (busca.status in (StatusBusca.PENDENTE, StatusBusca.FALHOU)  # ainda vai rodar
-                     or busca.iniciada_em >= desde)
-                for busca in recentes)
-        for escritorio_id, desde in escritorios.items())
+    Quem já tinha a OAB na sua hora precisa de uma automática criada desde então. Quem passou
+    a tê-la depois só precisa de uma, automática ou pedida, que olhe os Processos do
+    Escritório; a de um colega que já a tinha serve."""
+    automaticas = [busca.created_at for busca in recentes if busca.origem == OrigemBusca.AUTOMATICA]
+    ultima_automatica = max(automaticas, default=None)
+    [escritorios] = desde_por_oab(donos).values()
+    for dono in donos:
+        devida = agenda_da_busca.ultima_devida(dono.hora, agora)
+        if dono.desde <= devida:
+            if ultima_automatica is None or ultima_automatica < devida:
+                return True
+        elif not any(_olha_o_escritorio(busca, dono.escritorio_id, escritorios[dono.escritorio_id], recentes)
+                     for busca in recentes):
+            return True
+    return False
+
+
+def _olha_o_escritorio(busca: BuscaDjen, escritorio_id: UUID, desde: datetime,
+                       recentes: list[BuscaDjen]) -> bool:
+    """Se a busca já olhou, ou ainda vai olhar, os Processos do Escritório, que tem a OAB
+    desde `desde`."""
+    if busca.escritorio_id not in (None, escritorio_id):
+        return False
+    if busca.status == StatusBusca.FALHOU:  # roda de novo, a não ser que outra a substitua
+        return not any(outra.created_at > busca.created_at
+                       and (outra.escritorio_id in (None, busca.escritorio_id)
+                            or (outra.user_id is not None and outra.user_id == busca.user_id))
+                       for outra in recentes)
+    return busca.status == StatusBusca.PENDENTE or busca.iniciada_em >= desde
 
 
 class Worker:
@@ -127,22 +144,28 @@ class Worker:
 
     def _cria_buscas_devidas(self, session: Session) -> None:
         agora = calendario.agora()
-        devida = agenda_da_busca.ultima_devida(agenda_da_busca.HORA_PADRAO, agora)
         cadastradas = oabs_dos_advogados(session)
         ilegiveis = len({item.user_id for item in cadastradas if item.oab is None})
         if ilegiveis and self._dia_do_aviso != agora.date():
             self._dia_do_aviso = agora.date()
             logger.warning("%d usuario(s) com OAB ilegivel ficaram fora da busca", ilegiveis)
+        donos: dict[OabNormal, list[OabDeAdvogado]] = {}
+        for item in cadastradas:
+            if item.oab is not None:
+                donos.setdefault(item.oab, []).append(item)
+        if not donos:
+            return
+        desde = min(agenda_da_busca.ultima_devida(item.hora, agora) for item in cadastradas)
         recentes: dict[str, list[BuscaDjen]] = {}
         for busca in session.exec(select(BuscaDjen).where(
             BuscaDjen.tipo == TipoBusca.OAB,
-            BuscaDjen.created_at >= devida.astimezone(timezone.utc),
+            BuscaDjen.created_at >= desde.astimezone(timezone.utc),
         )).all():
             recentes.setdefault(busca.alvo, []).append(busca)
         session.add_all(
             BuscaDjen(tipo=TipoBusca.OAB, alvo=str(oab), origem=OrigemBusca.AUTOMATICA)
-            for oab, escritorios in sorted(desde_por_oab(cadastradas).items())
-            if _falta_buscar(recentes.get(str(oab), []), escritorios, devida))
+            for oab in sorted(donos)
+            if _falta_buscar(donos[oab], recentes.get(str(oab), []), agora))
         session.commit()
 
     def _proxima(self, session: Session) -> BuscaDjen | None:

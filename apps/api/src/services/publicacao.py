@@ -2,13 +2,13 @@
 (ADR-0015; spec publicacoes-djen)."""
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from uuid import UUID
 
 from sqlalchemy import delete, func, tuple_, update
 from sqlmodel import Session, select
 
-from apps.api.src.domain import calendario
+from apps.api.src.domain import agenda_da_busca, calendario
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra.publicacoes import digitos_do_numero
 from apps.api.src.models.auth import OabSuplementar, User
@@ -34,6 +34,7 @@ class OabDeAdvogado:
     informada: str  # como foi cadastrada
     oab: OabNormal | None  # None: não dá para ler, e não é buscada
     desde: datetime  # quando passou a ser buscada para este Escritório
+    hora: time  # a Hora da busca do dono
 
 
 def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> list[OabDeAdvogado]:
@@ -45,7 +46,7 @@ def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> l
     nova; `users.updated_at` não serve, porque muda por outros motivos.
     """
     stmt = (
-        select(User.user_id, User.nome, User.oab_numero, User.oab_uf,
+        select(User.user_id, User.nome, User.oab_numero, User.oab_uf, User.hora_busca,
                VinculoEscritorio.escritorio_id, VinculoEscritorio.created_at)
         .join(VinculoEscritorio, VinculoEscritorio.user_id == User.user_id)
         # Vínculo de Escritório já excluído não conta.
@@ -66,7 +67,7 @@ def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> l
     oabs = []
     linhas = session.exec(stmt).all()
     suplementares = oabs_suplementares(session, {linha.user_id for linha in linhas})
-    for user_id, nome, principal, uf_principal, id_escritorio, vinculada_em in linhas:
+    for user_id, nome, principal, uf_principal, hora, id_escritorio, vinculada_em in linhas:
         do_usuario = [(principal, uf_principal)]
         do_usuario += [(extra.numero, extra.uf) for extra in suplementares.get(user_id, [])]
         for numero, uf in do_usuario:
@@ -77,6 +78,7 @@ def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> l
                 user_id=user_id, nome=nome, escritorio_id=id_escritorio, oab=oab,
                 informada="/".join(parte.strip() for parte in (numero, uf) if parte),
                 desde=max(vinculada_em, pedidas.get((id_escritorio, str(oab)), vinculada_em)),
+                hora=hora or agenda_da_busca.HORA_PADRAO,
             ))
     return oabs
 
