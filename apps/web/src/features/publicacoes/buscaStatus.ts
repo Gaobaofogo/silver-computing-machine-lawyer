@@ -19,7 +19,7 @@ export interface BuscaStatus {
   busca_em_curso: boolean;
   /** A última busca de alguma OAB falhou e espera a nova tentativa. */
   falhou: boolean;
-  /** Quando "Buscar agora" volta a ser aceito; null se já é. */
+  /** Quando "Buscar agora" volta a ser aceito desta pessoa; null se já é, ou para o assistente. */
   buscar_agora_em: string | null;
 }
 

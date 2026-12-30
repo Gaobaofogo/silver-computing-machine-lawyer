@@ -4,9 +4,9 @@
 Quem é `advogado` no Escritório vê só as próprias OABs; o `assistente` vê as de todos.
 
 Calculado de `buscas_djen` e do relógio, nunca de um aviso do worker: um worker parado
-também aparece. Cada OAB é julgada pela hora do seu dono. Nada aqui depende de outro
-Escritório: a busca que ele pediu, ou feita na hora escolhida lá, não conta, mesmo quando a
-OAB é a mesma.
+também aparece. Cada OAB é julgada pela hora do seu dono. Nada aqui revela outro
+Escritório: a busca pedida nele só conta se foi o dono da OAB, entre os que a visão mostra,
+quem a pediu, e a feita na hora escolhida por alguém de lá não conta.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -39,7 +39,8 @@ class StatusDaBusca:
     # espera a nova tentativa não conta aqui, e sim em `falhou`.
     busca_em_curso: bool = False
     falhou: bool = False  # a busca mais nova de alguma OAB
-    buscar_agora_em: datetime | None = None  # quando dá para pedir outra; None: já dá
+    # Quando a pessoa pode pedir outra; None: já pode, ou é assistente e não pede.
+    buscar_agora_em: datetime | None = None
 
 
 def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> StatusDaBusca:
@@ -50,7 +51,8 @@ def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> Sta
     if not busca_ligada():
         return StatusDaBusca("desligada", visao=visao)
     return replace(_estado(session, escritorio_id, user_id if propria else None),
-                   visao=visao, buscar_agora_em=disponivel_em(session, escritorio_id))
+                   visao=visao,
+                   buscar_agora_em=disponivel_em(session, user_id) if propria else None)
 
 
 def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> StatusDaBusca:
@@ -67,7 +69,9 @@ def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> Status
     # busca de novo para um Vínculo novo quando um colega já a tinha.
     donos = {item.oab: [outro for outro in do_escritorio if outro.oab == item.oab] for item in validas}
     desde = {oab: min(dono.desde for dono in donos[oab]) for oab in donos}
-    contam = {oab: _buscas_que_contam(session, escritorio_id, donos[oab], desde[oab]) for oab in donos}
+    contam = {oab: _buscas_que_contam(
+        session, escritorio_id, donos[oab], {item.user_id for item in validas if item.oab == oab},
+        desde[oab]) for oab in donos}
     ultimas = {oab: _ultima_concluida(contam[oab], desde[oab]) for oab in donos}
     atrasados = [item for item in validas
                  if _atrasada(item, donos[item.oab], ultimas[item.oab], desde[item.oab], agora)]
@@ -105,9 +109,10 @@ def _atrasada(item: OabDeAdvogado, donos: list[OabDeAdvogado], ultima: datetime 
 
 
 def _buscas_que_contam(session: Session, escritorio_id: UUID, donos: list[OabDeAdvogado],
-                       desde: datetime) -> list[Row]:
-    """As buscas da OAB que contam para o Escritório, da mais antiga à mais nova: as pedidas
-    por ele e as automáticas que o worker fez por causa dos `donos`, que são os dele.
+                       da_visao: set[UUID], desde: datetime) -> list[Row]:
+    """As buscas da OAB que contam, da mais antiga à mais nova: as pedidas neste Escritório,
+    as que um dono `da_visao` pediu em qualquer um, e as automáticas que o worker fez por
+    causa dos `donos`, que são todos os deste Escritório.
 
     A automática não diz de quem é a hora, e a da hora escolhida em outro Escritório não pode
     aparecer aqui. Ela é nossa se a hora de um dono chegou depois da automática anterior, ou se
@@ -118,7 +123,8 @@ def _buscas_que_contam(session: Session, escritorio_id: UUID, donos: list[OabDeA
         select(BuscaDjen.origem, BuscaDjen.status, BuscaDjen.created_at,
                BuscaDjen.iniciada_em, BuscaDjen.terminada_em)
         .where(BuscaDjen.tipo == TipoBusca.OAB, BuscaDjen.alvo == str(donos[0].oab),
-               or_(BuscaDjen.escritorio_id.is_(None), BuscaDjen.escritorio_id == escritorio_id))
+               or_(BuscaDjen.escritorio_id.is_(None), BuscaDjen.escritorio_id == escritorio_id,
+                   BuscaDjen.user_id.in_(da_visao)))
         .order_by(BuscaDjen.created_at)).all()
     contam: list[Row] = []
     olhou = False

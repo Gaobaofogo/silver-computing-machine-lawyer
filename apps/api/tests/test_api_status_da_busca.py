@@ -494,6 +494,24 @@ def test_a_hora_do_outro_escritorio_nao_atrasa_nem_adianta_o_aviso(relogio, escr
     assert em(status(ana, escritorio)["desde"]) == "2026-12-27 18:06"
 
 
+def test_dois_donos_com_horas_diferentes_nao_veem_a_do_outro_escritorio(
+        worker, relogio, escritorio, bruno):
+    ana = advogado("Ana", escritorio)
+    bia = advogado("Bia", escritorio, hora="18:00")
+    advogado("Caio", semeia_escritorio("Outro Teste"), hora="14:00")  # a mesma OAB
+    vistos = []
+    for hora in ("2026-12-28 05:00", "2026-12-28 14:00", "2026-12-28 18:00", "2026-12-28 21:00"):
+        relogio.vai_para(hora)
+        esvazia_fila(worker)
+        do_momento = [status(quem, escritorio) for quem in (ana, bia, bruno)]
+        assert {busca["estado"] for busca in do_momento} == {"em_dia"}
+        [visto] = {em(busca["atualizado_em"]) for busca in do_momento}
+        vistos.append(visto)
+
+    assert len(buscas()) == 3
+    assert vistos == ["2026-12-28 05:00", "2026-12-28 05:00", "2026-12-28 18:00", "2026-12-28 18:00"]
+
+
 def test_a_busca_do_outro_escritorio_conta_quando_substitui_a_que_falhou(
         worker, djen, relogio, escritorio):
     """A que falhou não roda mais: sem contar a outra, o aviso de atraso seria falso."""

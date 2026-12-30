@@ -274,15 +274,16 @@ ou `status` também é inválido.
 Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET` e `POST /publicacoes/busca`,
 `POST /publicacoes/{id}/tratar`, `POST /publicacoes/{id}/reabrir` e `POST /publicacoes/tratar-em-lote`
 (spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
-respostas (ADR-0017), menos em `GET /publicacoes/busca` (spec `docs/specs/hora-da-busca-djen.md`).
+respostas (ADR-0017), menos em `GET` e `POST /publicacoes/busca` (spec `docs/specs/hora-da-busca-djen.md`).
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
 | 403 | `sem vínculo com o escritório` | Usuário (inclusive admin global) sem vínculo com escritório | Autorização recusada (mesmo detail de `require_vinculo`) |
 | 404 | `publicacao nao encontrada` | `id` inexistente, fora do formato UUID **ou** de Publicação de outro Escritório; nada muda nem é marcado como lido | Anti-enumeração |
 | 409 | `A busca de publicações está desligada nesta instalação.` | `POST /publicacoes/busca` sem `DJEN_BUSCA_LIGADA=true` | Conflito com o estado atual |
-| 409 | `Nenhum advogado do escritório tem uma OAB válida cadastrada.` | `POST /publicacoes/busca` sem OAB a buscar | Conflito com o estado atual |
-| 429 | `Uma busca já foi pedida há pouco. Aguarde N minutos para pedir outra.` | `POST /publicacoes/busca` a menos de 15 minutos do último pedido do Escritório, de qualquer usuário; `Retry-After` traz os segundos | Limite de pedidos |
+| 403 | `apenas advogados vinculados ao escritório podem buscar agora` | `POST /publicacoes/busca` de quem tem outro papel no Vínculo com o Escritório ativo; um admin vinculado como `advogado` pode | Autorização recusada |
+| 409 | `Você não tem uma OAB válida cadastrada.` | `POST /publicacoes/busca` de quem não tem OAB a buscar, mesmo que um colega tenha | Conflito com o estado atual |
+| 429 | `Uma busca já foi pedida há pouco. Aguarde N minutos para pedir outra.` | `POST /publicacoes/busca` a menos de 15 minutos do último pedido da mesma pessoa, em qualquer Escritório; o de um colega não conta; `Retry-After` traz os segundos | Limite de pedidos |
 | 409 | `publicacao ja tratada` | `tratar` numa Publicação já Tratada; autor, data e nota do primeiro ficam | Conflito com o estado atual |
 | 404 | `publicacao nao encontrada` | `tratar-em-lote` por `ids`: algum deles inexistente, fora do formato UUID ou de outro Escritório; nenhuma muda | Anti-enumeração |
 | 409 | `a lista mudou; confira e tente de novo` | `tratar-em-lote` por `filtros`: o total filtrado já não é o `total` enviado; nenhuma muda | Conflito com o estado atual |
@@ -311,7 +312,7 @@ Vínculo no Escritório ativo e não pelo papel global: `propria`, para `advogad
 OABs dele, e nada do que acontece com as de um colega aparece; `escritorio`, para
 `assistente`, fala das OABs de todos os advogados e traz os nomes dos afetados. `busca_em_curso` diz se alguma espera
 a vez ou está rodando, `falhou` se a mais nova de alguma OAB falhou e espera a nova tentativa,
-e `buscar_agora_em` quando o Escritório pode pedir outra (vazio: já pode). Se a própria consulta falha, a tela
+e `buscar_agora_em` quando a pessoa pode pedir outra (vazio: já pode, ou é `assistente` e não pede). Se a própria consulta falha, a tela
 diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
 Recusas de `POST /publicacoes/busca` aparecem como vieram; qualquer outra falha, como
 `Erro ao pedir a busca de publicações.`

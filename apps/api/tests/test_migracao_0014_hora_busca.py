@@ -51,6 +51,10 @@ def engine():
     return engine
 
 
+def test_revisao_0014_segue_a_0013():
+    assert (_migracao().revision, _migracao().down_revision) == ("0014", "0013")
+
+
 def test_upgrade_deixa_a_tabela_igual_a_do_modelo_e_quem_existe_sem_hora(engine):
     dos_modelos = create_engine("sqlite://")
     SQLModel.metadata.tables["users"].create(dos_modelos)

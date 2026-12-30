@@ -5,8 +5,8 @@ que não tem nenhuma desde a última vez que a hora de um dono dela chegou
 (`domain/agenda_da_busca.py`), e executa a próxima busca de `buscas_djen` cuja hora
 chegou; as pedidas por alguém vão antes das automáticas. Uma busca perdida com o servidor desligado roda assim que ele
 volta, a qualquer hora. A que falha volta em 30 minutos, até dar certo ou haver outra
-mais nova da mesma OAB, automática ou pedida pelo mesmo Escritório. A busca pelo número
-traz o histórico só do Processo que a pediu.
+mais nova da mesma OAB, automática ou pedida pela mesma pessoa ou pelo mesmo Escritório.
+A busca pelo número traz o histórico só do Processo que a pediu.
 
 Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
 vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
@@ -75,7 +75,9 @@ def _olha_o_escritorio(busca: BuscaDjen, escritorio_id: UUID, desde: datetime,
         return False
     if busca.status == StatusBusca.FALHOU:  # roda de novo, a não ser que outra a substitua
         return not any(outra.created_at > busca.created_at
-                       and outra.escritorio_id in (None, busca.escritorio_id) for outra in recentes)
+                       and (outra.escritorio_id in (None, busca.escritorio_id)
+                            or (outra.user_id is not None and outra.user_id == busca.user_id))
+                       for outra in recentes)
     return busca.status == StatusBusca.PENDENTE or busca.iniciada_em >= desde
 
 
@@ -172,9 +174,11 @@ class Worker:
             mais_nova.tipo == TipoBusca.OAB,
             mais_nova.alvo == BuscaDjen.alvo,
             mais_nova.created_at > BuscaDjen.created_at,
-            # A pedida por um Escritório não vale para os outros que têm a mesma OAB.
+            # A pedida só vale para o Escritório onde foi pedida e para quem a pediu, e não
+            # para os outros que têm a mesma OAB.
             or_(mais_nova.escritorio_id.is_(None),
-                mais_nova.escritorio_id == BuscaDjen.escritorio_id),
+                mais_nova.escritorio_id == BuscaDjen.escritorio_id,
+                mais_nova.user_id == BuscaDjen.user_id),
         )
         return session.exec(
             select(BuscaDjen)
