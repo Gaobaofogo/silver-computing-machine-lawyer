@@ -2,13 +2,14 @@
 (ADR-0015; spec publicacoes-djen)."""
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import delete, func, tuple_, update
+from sqlalchemy import Row, delete, func, tuple_, update
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
+from apps.api.src.domain.agenda_da_busca import HORA_PADRAO, Agenda
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra.publicacoes import digitos_do_numero
 from apps.api.src.models.auth import OabSuplementar, User
@@ -34,19 +35,42 @@ class OabDeAdvogado:
     informada: str  # como foi cadastrada
     oab: OabNormal | None  # None: não dá para ler, e não é buscada
     desde: datetime  # quando passou a ser buscada para este Escritório
+    agenda: Agenda  # a Hora da busca do dono
+
+    def vale_como_a_do_dia(self, busca: BuscaDjen | Row) -> bool:
+        """Se a busca desta OAB é a do dia deste dono: qualquer automática, ou a que ele mesmo
+        pediu ao mudar de hora."""
+        return busca.origem == OrigemBusca.AUTOMATICA or (
+            busca.origem == OrigemBusca.HORA_ALTERADA and busca.user_id == self.user_id)
+
+
+def agenda_de(user: User) -> Agenda:
+    return Agenda(hora=user.hora_busca or HORA_PADRAO, desde=user.hora_busca_desde,
+                  extra_em=user.busca_extra_em, anterior_em=user.hora_busca_anterior_em,
+                  penultima_em=user.hora_busca_penultima_em,
+                  antepenultima_em=user.hora_busca_antepenultima_em)
+
+
+def grava_agenda(user: User, agenda: Agenda) -> None:
+    """O inverso de `agenda_de`, sem commit."""
+    user.hora_busca = agenda.hora
+    user.hora_busca_desde = agenda.desde
+    user.busca_extra_em = agenda.extra_em
+    user.hora_busca_anterior_em = agenda.anterior_em
+    user.hora_busca_penultima_em = agenda.penultima_em
+    user.hora_busca_antepenultima_em = agenda.antepenultima_em
 
 
 def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> list[OabDeAdvogado]:
     """As OABs a buscar, de um Escritório ou de todos: a única lista delas, usada pelo
     worker e pelo status da busca.
 
-    São a principal e as suplementares. Só contam usuários ativos, e o papel que vale é o do Vínculo, não o global. `desde` é
-    o mais recente entre a criação do Vínculo e a busca que o Escritório pediu pela OAB
-    nova; `users.updated_at` não serve, porque muda por outros motivos.
+    São a principal e as suplementares. Só contam usuários ativos, e o papel que vale é o do
+    Vínculo, não o global. `desde` é o mais recente entre a criação do Vínculo e a busca que o
+    Escritório pediu pela OAB nova; `users.updated_at` não serve, porque muda por outros motivos.
     """
     stmt = (
-        select(User.user_id, User.nome, User.oab_numero, User.oab_uf,
-               VinculoEscritorio.escritorio_id, VinculoEscritorio.created_at)
+        select(User, VinculoEscritorio.escritorio_id, VinculoEscritorio.created_at)
         .join(VinculoEscritorio, VinculoEscritorio.user_id == User.user_id)
         # Vínculo de Escritório já excluído não conta.
         .join(Escritorio, Escritorio.escritorio_id == VinculoEscritorio.escritorio_id)
@@ -65,20 +89,38 @@ def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> l
     pedidas = {(quem, alvo): quando for quem, alvo, quando in session.exec(novas).all()}
     oabs = []
     linhas = session.exec(stmt).all()
-    suplementares = oabs_suplementares(session, {linha.user_id for linha in linhas})
-    for user_id, nome, principal, uf_principal, id_escritorio, vinculada_em in linhas:
-        do_usuario = [(principal, uf_principal)]
-        do_usuario += [(extra.numero, extra.uf) for extra in suplementares.get(user_id, [])]
+    suplementares = oabs_suplementares(session, {user.user_id for user, *_ in linhas})
+    for user, id_escritorio, vinculada_em in linhas:
+        do_usuario = [(user.oab_numero, user.oab_uf)]
+        do_usuario += [(extra.numero, extra.uf) for extra in suplementares.get(user.user_id, [])]
         for numero, uf in do_usuario:
             if not (numero or "").strip():
                 continue
             oab = OabNormal.ler(numero, uf)
             oabs.append(OabDeAdvogado(
-                user_id=user_id, nome=nome, escritorio_id=id_escritorio, oab=oab,
+                user_id=user.user_id, nome=user.nome, escritorio_id=id_escritorio, oab=oab,
                 informada="/".join(parte.strip() for parte in (numero, uf) if parte),
                 desde=max(vinculada_em, pedidas.get((id_escritorio, str(oab)), vinculada_em)),
+                agenda=agenda_de(user),
             ))
     return oabs
+
+
+def oabs_validas_de(session: Session, user_id: UUID,
+                    escritorio_id: UUID | None = None) -> list[OabDeAdvogado]:
+    """As OABs a buscar de uma pessoa, uma vez por Escritório: neste ou em todos."""
+    return [item for item in oabs_dos_advogados(session, escritorio_id)
+            if item.user_id == user_id and item.oab is not None]
+
+
+def pede_buscas(session: Session, oabs: Iterable[OabDeAdvogado], origem: OrigemBusca,
+                escritorio_id: UUID, user_id: UUID, quando: datetime) -> None:
+    """Põe na fila, sem commit, uma busca por OAB, pedida pela pessoa no Escritório."""
+    em_utc = quando.astimezone(timezone.utc)
+    session.add_all(
+        BuscaDjen(tipo=TipoBusca.OAB, alvo=alvo, origem=origem, escritorio_id=escritorio_id,
+                  user_id=user_id, created_at=em_utc, proxima_tentativa_em=em_utc)
+        for alvo in sorted({str(item.oab) for item in oabs}))
 
 
 def oabs_suplementares(session: Session, user_ids: Iterable[UUID]) -> dict[UUID, list[OabSuplementar]]:
@@ -93,10 +135,13 @@ def oabs_suplementares(session: Session, user_ids: Iterable[UUID]) -> dict[UUID,
 
 
 def oab_ainda_buscada(session: Session, busca: BuscaDjen) -> bool:
-    """Se alguém ainda se qualifica para a OAB da busca, no Escritório que a pediu ou,
-    se ninguém pediu, em qualquer um."""
-    escritorios = desde_por_oab(oabs_dos_advogados(session, busca.escritorio_id))
-    return OabNormal.da_chave(busca.alvo) in escritorios
+    """Se a busca ainda serve a alguém que se qualifica para a OAB: no Escritório onde foi
+    pedida, a pessoa que a pediu, em qualquer um, ou, se ninguém pediu, todos."""
+    oab = OabNormal.da_chave(busca.alvo)
+    return any(
+        item.oab == oab and (busca.escritorio_id in (None, item.escritorio_id)
+                             or item.user_id == busca.user_id)
+        for item in oabs_dos_advogados(session))
 
 
 def desde_por_oab(oabs: Iterable[OabDeAdvogado]) -> dict[OabNormal, dict[UUID, datetime]]:

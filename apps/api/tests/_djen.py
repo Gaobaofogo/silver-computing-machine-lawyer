@@ -18,7 +18,7 @@ DJEN, com relógio e espera falsos: nada dorme e nada sai da máquina. Use as fi
 Os resultados são inventados. Nunca copie um caso real para cá.
 """
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from itertools import count
 import json
 from uuid import UUID, uuid4
@@ -189,12 +189,13 @@ def semeia_escritorio(nome: str = "Escritório de Teste") -> UUID:
 
 
 def semeia_usuario(*escritorios: UUID, oab: str | None = "12345/CE", papel: str = "advogado",
-                   role: Role = Role.ADVOGADO, ativo: bool = True) -> UUID:
-    """User com Vínculo `papel` em cada Escritório. `oab` no formato "12345-A/CE"."""
+                   role: Role = Role.ADVOGADO, ativo: bool = True, hora: str | None = None) -> UUID:
+    """User com Vínculo `papel` em cada Escritório. `oab` no formato "12345-A/CE" e `hora`,
+    a Hora da busca, no formato "23:50"; sem ela, vale a padrão."""
     numero, _, uf = (oab or "").rpartition("/")
     user = _grava(User(login=f"user-{uuid4()}", nome="Usuário de Teste", role=role,
                        senha_hash="x" * 60, oab_numero=numero or None, oab_uf=uf or None,
-                       ativo=ativo))
+                       ativo=ativo, hora_busca=time.fromisoformat(hora) if hora else None))
     for escritorio_id in escritorios:
         _grava(VinculoEscritorio(user_id=user.user_id, escritorio_id=escritorio_id, role=papel))
     return user.user_id

@@ -156,9 +156,12 @@ def test_virar_o_dia_durante_a_busca_da_manha_nao_faz_historico(escritorio, work
 @pytest.mark.parametrize("historico_primeiro", [True, False])
 def test_historico_e_busca_da_manha_criam_a_publicacao_uma_vez(
         escritorio, worker, djen, relogio, historico_primeiro):
+    if historico_primeiro:
+        relogio.vai_para("2026-12-27 05:00")
     client = entra_como(semeia_usuario(escritorio), escritorio)
     djen.publica("12345/CE", resultado(NUMERO))
     if historico_primeiro:
+        esvazia_fila(worker)  # a de ontem
         relogio.vai_para("2026-12-28 04:00")
         _cria(client, NUMERO)
         esvazia_fila(worker)

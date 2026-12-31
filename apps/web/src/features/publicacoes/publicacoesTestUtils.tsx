@@ -53,6 +53,7 @@ export const publicacao = (campos: Partial<Publicacao> = {}): Publicacao => ({
 });
 
 export const buscaStatus = (campos: Partial<BuscaStatus> = {}): BuscaStatus => ({
+  visao: 'escritorio',
   estado: 'em_dia',
   atualizado_em: '2026-12-28T08:06:00+00:00',
   desde: null,
@@ -61,6 +62,9 @@ export const buscaStatus = (campos: Partial<BuscaStatus> = {}): BuscaStatus => (
   busca_em_curso: false,
   falhou: false,
   buscar_agora_em: null,
+  hora_busca: null,
+  proxima_busca_em: null,
+  busca_extra_em: null,
   ...campos,
 });
 

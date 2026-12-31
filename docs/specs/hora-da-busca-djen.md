@@ -43,7 +43,7 @@ The search status becomes personal too: an advogado sees when **their** OABs wer
 
 ### Changing the hour
 
-**A change never leaves a day without a search.** "Today's search was done" means that the hour in force came today and its search entered the queue, whatever its status: if it failed, it keeps its own retry every 30 minutes, and the change doesn't stop it.
+**A change never leaves a day without a search.** "Today's search was done" means that the hour in force came today and its search entered the queue, whatever its status: if it failed, it keeps its own retry every 30 minutes, and the change doesn't stop it. With more than one OAB, no OAB that the person already had at that hour may be missing its search. An OAB or Vínculo newer than that owes nothing: its first search is asked for separately.
 
 | Today's search | New hour | What happens |
 |---|---|---|
@@ -85,11 +85,12 @@ Saving the hour already in force changes nothing.
 
 Each ticket that changes the database adds its own small migration, with the next free number (from 0013), idempotent like the others. No ticket edits a migration already merged.
 
-- **`users`** gains four optional columns, all empty for existing users:
+- **`users`** gains six optional columns, all empty for existing users:
   - `hora_busca`: the chosen time of day. Empty means 05:00.
   - `hora_busca_desde`: the moment of the first search under this hour (now, later today or tomorrow, from the table above). Empty means it always applied.
   - `busca_extra_em`: when the extra search is due (a 05:00, or the moment of the change). Empty when the change doesn't need one. It is always before `hora_busca_desde`.
   - `hora_busca_anterior_em`: the last time a search was due before the change. Used to measure the 24 hours and by the late warning. When the hour is changed again before any search under the new one was due, extra included, it stays as it was.
+  - `hora_busca_penultima_em` and `hora_busca_antepenultima_em`: the times a search was due before `hora_busca_anterior_em`, newest first. "One day before it" is wrong after two changes close together, and the late warning would be false; there are two because an extra search and the first one under the new hour can both still be within their 3 hours.
 - **`buscas_djen`** gains an optional `user_id`: who asked for the search. It is empty for the worker's own searches and for old rows.
 - `origem` gains `hora_alterada`: a search that a change of hour asked to run right away.
 - Each downgrade removes its own columns. The one for `hora_alterada` turns those rows into `automatica`, because older code can't read the new origin.
@@ -113,7 +114,7 @@ The worker, the status and the new route all use it. None of them may work out t
 - An OAB that two accounts have is searched at each account's hour. If one search was created after both were due, it serves both.
 - A new `advogado` Vínculo or OAB doesn't wait for the hour: as today, if no search has looked at it yet, one is created. This now applies at any time of day, and not only after 05:00.
 - **Priority:** `hora_alterada` goes with the requested searches, before the automatic ones.
-- **Retries:** a failed search is replaced by a newer one of the same OAB that is automatic, or asked by the same person or the same Escritório.
+- **Retries:** a failed search is replaced by a newer one of the same OAB that is automatic, or asked by the same person or the same Escritório. Exception: a `hora_alterada` search is its owner's daily search, in every Escritório of theirs, so another person's request never replaces it; only a newer automatic one, or one by the same person, does.
 - Logs stay the same: counts, durations and error types, never the person or the hour.
 
 ### Search status
@@ -122,7 +123,7 @@ The worker, the status and the new route all use it. None of them may work out t
 - **Office view** (`assistente` Vínculo): all the OABs of the Escritório, as today, with names. Each OAB is judged by its own owner's hour.
 - The Vínculo in the active Escritório decides, not the global role. Someone who is advogado in one Escritório and assistente in another sees each view in its place.
 - **Late:** a search has 3 hours from when it was due, even past midnight. An OAB is late when its last `concluida` search finished before the most recent due time whose 3 hours are over.
-- **Around a change of hour**, until 3 hours after the first search under it (the extra one, if there is one), the reference is `hora_busca_anterior_em`, or one day before it while its own 3 hours are not over. So a change **never clears a warning** already showing, and never causes a false one, such as at 10:00 right after 14:00 → 05:00.
+- **Around a change of hour**, until 3 hours after the first search under it (the extra one, if there is one), the reference is `hora_busca_anterior_em`, or the saved due time before it while its own 3 hours are not over. So a change **never clears a warning** already showing, and never causes a false one, such as at 10:00 right after 14:00 → 05:00.
 - A new OAB or Vínculo has 3 hours from its creation to finish its first search.
 - **Which searches count for an OAB:** the automatic ones, those of this Escritório, and those asked by the OAB's owner in any Escritório. A search asked by someone else in another Escritório never counts, and nothing reveals it.
 

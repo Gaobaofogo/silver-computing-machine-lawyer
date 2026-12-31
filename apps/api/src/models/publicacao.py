@@ -81,6 +81,8 @@ class OrigemBusca(str, enum.Enum):
     BUSCAR_AGORA = "buscar_agora"
     OAB_NOVA = "oab_nova"
     NUMERO_NOVO = "numero_novo"
+    # Mudar a Hora da busca pediu uma busca agora: vale como a do dia de quem mudou.
+    HORA_ALTERADA = "hora_alterada"
 
 
 class StatusBusca(str, enum.Enum):
@@ -102,7 +104,10 @@ class BuscaDjen(SQLModel, table=True):
         ForeignKey("processos.processo_id", ondelete="CASCADE"), nullable=True, index=True))
     origem: OrigemBusca = Field(sa_column=Column(
         _enum_em_texto(OrigemBusca, "origem_busca"), nullable=False))
-    escritorio_id: UUID | None = Field(default=None, index=True)  # quem pediu, se alguém pediu
+    escritorio_id: UUID | None = Field(default=None, index=True)  # onde foi pedida, se alguém pediu
+    # Quem pediu, por "Buscar agora" ou ao mudar a Hora da busca. Vazio nas outras origens e nas
+    # buscas anteriores a esta coluna.
+    user_id: UUID | None = Field(default=None, index=True)
     status: StatusBusca = Field(default=StatusBusca.PENDENTE, sa_column=Column(
         _enum_em_texto(StatusBusca, "status_busca"), nullable=False, index=True))
     tentativas: int = Field(default=0)
