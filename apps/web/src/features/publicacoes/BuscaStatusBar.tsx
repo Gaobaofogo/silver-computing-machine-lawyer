@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDiaMes, formatMomento } from '../../lib/format';
 import { BuscarAgora } from './BuscarAgora';
+import { HoraDaBusca } from './HoraDaBusca';
 import { DJEN_SITE, useBuscaStatus, type BuscaStatus, type OabDeAdvogado } from './buscaStatus';
 import { invalidatePublicacoes } from './publicacaoData';
 
@@ -92,7 +93,7 @@ const OabsComProblema: React.FC<{ busca: BuscaStatus }> = ({ busca }) => {
   );
 };
 
-/** O status da busca, com "Buscar agora" para o advogado. Quando uma busca em curso termina, atualiza a lista. */
+/** O status da busca, com a hora e "Buscar agora" para o advogado. Quando uma busca em curso termina, atualiza a lista. */
 export const BuscaStatusBar: React.FC = () => {
   const queryClient = useQueryClient();
   const { data: busca, isError } = useBuscaStatus({ acompanhar: true });
@@ -107,7 +108,10 @@ export const BuscaStatusBar: React.FC = () => {
 
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1"><Situacao busca={busca} isError={isError} /></div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <Situacao busca={busca} isError={isError} />
+        {busca?.hora_busca && <HoraDaBusca hora={busca.hora_busca} proxima={busca.proxima_busca_em} />}
+      </div>
       {busca?.visao === 'propria' && <BuscarAgora busca={busca} />}
     </div>
   );

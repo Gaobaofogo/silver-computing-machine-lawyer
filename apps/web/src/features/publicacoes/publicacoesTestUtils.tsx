@@ -62,6 +62,8 @@ export const buscaStatus = (campos: Partial<BuscaStatus> = {}): BuscaStatus => (
   busca_em_curso: false,
   falhou: false,
   buscar_agora_em: null,
+  hora_busca: null,
+  proxima_busca_em: null,
   ...campos,
 });
 

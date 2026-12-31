@@ -1,0 +1,334 @@
+"""`PUT /publicacoes/busca/hora`: cada advogado escolhe a hora da sua busca diária (spec
+hora-da-busca-djen).
+
+Seam: a rota HTTP com relógio falso; quem busca é o worker de verdade, contra o DJEN de
+imitação.
+"""
+import pytest
+from sqlmodel import Session
+
+from apps.api.src.infra import database
+from apps.api.src.models.auth import OabSuplementar, Role
+from apps.api.src.models.publicacao import StatusBusca
+from apps.api.src.models.vinculo import VinculoEscritorio
+from apps.api.tests._djen import buscas, esvazia_fila, semeia_escritorio
+from apps.api.tests._publicacoes import entra_como
+from apps.api.tests.test_api_status_da_busca import (  # noqa: F401 — fixtures
+    FALHAS, advogado, busca_feita, em, escritorio, ligada, status,
+)
+
+FORA_DO_LIMITE = ("Escolha uma hora entre 03:00 e 23:59. Antes das 03:00, as publicações do dia "
+                  "podem ainda não estar no DJEN.")
+
+
+def escolhe(user_id, escritorio_id, hora, **campos):
+    return entra_como(user_id, escritorio_id, **campos).put("/publicacoes/busca/hora", json={"hora": hora})
+
+
+def mudou(user_id, escritorio_id, hora) -> dict:
+    r = escolhe(user_id, escritorio_id, hora)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"status": "ok", "busca": status(user_id, escritorio_id)}
+    return r.json()["busca"]
+
+
+def roda(worker, relogio, *momentos) -> list[str]:
+    """Esvazia a fila em cada momento e diz quando cada busca foi criada."""
+    for momento in momentos:
+        relogio.vai_para(momento)
+        esvazia_fila(worker)
+    return [em(b.created_at.isoformat()) for b in buscas()]
+
+
+# --- O que a mudança faz com as buscas -------------------------------------------------
+
+def test_quem_nunca_escolheu_ve_as_5_e_a_proxima(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-28 05:00")
+    relogio.vai_para("2026-12-28 04:59")
+    assert em(status(ana, escritorio)["proxima_busca_em"]) == "2026-12-28 05:00"
+    relogio.vai_para("2026-12-28 05:00")
+    busca = status(ana, escritorio)
+    assert (busca["hora_busca"], em(busca["proxima_busca_em"])) == ("05:00", "2026-12-29 05:00")
+
+
+def test_se_a_de_hoje_nao_foi_feita_busca_hoje_na_hora_nova(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio, hora="16:00")
+    roda(worker, relogio, "2026-12-27 16:00", "2026-12-28 10:00")
+
+    busca = mudou(ana, escritorio, "14:00")
+
+    assert (busca["hora_busca"], em(busca["proxima_busca_em"])) == ("14:00", "2026-12-28 14:00")
+    assert roda(worker, relogio, "2026-12-28 13:59", "2026-12-28 14:00", "2026-12-28 16:00",
+                "2026-12-29 13:59", "2026-12-29 14:00") == [
+        "2026-12-27 16:00", "2026-12-28 14:00", "2026-12-29 14:00"]
+
+
+def test_se_a_de_hoje_foi_feita_a_hora_nova_vale_a_partir_de_amanha(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+
+    assert em(mudou(ana, escritorio, "14:00")["proxima_busca_em"]) == "2026-12-29 14:00"
+
+    assert roda(worker, relogio, "2026-12-28 14:00", "2026-12-29 05:00", "2026-12-29 14:00",
+                "2026-12-30 05:00", "2026-12-30 14:00") == [
+        "2026-12-28 05:00", "2026-12-29 14:00", "2026-12-30 14:00"]
+
+
+def test_varias_mudancas_no_dia_nao_causam_uma_segunda_busca(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+    for hora in ("11:00", "04:00", "23:59", "05:00", "12:00"):
+        assert em(mudou(ana, escritorio, hora)["proxima_busca_em"]) == f"2026-12-29 {hora}"
+        roda(worker, relogio, "2026-12-28 10:01")
+
+    assert roda(worker, relogio, "2026-12-28 12:00", "2026-12-28 23:59", "2026-12-29 11:59",
+                "2026-12-29 12:00") == ["2026-12-28 05:00", "2026-12-29 12:00"]
+
+
+@pytest.mark.parametrize("respostas", [FALHAS, None])
+def test_a_que_falhou_ou_espera_conta_como_feita_e_continua_tentando(
+        worker, djen, relogio, escritorio, respostas):
+    ana = advogado("Ana", escritorio)
+    if respostas:
+        relogio.vai_para("2026-12-28 05:00")
+        djen.responde_com(*respostas)
+        esvazia_fila(worker)
+    else:
+        busca_feita("12345/CE", "2026-12-28 05:00", status=StatusBusca.PENDENTE,
+                    iniciada_em=None, terminada_em=None)
+    relogio.vai_para("2026-12-28 05:10")
+
+    assert em(mudou(ana, escritorio, "14:00")["proxima_busca_em"]) == "2026-12-29 14:00"
+
+    relogio.vai_para("2026-12-28 05:40")
+    esvazia_fila(worker)
+    [busca] = buscas()
+    assert busca.status == StatusBusca.CONCLUIDA
+
+
+def test_salvar_a_mesma_hora_nao_muda_nada(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio, hora="14:00")
+    relogio.vai_para("2026-12-28 14:00")  # a de hoje ainda não entrou na fila
+    antes = status(ana, escritorio)
+
+    assert mudou(ana, escritorio, "14:00") == antes
+
+    assert roda(worker, relogio, "2026-12-28 14:01") == ["2026-12-28 14:01"]
+
+
+def test_a_hora_vale_para_todas_as_oabs_e_escritorios_e_so_para_a_pessoa(worker, relogio, escritorio):
+    outro = semeia_escritorio("Outro Teste")
+    ana = advogado("Ana", escritorio, outro, oab="1/CE")
+    bia = advogado("Bia", escritorio, oab="3/CE")
+    with Session(database.engine) as s:
+        s.add(OabSuplementar(user_id=ana, numero="2", uf="RN"))
+        s.commit()
+    roda(worker, relogio, "2026-12-28 05:00")
+
+    mudou(ana, escritorio, "14:00")
+
+    assert status(ana, outro)["hora_busca"] == "14:00"
+    assert status(bia, escritorio)["hora_busca"] == "05:00"
+    roda(worker, relogio, "2026-12-29 05:00", "2026-12-29 14:00")
+    assert [(b.alvo, em(b.created_at.isoformat())) for b in buscas()[3:]] == [
+        ("3/CE", "2026-12-29 05:00"), ("1/CE", "2026-12-29 14:00"), ("2/RN", "2026-12-29 14:00")]
+
+
+def test_vinculo_novo_e_buscado_logo_mesmo_antes_de_a_hora_nova_chegar(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+    mudou(ana, escritorio, "14:00")
+    outro = semeia_escritorio("Outro Teste")
+    with Session(database.engine) as s:
+        s.add(VinculoEscritorio(user_id=ana, escritorio_id=outro, role="advogado"))
+        s.commit()
+
+    assert roda(worker, relogio, "2026-12-28 10:01", "2026-12-28 11:00") == [
+        "2026-12-28 05:00", "2026-12-28 10:01"]
+
+
+@pytest.mark.parametrize("oab, chave", [("12345/CE", "false"), ("x/CE", "true"), (None, "true")])
+def test_sem_busca_a_fazer_a_hora_e_salva_e_nao_ha_proxima(
+        monkeypatch, relogio, escritorio, oab, chave):
+    monkeypatch.setenv("DJEN_BUSCA_LIGADA", chave)
+    ana = advogado("Ana", escritorio, oab=oab)
+    relogio.vai_para("2026-12-28 10:00")
+
+    busca = mudou(ana, escritorio, "14:00")
+
+    assert (busca["hora_busca"], busca["proxima_busca_em"]) == ("14:00", None)
+    assert buscas() == []
+
+
+# --- O aviso de atraso em volta da mudança ----------------------------------------------
+
+def atrasada(user_id, escritorio_id) -> bool:
+    return status(user_id, escritorio_id)["estado"] == "atrasada"
+
+
+@pytest.mark.parametrize("nova", ["05:00", "10:30", "23:59"])
+def test_a_mudanca_nao_tira_o_aviso_nem_cria_um_falso(relogio, escritorio, nova):
+    ana = advogado("Ana", escritorio, oab="1/CE", hora="14:00")
+    bia = advogado("Bia", escritorio, oab="2/CE", hora="14:00")
+    busca_feita("1/CE", "2026-12-26 14:01")  # a do dia 27 não terminou
+    busca_feita("2/CE", "2026-12-27 14:01")
+    relogio.vai_para("2026-12-28 10:00")
+    assert (atrasada(ana, escritorio), atrasada(bia, escritorio)) == (True, False)
+
+    for quem in (ana, bia):
+        mudou(quem, escritorio, nova)
+
+    for agora in ("2026-12-28 10:00", "2026-12-28 13:29"):
+        relogio.vai_para(agora)
+        assert (atrasada(ana, escritorio), atrasada(bia, escritorio)) == (True, False)
+
+
+def test_depois_de_a_hora_nova_comecar_o_prazo_e_o_dela(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    busca_feita("12345/CE", "2026-12-28 05:01")
+    relogio.vai_para("2026-12-28 10:00")
+    mudou(ana, escritorio, "14:00")
+    vistos = []
+    for agora in ("2026-12-29 08:00", "2026-12-29 16:59", "2026-12-29 17:00"):
+        relogio.vai_para(agora)
+        vistos.append(atrasada(ana, escritorio))
+    assert vistos == [False, False, True]
+
+
+def test_mudar_de_novo_em_dias_seguidos_nao_cria_aviso_falso(worker, djen, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+    mudou(ana, escritorio, "14:00")
+    relogio.vai_para("2026-12-29 14:00")
+    djen.responde_com(*FALHAS)
+    esvazia_fila(worker)
+    relogio.vai_para("2026-12-29 14:20")
+    assert not atrasada(ana, escritorio)
+
+    mudou(ana, escritorio, "20:00")
+
+    assert not atrasada(ana, escritorio)
+    relogio.vai_para("2026-12-29 17:00")  # as 3 horas da das 14:00
+    assert atrasada(ana, escritorio)
+
+
+# Outro Escritório com a mesma OAB: a busca automática dele não pode aparecer, e as nossas,
+# feitas na hora antiga, continuam contando.
+
+@pytest.mark.parametrize("de, para, do_outro", [
+    ("05:00", "14:00", "09:00"), ("05:00", "14:00", "20:00"), ("14:00", "05:00", "09:00"),
+    ("14:00", "05:00", "20:00"), ("23:50", "03:00", "12:00"), ("08:00", "20:00", "05:00"),
+    ("08:00", "09:00", "08:30"),
+])
+def test_a_oab_de_outro_escritorio_nao_muda_nada_em_volta_da_mudanca(
+        worker, relogio, escritorio, de, para, do_outro):
+    """Ana e Rui escolhem o mesmo, em Escritórios diferentes; só a OAB dela é de mais alguém."""
+    do_rui = semeia_escritorio("Escritório do Rui")
+    ana = advogado("Ana", escritorio, oab="1/CE", hora=de)
+    rui = advogado("Rui", do_rui, oab="2/CE", hora=de)
+    advogado("Bia", semeia_escritorio("Outro Teste"), oab="1/CE", hora=do_outro)
+    roda(worker, relogio, *(f"2026-12-{dia} {hora}" for dia in (25, 26) for hora in sorted({de, do_outro})))
+    mudancas = {"2026-12-27 10:00": para, "2026-12-27 10:05": "18:00", "2026-12-27 10:10": para,
+                "2026-12-29 21:00": "11:00", "2026-12-30 22:00": para}
+    horas = sorted({de, para, do_outro, "10:00", "10:05", "10:10", "11:00", "14:00", "18:00", "21:00",
+                    "22:00", "23:59"})
+    for agora in (f"2026-12-{dia} {hora}" for dia in (27, 28, 29, 30, 31) for hora in horas):
+        relogio.vai_para(agora)
+        esvazia_fila(worker)
+        if agora in mudancas:
+            for quem, onde in ((ana, escritorio), (rui, do_rui)):
+                mudou(quem, onde, mudancas[agora])
+        dela, dele = status(ana, escritorio), status(rui, do_rui)
+        assert dela["estado"] == dele["estado"] == "em_dia", agora
+        assert em(dela["atualizado_em"]) == em(dele["atualizado_em"]), agora
+
+
+def test_com_outro_escritorio_e_o_worker_parado_o_aviso_fica_ate_uma_busca_nossa(
+        worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    advogado("Bia", semeia_escritorio("Outro Teste"), hora="12:00")
+    roda(worker, relogio, "2026-12-26 05:00", "2026-12-26 12:00")
+    relogio.vai_para("2026-12-28 09:00")
+    antes = status(ana, escritorio)
+    assert (antes["estado"], em(antes["desde"])) == ("atrasada", "2026-12-26 05:00")
+
+    for hora in ("20:00", "14:00", "15:00"):
+        busca = mudou(ana, escritorio, hora)
+        assert (busca["estado"], busca["desde"]) == ("atrasada", antes["desde"])
+
+    roda(worker, relogio, "2026-12-28 15:00")
+    assert status(ana, escritorio)["estado"] == "em_dia"
+
+
+def test_a_mudanca_no_outro_escritorio_nao_aparece(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    outro = semeia_escritorio("Outro Teste")
+    bia = advogado("Bia", outro)
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+    antes = status(ana, escritorio)
+    mudou(bia, outro, "14:00")
+    assert status(ana, escritorio) == antes
+    roda(worker, relogio, "2026-12-29 05:00")
+    antes = status(ana, escritorio)
+    roda(worker, relogio, "2026-12-29 14:00")
+    assert len(buscas()) == 3
+    assert status(ana, escritorio) == antes
+
+
+# --- A quem a hora aparece, quem pode mudar e o que é aceito ------------------------------
+
+def test_a_visao_do_escritorio_nao_tem_hora_de_ninguem(relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    bruno = advogado("Bruno", escritorio, oab=None, papel="assistente")
+    relogio.vai_para("2026-12-28 10:00")
+    mudou(ana, escritorio, "14:07")
+
+    r = entra_como(bruno, escritorio).get("/publicacoes/busca")
+
+    assert (r.json()["busca"]["hora_busca"], r.json()["busca"]["proxima_busca_em"]) == (None, None)
+    assert "14:07" not in r.text
+    admin = entra_como(bruno, escritorio, role="admin")
+    assert "hora_busca" not in admin.get("/users").text
+
+
+@pytest.mark.parametrize("hora", ["03:00", "23:59", "18:07"])
+def test_a_hora_vai_das_3_as_23h59_ao_minuto(relogio, escritorio, hora):
+    relogio.vai_para("2026-12-28 02:00")
+    assert mudou(advogado("Ana", escritorio), escritorio, hora)["hora_busca"] == hora
+
+
+@pytest.mark.parametrize("hora", ["00:00", "01:00", "02:59"])
+def test_antes_das_3_e_recusada_com_o_motivo(relogio, escritorio, hora):
+    ana = advogado("Ana", escritorio)
+    r = escolhe(ana, escritorio, hora)
+    assert (r.status_code, r.json()["detail"]) == (422, FORA_DO_LIMITE)
+    assert status(ana, escritorio)["hora_busca"] == "05:00"
+
+
+@pytest.mark.parametrize("corpo", [
+    {"hora": "24:00"}, {"hora": "7h"}, {"hora": ""}, {"hora": None}, {"hora": "7:00"},
+    {"hora": "14:60"}, {"hora": "14:00:00"}, {"hora": "14:00\n"}, {"hora": "１４:００"}, {"hora": 14}, {},
+    {"hora": "14:00", "user_id": "x"},
+])
+def test_o_que_nao_e_hora_ou_campo_desconhecido_e_422(relogio, escritorio, corpo):
+    ana = advogado("Ana", escritorio)
+    assert entra_como(ana, escritorio).put("/publicacoes/busca/hora", json=corpo).status_code == 422
+    assert status(ana, escritorio)["hora_busca"] == "05:00"
+
+
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.ADVOGADO])
+def test_so_quem_e_advogado_no_escritorio_ativo_muda(relogio, escritorio, role):
+    outro = semeia_escritorio("Outro Teste")
+    ana = advogado("Ana", escritorio, role=role)
+    with Session(database.engine) as s:
+        s.add(VinculoEscritorio(user_id=ana, escritorio_id=outro, role="assistente"))
+        s.commit()
+
+    assert escolhe(ana, escritorio, "14:00", role=role.value).status_code == 200
+    r = escolhe(ana, outro, "15:00", role=role.value)
+    assert (r.status_code, r.json()["detail"]) == (
+        403, "apenas advogados vinculados ao escritório podem escolher a hora da busca")
+    r = escolhe(ana, None, "15:00", role=role.value)
+    assert (r.status_code, r.json()["detail"]) == (403, "sem vínculo com o escritório")
+    assert status(ana, escritorio)["hora_busca"] == "14:00"

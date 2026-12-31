@@ -28,7 +28,7 @@ from sqlalchemy import Connection, and_, exists, or_, text
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
-from apps.api.src.domain import agenda_da_busca, calendario
+from apps.api.src.domain import calendario
 from apps.api.src.domain.oab import OabNormal
 from apps.api.src.infra import database
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
@@ -48,18 +48,19 @@ CHAVE_DA_TRAVA = 7_016_016
 
 def _falta_buscar(donos: list[OabDeAdvogado], recentes: list[BuscaDjen], agora: datetime) -> bool:
     """Se falta a busca automática de uma OAB, para algum dos seus donos. `recentes` são as
-    buscas dela, ao menos desde a última vez que a hora de cada dono chegou.
+    buscas dela, ao menos desde a última devida de cada dono.
 
-    Quem já tinha a OAB na sua hora precisa de uma automática criada desde então. Quem passou
-    a tê-la depois só precisa de uma, automática ou pedida, que olhe os Processos do
-    Escritório; a de um colega que já a tinha serve."""
+    Quem já tinha a OAB na sua hora precisa de uma automática criada desde então; se mudou de
+    hora e a nova ainda não chegou, de nenhuma. Quem passou a tê-la depois só precisa de uma,
+    automática ou pedida, que olhe os Processos do Escritório; a de um colega que já a tinha
+    serve."""
     automaticas = [busca.created_at for busca in recentes if busca.origem == OrigemBusca.AUTOMATICA]
     ultima_automatica = max(automaticas, default=None)
     [escritorios] = desde_por_oab(donos).values()
     for dono in donos:
-        devida = agenda_da_busca.ultima_devida(dono.hora, agora)
-        if dono.desde <= devida:
-            if ultima_automatica is None or ultima_automatica < devida:
+        if dono.desde <= dono.agenda.devida_ate(agora):
+            devida = dono.agenda.ultima_devida(agora)
+            if devida is not None and (ultima_automatica is None or ultima_automatica < devida):
                 return True
         elif not any(_olha_o_escritorio(busca, dono.escritorio_id, escritorios[dono.escritorio_id], recentes)
                      for busca in recentes):
@@ -155,7 +156,7 @@ class Worker:
                 donos.setdefault(item.oab, []).append(item)
         if not donos:
             return
-        desde = min(agenda_da_busca.ultima_devida(item.hora, agora) for item in cadastradas)
+        desde = min(item.agenda.devida_ate(agora) for item in cadastradas)
         recentes: dict[str, list[BuscaDjen]] = {}
         for busca in session.exec(select(BuscaDjen).where(
             BuscaDjen.tipo == TipoBusca.OAB,

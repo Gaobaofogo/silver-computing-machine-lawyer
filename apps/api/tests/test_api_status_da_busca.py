@@ -542,6 +542,7 @@ def test_oab_ja_buscada_por_outro_escritorio_e_buscada_de_novo_para_o_vinculo_no
         "visao": "propria", "estado": "buscando", "atualizado_em": None, "desde": None,
         "advogados_afetados": [], "oabs_invalidas": [],
         "busca_em_curso": False, "falhou": False, "buscar_agora_em": None,
+        "hora_busca": "05:00", "proxima_busca_em": "2026-12-29T05:00:00-03:00",
     }
     esvazia_fila(worker)
 

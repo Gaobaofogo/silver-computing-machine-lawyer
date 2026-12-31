@@ -1,6 +1,6 @@
 import dataclasses
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from typing import Annotated
 
 import os
@@ -30,7 +30,7 @@ from apps.api.src.schemas.documento_escritorio import ContratadoForaDoContrato, 
 from apps.api.src.models.escritorio import DocumentoEscritorio, Escritorio
 from apps.api.src.schemas.vinculo import VinculoEscritorioSchema
 from apps.api.src.schemas.processo import MovimentoProcessualSchema, ProcessoSchema
-from apps.api.src.schemas.publicacao import TratarEmLote, TratarPublicacao
+from apps.api.src.schemas.publicacao import MudarHoraDaBusca, TratarEmLote, TratarPublicacao
 from apps.api.src.schemas.reclamado import ReclamadoSchema
 from apps.api.src.infra.database import (
     create_movimento, create_processo, delete_processo, get_db, get_processo, list_movimentos,
@@ -53,6 +53,7 @@ from apps.api.src.infra.publicacoes import (
     list_publicacoes, oabs_do_usuario, publicacao_item_to_dict, publicacao_to_dict, reabrir_publicacao,
     tratar_publicacao,
 )
+from apps.api.src.domain.agenda_da_busca import HoraForaDoLimite
 from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes
 from apps.api.src.models.cliente import StatusCliente  # exposto para testes
 from apps.api.src.models.auth import Role as UserRole
@@ -76,6 +77,7 @@ from apps.api.src.services.oabs_do_usuario import OabPrincipalObrigatoria, OabRe
 from apps.api.src.services.publicacao import oabs_suplementares
 from apps.api.src.services.buscar_agora import BuscaIndisponivel, PedidoRecente, pede_busca
 from apps.api.src.services.tratar_em_lote import ListaMudou, PublicacaoNaoEncontrada, trata_em_lote
+from apps.api.src.services.hora_da_busca import muda_hora
 from apps.api.src.services.status_busca import status_da_busca, status_da_busca_to_dict
 from apps.api.src.services.vinculo import (
     EscritorioNaoEncontrado, OabObrigatoria, ResponsavelNaoEncontrado, UltimoVinculo, UsuarioNaoEncontrado,
@@ -636,6 +638,20 @@ def buscar_agora(user=Depends(current_user), db: Session = Depends(get_db)):
     except PedidoRecente as exc:
         raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(exc.segundos)})
     return {"status": "pedida"}
+
+@app.put(
+    "/publicacoes/busca/hora",
+    dependencies=[Depends(require_vinculo_role(
+        "advogado", "apenas advogados vinculados ao escritório podem escolher a hora da busca",
+    ))],
+)
+def mudar_hora_da_busca(payload: MudarHoraDaBusca, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Muda a hora da busca diária de quem pede, e de mais ninguém. Responde como `GET /publicacoes/busca`."""
+    try:
+        muda_hora(db, UUID(user["user_id"]), time.fromisoformat(payload.hora))
+    except HoraForaDoLimite as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return consultar_busca(user, db)
 
 @app.post("/publicacoes/tratar-em-lote", dependencies=[Depends(require_vinculo())])
 def tratar_em_lote(payload: TratarEmLote, user=Depends(current_user), db: Session = Depends(get_db)):

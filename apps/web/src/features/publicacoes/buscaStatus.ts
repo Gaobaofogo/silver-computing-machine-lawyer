@@ -21,6 +21,10 @@ export interface BuscaStatus {
   falhou: boolean;
   /** Quando "Buscar agora" volta a ser aceito desta pessoa; null se já é, ou para o assistente. */
   buscar_agora_em: string | null;
+  /** "HH:MM", de quem consulta; null para o assistente, que não vê a hora de ninguém. */
+  hora_busca: string | null;
+  /** A próxima busca diária; null também com a busca desligada ou sem OAB válida. */
+  proxima_busca_em: string | null;
 }
 
 export const buscaStatusKey = ['publicacoes-busca'] as const;
