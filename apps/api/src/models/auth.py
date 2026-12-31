@@ -36,6 +36,8 @@ class User(SQLModel, table=True):
     hora_busca_desde: datetime | None = Field(default=None)
     hora_busca_anterior_em: datetime | None = Field(default=None)
     hora_busca_penultima_em: datetime | None = Field(default=None)
+    hora_busca_antepenultima_em: datetime | None = Field(default=None)
+    busca_extra_em: datetime | None = Field(default=None)
     ativo: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(

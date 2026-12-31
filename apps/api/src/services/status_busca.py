@@ -46,6 +46,7 @@ class StatusDaBusca:
     # Só na visão própria: ninguém vê a hora de outra pessoa.
     hora_busca: time | None = None
     proxima_busca_em: datetime | None = None  # None também sem busca a fazer
+    busca_extra_em: datetime | None = None  # a mesma `proxima_busca_em`, se ela for a extra
 
 
 def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> StatusDaBusca:
@@ -64,9 +65,11 @@ def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> Sta
     status = replace(status, hora_busca=agenda.hora)
     if status.estado == "desligada":
         return status
-    return replace(status, buscar_agora_em=disponivel_em(session, user_id),
-                   proxima_busca_em=(agenda.proxima(calendario.agora())
-                                     if status.estado != "sem_oab" else None))
+    status = replace(status, buscar_agora_em=disponivel_em(session, user_id))
+    if status.estado == "sem_oab":
+        return status
+    agora = calendario.agora()
+    return replace(status, proxima_busca_em=agenda.proxima(agora), busca_extra_em=agenda.extra_a_vir(agora))
 
 
 def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> StatusDaBusca:
@@ -184,6 +187,7 @@ def status_da_busca_to_dict(status: StatusDaBusca) -> dict:
         "buscar_agora_em": status.buscar_agora_em.isoformat() if status.buscar_agora_em else None,
         "hora_busca": status.hora_busca.strftime("%H:%M") if status.hora_busca else None,
         "proxima_busca_em": status.proxima_busca_em.isoformat() if status.proxima_busca_em else None,
+        "busca_extra_em": status.busca_extra_em.isoformat() if status.busca_extra_em else None,
     }
 
 

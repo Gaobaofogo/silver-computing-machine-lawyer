@@ -316,10 +316,10 @@ OABs dele, e nada do que acontece com as de um colega aparece; `escritorio`, par
 `assistente`, fala das OABs de todos os advogados e traz os nomes dos afetados. `busca_em_curso` diz se alguma espera
 a vez ou está rodando, `falhou` se a mais nova de alguma OAB falhou e espera a nova tentativa,
 e `buscar_agora_em` quando a pessoa pode pedir outra (vazio: já pode, ou é `assistente` e não pede). `hora_busca` é a hora da busca diária de quem
-consulta e `proxima_busca_em` a próxima; as duas são vazias para o `assistente`, que não vê a hora de
-ninguém, e a segunda também com a busca desligada ou sem OAB válida. `PUT /publicacoes/busca/hora`
+consulta e `proxima_busca_em` a próxima, repetida em `busca_extra_em` enquanto ela for a busca extra; as três são vazias
+para o `assistente`, que não vê a hora de ninguém, e as duas últimas também com a busca desligada ou sem OAB válida. `PUT /publicacoes/busca/hora`
 responde o mesmo que `GET /publicacoes/busca` e salva a hora mesmo nesses dois casos. Se a busca
-de hoje não foi feita e a hora nova já passou, também a pede agora, e `busca_em_curso` vem
+de hoje não foi feita e a hora nova já passou, ou a busca extra não tem 05:00 a esperar, também a pede agora, e `busca_em_curso` vem
 verdadeiro; isso não conta nos 15 minutos de "Buscar agora". Se a própria consulta falha, a tela
 diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
 Recusas de `POST /publicacoes/busca` aparecem como vieram; qualquer outra falha, como

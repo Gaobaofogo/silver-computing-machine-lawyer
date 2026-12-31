@@ -11,6 +11,9 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 const AS_5: Partial<BuscaStatus> = {
   visao: 'propria', hora_busca: '05:00', proxima_busca_em: '2026-12-29T05:00:00-03:00',
 };
+const EXTRA_AMANHA: Partial<BuscaStatus> = {
+  proxima_busca_em: '2026-12-29T05:00:00-03:00', busca_extra_em: '2026-12-29T05:00:00-03:00',
+};
 const NA_BARRA = 'Busca diária às 05:00. Próxima: amanhã às 05:00.';
 
 const abrir = (campos: Partial<BuscaStatus> = {}, resposta?: () => Response) => {
@@ -38,6 +41,11 @@ const escolher = (dialogo: HTMLElement, hora: string) => {
 test('mostra a hora e a próxima busca', async () => {
   abrir();
   expect(await screen.findByText(NA_BARRA)).toBeInTheDocument();
+});
+
+test('com uma busca extra à frente, diz que a próxima é ela', async () => {
+  abrir({ ...EXTRA_AMANHA, hora_busca: '23:59' });
+  expect(await screen.findByText('Busca diária às 23:59. Próxima: amanhã às 05:00 (busca extra).')).toBeInTheDocument();
 });
 
 test.each(['sem_oab', 'desligada'] as const)('%s: mostra só a hora, que ainda pode mudar', async (estado) => {
@@ -84,6 +92,14 @@ test.each<[string, Partial<BuscaStatus>, string, string]>([
     'Hora alterada. Próxima busca: hoje às 14:00.', 'Busca diária às 14:00. Próxima: hoje às 14:00.'],
   ['amanhã', { proxima_busca_em: '2026-12-29T14:00:00-03:00' },
     'Hora alterada. Próxima busca: amanhã às 14:00.', 'Busca diária às 14:00. Próxima: amanhã às 14:00.'],
+  ['extra amanhã', EXTRA_AMANHA,
+    'Hora alterada. Haverá uma busca extra amanhã às 05:00; depois, todo dia às 14:00.',
+    'Busca diária às 14:00. Próxima: amanhã às 05:00 (busca extra).'],
+  ['extra amanhã, com outra busca em curso', { ...EXTRA_AMANHA, busca_em_curso: true },
+    'Hora alterada. Haverá uma busca extra amanhã às 05:00; depois, todo dia às 14:00.',
+    'Busca diária às 14:00. Próxima: amanhã às 05:00 (busca extra).'],
+  ['extra agora', { proxima_busca_em: '2026-12-28T14:00:00-03:00', busca_em_curso: true },
+    'Hora alterada. Buscando agora; a próxima será hoje às 14:00.', 'Busca diária às 14:00. Próxima: hoje às 14:00.'],
   ['sem próxima', { estado: 'desligada', proxima_busca_em: null }, 'Hora alterada.', 'Busca diária às 14:00.'],
 ])('salva, diz quando é a próxima (%s) e atualiza a barra', async (_, depois, aviso, barra) => {
   const pedidos = abrir({}, () => json({
