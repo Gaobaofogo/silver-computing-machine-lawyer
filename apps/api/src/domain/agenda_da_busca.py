@@ -81,9 +81,10 @@ class Agenda:
         prazo já acabou."""
         return self.devida_ate(agora - PRAZO)
 
-    def muda(self, hora: time, agora: datetime, ultima_busca: datetime | None) -> "Agenda":
-        """A agenda depois de escolher `hora`. `ultima_busca` é quando a última busca do dia
-        desta pessoa entrou na fila, qualquer que seja o status dela; a extra também é uma.
+    def muda(self, hora: time, agora: datetime, feita: bool) -> "Agenda":
+        """A agenda depois de escolher `hora`. `feita` diz se a busca que venceu em
+        `devida_ate(agora)`, que pode ser a extra, já entrou na fila, qualquer que seja o status
+        dela.
 
         Se a de hoje já foi feita, a hora nova vale a partir de amanhã. Se não, a partir de hoje
         ou, se ela já passou, de agora. Se até lá passarem mais de 24 horas sem busca, há uma
@@ -94,7 +95,6 @@ class Agenda:
         if hora == self.hora:
             return self
         devida = self.devida_ate(agora)
-        feita = ultima_busca is not None and ultima_busca >= devida
         de_hoje = _na_hora(hora, agora)
         feita_hoje = feita and devida.astimezone(FUSO).date() == de_hoje.date()
         desde = de_hoje + _UM_DIA if feita_hoje else max(de_hoje, agora)

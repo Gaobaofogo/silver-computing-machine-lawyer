@@ -43,7 +43,7 @@ The search status becomes personal too: an advogado sees when **their** OABs wer
 
 ### Changing the hour
 
-**A change never leaves a day without a search.** "Today's search was done" means that the hour in force came today and its search entered the queue, whatever its status: if it failed, it keeps its own retry every 30 minutes, and the change doesn't stop it.
+**A change never leaves a day without a search.** "Today's search was done" means that the hour in force came today and its search entered the queue, whatever its status: if it failed, it keeps its own retry every 30 minutes, and the change doesn't stop it. With more than one OAB, no OAB that the person already had at that hour may be missing its search. An OAB or Vínculo newer than that owes nothing: its first search is asked for separately.
 
 | Today's search | New hour | What happens |
 |---|---|---|
@@ -114,7 +114,7 @@ The worker, the status and the new route all use it. None of them may work out t
 - An OAB that two accounts have is searched at each account's hour. If one search was created after both were due, it serves both.
 - A new `advogado` Vínculo or OAB doesn't wait for the hour: as today, if no search has looked at it yet, one is created. This now applies at any time of day, and not only after 05:00.
 - **Priority:** `hora_alterada` goes with the requested searches, before the automatic ones.
-- **Retries:** a failed search is replaced by a newer one of the same OAB that is automatic, or asked by the same person or the same Escritório.
+- **Retries:** a failed search is replaced by a newer one of the same OAB that is automatic, or asked by the same person or the same Escritório. Exception: a `hora_alterada` search is its owner's daily search, in every Escritório of theirs, so another person's request never replaces it; only a newer automatic one, or one by the same person, does.
 - Logs stay the same: counts, durations and error types, never the person or the hour.
 
 ### Search status

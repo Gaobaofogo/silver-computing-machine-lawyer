@@ -9,7 +9,7 @@ export type FieldProps = BaseFieldProps & {
   mask?: Mask;
 } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'name' | 'value' | 'defaultValue' | 'onChange' | 'onBlur' | 'required'>;
 
-/** Campo de texto (text, email, date, number ou com máscara) ligado ao formulário do contexto. */
+/** Campo de texto (text, email, date, time, number ou com máscara) ligado ao formulário do contexto. */
 export function Field({ name, label, mask, required, rules, id, hint, className, ...inputProps }: FieldProps) {
   const { register, getValues } = useFormContext();
   const { onChange, ...registered } = register(name, buildRules(label, required, rules, mask?.validate));

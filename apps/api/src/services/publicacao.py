@@ -2,10 +2,10 @@
 (ADR-0015; spec publicacoes-djen)."""
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import delete, func, tuple_, update
+from sqlalchemy import Row, delete, func, tuple_, update
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
@@ -37,6 +37,12 @@ class OabDeAdvogado:
     desde: datetime  # quando passou a ser buscada para este Escritório
     agenda: Agenda  # a Hora da busca do dono
 
+    def vale_como_a_do_dia(self, busca: BuscaDjen | Row) -> bool:
+        """Se a busca desta OAB é a do dia deste dono: qualquer automática, ou a que ele mesmo
+        pediu ao mudar de hora."""
+        return busca.origem == OrigemBusca.AUTOMATICA or (
+            busca.origem == OrigemBusca.HORA_ALTERADA and busca.user_id == self.user_id)
+
 
 def agenda_de(user: User) -> Agenda:
     return Agenda(hora=user.hora_busca or HORA_PADRAO, desde=user.hora_busca_desde,
@@ -45,13 +51,23 @@ def agenda_de(user: User) -> Agenda:
                   antepenultima_em=user.hora_busca_antepenultima_em)
 
 
+def grava_agenda(user: User, agenda: Agenda) -> None:
+    """O inverso de `agenda_de`, sem commit."""
+    user.hora_busca = agenda.hora
+    user.hora_busca_desde = agenda.desde
+    user.busca_extra_em = agenda.extra_em
+    user.hora_busca_anterior_em = agenda.anterior_em
+    user.hora_busca_penultima_em = agenda.penultima_em
+    user.hora_busca_antepenultima_em = agenda.antepenultima_em
+
+
 def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> list[OabDeAdvogado]:
     """As OABs a buscar, de um Escritório ou de todos: a única lista delas, usada pelo
     worker e pelo status da busca.
 
-    São a principal e as suplementares. Só contam usuários ativos, e o papel que vale é o do Vínculo, não o global. `desde` é
-    o mais recente entre a criação do Vínculo e a busca que o Escritório pediu pela OAB
-    nova; `users.updated_at` não serve, porque muda por outros motivos.
+    São a principal e as suplementares. Só contam usuários ativos, e o papel que vale é o do
+    Vínculo, não o global. `desde` é o mais recente entre a criação do Vínculo e a busca que o
+    Escritório pediu pela OAB nova; `users.updated_at` não serve, porque muda por outros motivos.
     """
     stmt = (
         select(User, VinculoEscritorio.escritorio_id, VinculoEscritorio.created_at)
@@ -88,6 +104,23 @@ def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> l
                 agenda=agenda_de(user),
             ))
     return oabs
+
+
+def oabs_validas_de(session: Session, user_id: UUID,
+                    escritorio_id: UUID | None = None) -> list[OabDeAdvogado]:
+    """As OABs a buscar de uma pessoa, uma vez por Escritório: neste ou em todos."""
+    return [item for item in oabs_dos_advogados(session, escritorio_id)
+            if item.user_id == user_id and item.oab is not None]
+
+
+def pede_buscas(session: Session, oabs: Iterable[OabDeAdvogado], origem: OrigemBusca,
+                escritorio_id: UUID, user_id: UUID, quando: datetime) -> None:
+    """Põe na fila, sem commit, uma busca por OAB, pedida pela pessoa no Escritório."""
+    em_utc = quando.astimezone(timezone.utc)
+    session.add_all(
+        BuscaDjen(tipo=TipoBusca.OAB, alvo=alvo, origem=origem, escritorio_id=escritorio_id,
+                  user_id=user_id, created_at=em_utc, proxima_tentativa_em=em_utc)
+        for alvo in sorted({str(item.oab) for item in oabs}))
 
 
 def oabs_suplementares(session: Session, user_ids: Iterable[UUID]) -> dict[UUID, list[OabSuplementar]]:

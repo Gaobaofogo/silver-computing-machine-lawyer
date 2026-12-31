@@ -272,9 +272,11 @@ ou `status` também é inválido.
 ## Publicações
 
 Rotas `GET /publicacoes`, `GET /publicacoes/{id}`, `GET` e `POST /publicacoes/busca`,
-`PUT /publicacoes/busca/hora`, `POST /publicacoes/{id}/tratar`, `POST /publicacoes/{id}/reabrir` e `POST /publicacoes/tratar-em-lote`
-(spec `docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas
-respostas (ADR-0017), menos em `GET` e `POST /publicacoes/busca` e em `PUT /publicacoes/busca/hora` (spec `docs/specs/hora-da-busca-djen.md`).
+`PUT /publicacoes/busca/hora`, `POST /publicacoes/{id}/tratar`,
+`POST /publicacoes/{id}/reabrir` e `POST /publicacoes/tratar-em-lote` (spec
+`docs/specs/publicacoes-djen.md`). `advogado` e `assistente` recebem as mesmas respostas
+(ADR-0017), menos em `GET` e `POST /publicacoes/busca` e em `PUT /publicacoes/busca/hora`
+(spec `docs/specs/hora-da-busca-djen.md`).
 
 | Status | Detail | Quando ocorre | Semântica |
 |--------|--------|----------------|-----------|
@@ -304,27 +306,33 @@ não tem OAB válida também vem vazia; `GET /me` traz `tem_oab_valida`, e a tel
 `tratar-em-lote`, as já Tratadas também não são erro: ficam como estão, e `alteradas`
 diz quantas mudaram.
 
-O 409 aparece na página como `Esta publicação já foi marcada como tratada por outra
-pessoa.`, seguido do estado atual. Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e
-qualquer outra falha como `Erro ao carregar a publicação.`
+O 409 aparece na página como
+`Esta publicação já foi marcada como tratada por outra pessoa.`, seguido do estado atual.
+Na página da Publicação, o 404 aparece como `Publicação não encontrada.` e qualquer outra
+falha como `Erro ao carregar a publicação.`
 
 `GET /publicacoes/busca` responde 200 em todos os estados da busca no DJEN, inclusive
-quando ela falha: `estado` é `em_dia`, `buscando`, `atrasada`, `sem_oab` ou `desligada`,
-e o erro técnico fica só em `buscas_djen` e nos logs. `visao` diz de quem é a resposta, pelo
-Vínculo no Escritório ativo e não pelo papel global: `propria`, para `advogado`, fala só das
-OABs dele, e nada do que acontece com as de um colega aparece; `escritorio`, para
-`assistente`, fala das OABs de todos os advogados e traz os nomes dos afetados. `busca_em_curso` diz se alguma espera
-a vez ou está rodando, `falhou` se a mais nova de alguma OAB falhou e espera a nova tentativa,
-e `buscar_agora_em` quando a pessoa pode pedir outra (vazio: já pode, ou é `assistente` e não pede). `hora_busca` é a hora da busca diária de quem
-consulta e `proxima_busca_em` a próxima, repetida em `busca_extra_em` enquanto ela for a busca extra; as três são vazias
-para o `assistente`, que não vê a hora de ninguém, e as duas últimas também com a busca desligada ou sem OAB válida. `PUT /publicacoes/busca/hora`
-responde o mesmo que `GET /publicacoes/busca` e salva a hora mesmo nesses dois casos. Se a busca
-de hoje não foi feita e a hora nova já passou, ou a busca extra não tem 05:00 a esperar, também a pede agora, e `busca_em_curso` vem
-verdadeiro; isso não conta nos 15 minutos de "Buscar agora". Se a própria consulta falha, a tela
-diz `Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.`
-Recusas de `POST /publicacoes/busca` aparecem como vieram; qualquer outra falha, como
+quando ela falha: `estado` é `em_dia`, `buscando`, `atrasada`, `sem_oab` ou `desligada`, e
+o erro técnico fica só em `buscas_djen` e nos logs. `visao` diz de quem é a resposta, pelo
+Vínculo no Escritório ativo e não pelo papel global: `propria`, para `advogado`, fala só
+das OABs dele, e nada do que acontece com as de um colega aparece; `escritorio`, para
+`assistente`, fala das OABs de todos os advogados e traz os nomes dos afetados.
+`busca_em_curso` diz se alguma espera a vez ou está rodando, `falhou` se a mais nova de
+alguma OAB falhou e espera a nova tentativa, e `buscar_agora_em` quando a pessoa pode
+pedir outra (vazio: já pode, ou é `assistente` e não pede). `hora_busca` é a hora da busca
+diária de quem consulta e `proxima_busca_em` a próxima, repetida em `busca_extra_em`
+enquanto ela for a busca extra; as três são vazias para o `assistente`, que não vê a hora
+de ninguém, e as duas últimas também com a busca desligada ou sem OAB válida.
+`PUT /publicacoes/busca/hora` responde o mesmo que `GET /publicacoes/busca` e salva a hora
+mesmo nesses dois casos. Se a busca de hoje não foi feita e a hora nova já passou, ou a
+busca extra não tem 05:00 a esperar, também a pede agora, e `busca_em_curso` vem
+verdadeiro; isso não conta nos 15 minutos de "Buscar agora". Se a própria consulta falha,
+a tela diz
+`Não foi possível verificar se as publicações estão atualizadas. Confira no DJEN.` Recusas
+de `POST /publicacoes/busca` aparecem como vieram; qualquer outra falha, como
 `Erro ao pedir a busca de publicações.` As de `PUT /publicacoes/busca/hora` aparecem no
-campo do diálogo, que não fecha; sem motivo do servidor, `Erro ao alterar a hora da busca.`
+campo do diálogo, que não fecha; sem motivo do servidor,
+`Erro ao alterar a hora da busca.`
 
 ## Dashboard (painel)
 

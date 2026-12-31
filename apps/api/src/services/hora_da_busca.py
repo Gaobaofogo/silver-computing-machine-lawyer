@@ -3,14 +3,15 @@ faz é decidido em `domain/agenda_da_busca.py`; aqui só se lê e grava."""
 from datetime import datetime, time, timezone
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
 from apps.api.src.models.auth import User
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, TipoBusca
 from apps.api.src.services.djen import busca_ligada
-from apps.api.src.services.publicacao import agenda_de, oabs_dos_advogados
+from apps.api.src.services.publicacao import (
+    OabDeAdvogado, agenda_de, grava_agenda, oabs_validas_de, pede_buscas,
+)
 
 
 def muda_hora(session: Session, escritorio_id: UUID, user_id: UUID, hora: time) -> None:
@@ -20,33 +21,27 @@ def muda_hora(session: Session, escritorio_id: UUID, user_id: UUID, hora: time) 
     # mesma trava para criar a busca do dia.
     user = session.get(User, user_id, with_for_update=True, populate_existing=True)
     agora = calendario.agora()
-    oabs = {str(item.oab) for item in oabs_dos_advogados(session)
-            if item.user_id == user_id and item.oab is not None}
+    oabs = oabs_validas_de(session, user_id)
     agenda = agenda_de(user)
-    nova = agenda.muda(hora, agora, _ultima_busca(session, user_id, oabs))
+    feita = _foi_feita(session, oabs, agenda.devida_ate(agora))
+    nova = agenda.muda(hora, agora, feita)
     if nova != agenda:
-        user.hora_busca = nova.hora
-        user.hora_busca_desde = nova.desde
-        user.hora_busca_anterior_em = nova.anterior_em
-        user.hora_busca_penultima_em = nova.penultima_em
-        user.hora_busca_antepenultima_em = nova.antepenultima_em
-        user.busca_extra_em = nova.extra_em
+        grava_agenda(user, nova)
         if nova.ultima_devida(agora) is not None and busca_ligada():
-            # `created_at` é o mesmo instante da devida: é o que a faz contar como a do dia.
-            em_utc = agora.astimezone(timezone.utc)
-            session.add_all(
-                BuscaDjen(tipo=TipoBusca.OAB, alvo=oab, origem=OrigemBusca.HORA_ALTERADA,
-                          escritorio_id=escritorio_id, user_id=user_id,
-                          created_at=em_utc, proxima_tentativa_em=em_utc)
-                for oab in sorted(oabs))
+            # Criadas no mesmo instante da devida: é o que as faz contar como as do dia.
+            pede_buscas(session, oabs, OrigemBusca.HORA_ALTERADA, escritorio_id, user_id, agora)
     session.commit()
 
 
-def _ultima_busca(session: Session, user_id: UUID, oabs: set[str]) -> datetime | None:
-    """Quando a última busca do dia da pessoa entrou na fila: a automática das suas `oabs` ou a
-    que uma mudança dela pediu. A de uma OAB basta: as de todas são criadas juntas."""
-    return session.exec(select(func.max(BuscaDjen.created_at)).where(
+def _foi_feita(session: Session, oabs: list[OabDeAdvogado], devida: datetime) -> bool:
+    """Se nenhuma das `oabs`, todas da mesma pessoa, espera ainda a busca que venceu em
+    `devida`. A que a pessoa passou a ter depois não espera: a primeira dela é pedida à parte.
+    Sem OAB válida, nada foi feito."""
+    buscas = session.exec(select(BuscaDjen).where(
         BuscaDjen.tipo == TipoBusca.OAB,
-        or_(and_(BuscaDjen.origem == OrigemBusca.AUTOMATICA, BuscaDjen.alvo.in_(oabs)),
-            and_(BuscaDjen.origem == OrigemBusca.HORA_ALTERADA, BuscaDjen.user_id == user_id)),
-    )).one()
+        BuscaDjen.alvo.in_({str(item.oab) for item in oabs}),
+        BuscaDjen.created_at >= devida.astimezone(timezone.utc))).all()
+    return bool(oabs) and all(
+        item.desde > devida
+        or any(busca.alvo == str(item.oab) and item.vale_como_a_do_dia(busca) for busca in buscas)
+        for item in oabs)

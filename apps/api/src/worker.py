@@ -3,11 +3,12 @@
 O único processo que fala com o DJEN. A cada ciclo, cria a busca automática de cada OAB
 que não tem nenhuma desde a última vez que a hora de um dono dela chegou
 (`domain/agenda_da_busca.py`), e executa a próxima busca de `buscas_djen` cuja hora
-chegou; as pedidas por alguém vão antes das automáticas. A que alguém pediu ao mudar de hora
-vale como a do dia dessa pessoa, e só dela. Uma busca perdida com o servidor desligado roda
-assim que ele volta, a qualquer hora. A que falha volta em 30 minutos, até dar certo ou haver outra
-mais nova da mesma OAB, automática ou pedida pela mesma pessoa ou pelo mesmo Escritório.
-A busca pelo número traz o histórico só do Processo que a pediu.
+chegou; as pedidas por alguém vão antes das automáticas. A que alguém pediu ao mudar de
+hora vale como a do dia dessa pessoa, e só dela. Uma busca perdida com o servidor desligado
+roda assim que ele volta, a qualquer hora. A que falha volta em 30 minutos, até dar certo ou
+haver outra mais nova da mesma OAB, automática ou pedida pela mesma pessoa ou no mesmo
+Escritório; a que alguém pediu ao mudar de hora nunca é substituída pelo pedido de outra
+pessoa. A busca pelo número traz o histórico só do Processo que a pediu.
 
 Só um worker trabalha por vez: no Postgres, `run()` espera uma trava (advisory lock) que
 vale enquanto a conexão dela viver. Outros bancos (SQLite dos testes) não têm a trava.
@@ -25,7 +26,7 @@ from time import sleep
 from traceback import extract_tb
 from uuid import UUID
 
-from sqlalchemy import Connection, and_, exists, or_, text
+from sqlalchemy import Connection, Exists, and_, exists, or_, text
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
@@ -48,9 +49,25 @@ NOVA_TENTATIVA = timedelta(minutes=30)
 CHAVE_DA_TRAVA = 7_016_016
 
 
-def _falta_buscar(donos: list[OabDeAdvogado], recentes: list[BuscaDjen], agora: datetime) -> bool:
+def _substituida() -> Exists:
+    """Se outra busca por OAB, mais nova, dispensa a que falhou de tentar de novo: uma automática,
+    ou uma pedida pela mesma pessoa ou no mesmo Escritório. A do dia de quem mudou de hora vale
+    para todos os Escritórios dessa pessoa: o pedido de outra, que só vale num, não a substitui."""
+    mais_nova = aliased(BuscaDjen)
+    return exists().where(
+        mais_nova.tipo == TipoBusca.OAB,
+        mais_nova.alvo == BuscaDjen.alvo,
+        mais_nova.created_at > BuscaDjen.created_at,
+        or_(mais_nova.escritorio_id.is_(None),
+            mais_nova.user_id == BuscaDjen.user_id,
+            and_(mais_nova.escritorio_id == BuscaDjen.escritorio_id,
+                 BuscaDjen.origem != OrigemBusca.HORA_ALTERADA)))
+
+
+def _falta_buscar(donos: list[OabDeAdvogado], recentes: list[tuple[BuscaDjen, bool]],
+                  agora: datetime) -> bool:
     """Se falta a busca automática de uma OAB, para algum dos seus donos. `recentes` são as
-    buscas dela, ao menos desde a última devida de cada dono.
+    buscas dela, ao menos desde a última devida de cada dono, e se cada uma foi substituída.
 
     Quem já tinha a OAB na sua hora precisa de uma criada desde então: automática, ou a que
     essa pessoa mesma pediu ao mudar de hora. Se mudou e a nova ainda não chegou, de nenhuma.
@@ -61,33 +78,25 @@ def _falta_buscar(donos: list[OabDeAdvogado], recentes: list[BuscaDjen], agora: 
         if dono.desde <= dono.agenda.devida_ate(agora):
             devida = dono.agenda.ultima_devida(agora)
             if devida is not None and not any(
-                    busca.created_at >= devida and _e_a_do_dia(busca, dono) for busca in recentes):
+                    busca.created_at >= devida and dono.vale_como_a_do_dia(busca) for busca, _ in recentes):
                 return True
             continue
         colegas = [outro for outro in donos if outro.escritorio_id == dono.escritorio_id]
-        if not any(_olha_o_escritorio(busca, colegas, escritorios[dono.escritorio_id], recentes)
-                   for busca in recentes):
+        if not any(_olha_o_escritorio(busca, substituida, colegas, escritorios[dono.escritorio_id])
+                   for busca, substituida in recentes):
             return True
     return False
 
 
-def _e_a_do_dia(busca: BuscaDjen, dono: OabDeAdvogado) -> bool:
-    return busca.origem == OrigemBusca.AUTOMATICA or (
-        busca.origem == OrigemBusca.HORA_ALTERADA and busca.user_id == dono.user_id)
-
-
-def _olha_o_escritorio(busca: BuscaDjen, donos: list[OabDeAdvogado], desde: datetime,
-                       recentes: list[BuscaDjen]) -> bool:
+def _olha_o_escritorio(busca: BuscaDjen, substituida: bool, donos: list[OabDeAdvogado],
+                       desde: datetime) -> bool:
     """Se a busca já olhou, ou ainda vai olhar, os Processos do Escritório de `donos`, que tem a
     OAB desde `desde`. A do dia de um deles conta onde quer que tenha sido pedida."""
     if busca.escritorio_id not in (None, donos[0].escritorio_id) and not any(
-            _e_a_do_dia(busca, dono) for dono in donos):
+            dono.vale_como_a_do_dia(busca) for dono in donos):
         return False
     if busca.status == StatusBusca.FALHOU:  # roda de novo, a não ser que outra a substitua
-        return not any(outra.created_at > busca.created_at
-                       and (outra.escritorio_id in (None, busca.escritorio_id)
-                            or (outra.user_id is not None and outra.user_id == busca.user_id))
-                       for outra in recentes)
+        return not substituida
     return busca.status == StatusBusca.PENDENTE or busca.iniciada_em >= desde
 
 
@@ -186,31 +195,20 @@ class Worker:
         if not donos:
             return {}
         desde = min(item.agenda.devida_ate(agora) for item in cadastradas)
-        recentes: dict[str, list[BuscaDjen]] = {}
-        for busca in session.exec(select(BuscaDjen).where(
+        recentes: dict[str, list[tuple[BuscaDjen, bool]]] = {}
+        for busca, substituida in session.exec(select(BuscaDjen, _substituida()).where(
             BuscaDjen.tipo == TipoBusca.OAB,
             BuscaDjen.created_at >= desde.astimezone(timezone.utc),
         )).all():
-            recentes.setdefault(busca.alvo, []).append(busca)
+            recentes.setdefault(busca.alvo, []).append((busca, substituida))
         return {oab: donos[oab] for oab in sorted(donos)
                 if _falta_buscar(donos[oab], recentes.get(str(oab), []), agora)}
 
     def _proxima(self, session: Session) -> BuscaDjen | None:
-        mais_nova = aliased(BuscaDjen)
-        substituida = exists().where(
-            mais_nova.tipo == TipoBusca.OAB,
-            mais_nova.alvo == BuscaDjen.alvo,
-            mais_nova.created_at > BuscaDjen.created_at,
-            # A pedida só vale para o Escritório onde foi pedida e para quem a pediu, e não
-            # para os outros que têm a mesma OAB.
-            or_(mais_nova.escritorio_id.is_(None),
-                mais_nova.escritorio_id == BuscaDjen.escritorio_id,
-                mais_nova.user_id == BuscaDjen.user_id),
-        )
         return session.exec(
             select(BuscaDjen)
             .where(or_(BuscaDjen.status == StatusBusca.PENDENTE,
-                       and_(BuscaDjen.status == StatusBusca.FALHOU, ~substituida)),
+                       and_(BuscaDjen.status == StatusBusca.FALHOU, ~_substituida())),
                    BuscaDjen.proxima_tentativa_em <= calendario.agora_utc())
             # As pedidas por alguém, de qualquer origem, antes das automáticas.
             .order_by(BuscaDjen.origem == OrigemBusca.AUTOMATICA,
