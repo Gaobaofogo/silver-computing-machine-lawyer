@@ -10,9 +10,9 @@ from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
 from apps.api.src.models.auth import User
-from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, TipoBusca
+from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca
 from apps.api.src.services.djen import busca_ligada
-from apps.api.src.services.publicacao import oabs_dos_advogados
+from apps.api.src.services.publicacao import oabs_validas_de, pede_buscas
 
 INTERVALO = timedelta(minutes=15)  # entre dois pedidos da mesma pessoa, em qualquer Escritório
 
@@ -49,17 +49,12 @@ def pede_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> None:
         raise BuscaIndisponivel("A busca de publicações está desligada nesta instalação.")
     # Dois pedidos ao mesmo tempo: o segundo espera aqui e já vê o primeiro.
     session.get(User, user_id, with_for_update=True)
-    oabs = {str(item.oab) for item in oabs_dos_advogados(session, escritorio_id)
-            if item.user_id == user_id and item.oab is not None}
+    oabs = oabs_validas_de(session, user_id, escritorio_id)
     if not oabs:
         raise BuscaIndisponivel("Você não tem uma OAB válida cadastrada.")
     livre_em = disponivel_em(session, user_id)
     agora = calendario.agora_utc()
     if livre_em is not None:
         raise PedidoRecente(livre_em - agora)
-    session.add_all(
-        BuscaDjen(tipo=TipoBusca.OAB, alvo=oab, origem=OrigemBusca.BUSCAR_AGORA,
-                  escritorio_id=escritorio_id, user_id=user_id,
-                  created_at=agora, proxima_tentativa_em=agora)
-        for oab in sorted(oabs))
+    pede_buscas(session, oabs, OrigemBusca.BUSCAR_AGORA, escritorio_id, user_id, agora)
     session.commit()

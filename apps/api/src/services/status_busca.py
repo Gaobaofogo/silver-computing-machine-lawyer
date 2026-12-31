@@ -5,8 +5,9 @@ Quem é `advogado` no Escritório vê só as próprias OABs; o `assistente` vê 
 
 Calculado de `buscas_djen` e do relógio, nunca de um aviso do worker: um worker parado
 também aparece. Cada OAB é julgada pela hora do seu dono. Nada aqui revela outro
-Escritório: a busca pedida nele só conta se foi o dono da OAB, entre os que a visão mostra,
-quem a pediu, e a feita na hora escolhida por alguém de lá não conta.
+Escritório: a busca pedida nele só conta se quem a pediu é dono da OAB neste, entre os que a
+visão mostra ou, se foi ao mudar de hora, qualquer um. A feita na hora escolhida por alguém
+só de lá não conta.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -94,7 +95,8 @@ def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> Status
                  if _atrasada(item, donos[item.oab], ultimas[item.oab], desde[item.oab], agora)]
     em_curso = any(busca.status in (StatusBusca.PENDENTE, StatusBusca.EM_ANDAMENTO)
                    for buscas in contam.values() for busca in buscas)
-    # A mais nova falhou e espera a nova tentativa. As mais antigas foram substituídas.
+    # A mais nova falhou e espera a nova tentativa. Uma mais antiga foi substituída, ou outra já
+    # olhou depois dela.
     falhou = any(buscas and buscas[-1].status == StatusBusca.FALHOU for buscas in contam.values())
     if atrasados:
         return StatusDaBusca(
@@ -133,9 +135,9 @@ def _buscas_que_contam(session: Session, escritorio_id: UUID, donos: list[OabDeA
     hora deles pediu, onde quer que tenha sido feita.
 
     A automática não diz de quem é a hora, e a da hora escolhida em outro Escritório não pode
-    aparecer aqui. Ela é nossa se a hora de um dono chegou depois da automática anterior e da
-    que ele mesmo pediu ao mudar de hora, ou se nenhuma ainda olhou os Processos do Escritório. Se a nossa última falhou, a seguinte
-    também conta: ela a substituiu, e a que falhou não roda mais.
+    aparecer aqui. Ela é nossa se a hora de um dono chegou depois da última que valeu como a do
+    dia dele, ou se nenhuma ainda olhou os Processos do Escritório. Se a nossa última falhou, a
+    seguinte também conta: ela a substituiu, e a que falhou não roda mais.
     """
     buscas = session.exec(
         select(BuscaDjen.origem, BuscaDjen.user_id, BuscaDjen.status, BuscaDjen.created_at,
@@ -148,20 +150,19 @@ def _buscas_que_contam(session: Session, escritorio_id: UUID, donos: list[OabDeA
         .order_by(BuscaDjen.created_at)).all()
     contam: list[Row] = []
     olhou = False
-    anterior: datetime | None = None  # a automática anterior, de quem quer que seja
-    da_mudanca: dict[UUID, datetime] = {}  # a última que cada um pediu ao mudar de hora
+    do_dia: dict[UUID, datetime] = {}  # a última que valeu como a do dia de cada dono
     for busca in buscas:
-        if busca.origem == OrigemBusca.HORA_ALTERADA:
-            da_mudanca[busca.user_id] = busca.created_at
-        elif busca.origem == OrigemBusca.AUTOMATICA:
+        if busca.origem == OrigemBusca.AUTOMATICA:
             devidas = [(dono, dono.agenda.devida_ate(busca.created_at)) for dono in donos]
             na_nossa_hora = any(
-                dono.desde <= devida and all(feita is None or feita < devida
-                                             for feita in (anterior, da_mudanca.get(dono.user_id)))
+                dono.desde <= devida and (dono.user_id not in do_dia or do_dia[dono.user_id] < devida)
                 for dono, devida in devidas)
-            anterior = busca.created_at
-            if olhou and not na_nossa_hora and contam[-1].status != StatusBusca.FALHOU:
-                continue
+        else:
+            na_nossa_hora = True
+        do_dia.update((dono.user_id, busca.created_at) for dono in donos
+                      if dono.vale_como_a_do_dia(busca))
+        if olhou and not na_nossa_hora and contam[-1].status != StatusBusca.FALHOU:
+            continue
         contam.append(busca)
         olhou = (olhou or busca.status == StatusBusca.PENDENTE
                  or (busca.iniciada_em is not None and busca.iniciada_em >= desde))

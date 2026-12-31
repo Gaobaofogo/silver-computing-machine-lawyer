@@ -69,8 +69,12 @@ def test_quem_nunca_escolheu_fica_com_as_5():
 
 def muda(agenda: Agenda, hora: str, agora: str, ultima_busca: str | None) -> Agenda:
     """`ultima_busca`: quando a última busca do dia entrou na fila."""
-    return agenda.muda(time.fromisoformat(hora), instante(agora),
-                       ultima_busca and instante(ultima_busca))
+    return muda_depois_de(agenda, time.fromisoformat(hora), instante(agora),
+                          ultima_busca and instante(ultima_busca))
+
+
+def muda_depois_de(agenda: Agenda, hora: time, agora: datetime, ultima_busca: datetime | None) -> Agenda:
+    return agenda.muda(hora, agora, ultima_busca is not None and ultima_busca >= agenda.devida_ate(agora))
 
 
 @pytest.mark.parametrize("de, para, agora, ultima_busca, proxima", [
@@ -116,7 +120,7 @@ def test_se_a_de_hoje_falta_e_a_hora_nova_ja_passou_a_busca_e_agora(de, para, ag
     assert nova.ultima_devida(proxima) == proxima
     # Vale como a de hoje: outra mudança só começa amanhã, já passada a hora ou não.
     for outra in ("08:00", "22:00"):
-        depois = nova.muda(time.fromisoformat(outra), agora + um_minuto, agora)
+        depois = muda_depois_de(nova, time.fromisoformat(outra), agora + um_minuto, agora)
         assert depois.ultima_devida(agora + um_minuto) is None
         assert depois.desde == instante(f"2026-12-29 {outra}")
 
@@ -201,17 +205,17 @@ def test_guarda_a_ultima_devida_ate_a_primeira_na_hora_nova_chegar():
 
 @pytest.mark.parametrize("agenda", [Agenda(), muda(Agenda(), "14:00", "2026-12-28 10:00", None)])
 def test_a_mesma_hora_nao_muda_nada(agenda):
-    assert agenda.muda(agenda.hora, instante("2026-12-28 15:00"), None) == agenda
+    assert agenda.muda(agenda.hora, instante("2026-12-28 15:00"), feita=False) == agenda
 
 
 @pytest.mark.parametrize("hora, aceita", [
     ("00:00", False), ("02:59", False), ("03:00", True), ("23:59", True)])
 def test_a_hora_vai_das_3_as_23h59(hora, aceita):
     if aceita:
-        assert Agenda().muda(time.fromisoformat(hora), instante("2026-12-28 15:00"), None)
+        assert Agenda().muda(time.fromisoformat(hora), instante("2026-12-28 15:00"), feita=False)
     else:
         with pytest.raises(HoraForaDoLimite, match="entre 03:00 e 23:59"):
-            Agenda().muda(time.fromisoformat(hora), instante("2026-12-28 15:00"), None)
+            Agenda().muda(time.fromisoformat(hora), instante("2026-12-28 15:00"), feita=False)
 
 
 @pytest.mark.parametrize("de, para, mudanca, agora, desde", [
@@ -234,7 +238,7 @@ def test_o_atraso_em_volta_da_mudanca(de, para, mudanca, agora, desde):
     antes = Agenda(time.fromisoformat(de))
     ultima = antes.ultima_devida(instante(mudanca))
 
-    nova = antes.muda(time.fromisoformat(para), instante(mudanca), ultima)
+    nova = muda_depois_de(antes, time.fromisoformat(para), instante(mudanca), ultima)
 
     assert nova.concluida_desde(instante(agora)) == instante(desde)
 
@@ -276,20 +280,22 @@ def minutos(de: int, passo: int) -> list[int]:
 
 
 def test_uma_mudanca_nunca_deixa_mais_de_26_horas_sem_busca():
-    """Cada par de horas, de 10 em 10 minutos, e, para cada par, momentos do dia alternados, para
-    que cada hora encontre todos os momentos. As 05:00 têm vizinhos de um minuto."""
+    """Cada par de horas, de 10 em 10 minutos. Para cada par, sempre os minutos em volta da
+    meia-noite, das 03:00 e das 05:00, onde a regra muda, e um em cada 20 dos outros momentos do
+    dia, alternados para que cada hora encontre todos. Todos os momentos levariam 1 minuto."""
     dia, um_dia, limite = instante("2026-12-28 00:00"), timedelta(days=1), timedelta(hours=26)
     horas = minutos(3 * 60, 10) + [299, 301, 23 * 60 + 59]
-    momentos = minutos(0, 10) + [299, 301, 23 * 60 + 59]
+    sempre = [0, 1, 179, 180, 181, 299, 300, 301, 23 * 60 + 59]
+    outros = [momento for momento in minutos(0, 10) if momento not in sempre]
     maior = timedelta()
     for i, de in enumerate(horas):
         antes = Agenda(time(*divmod(de, 60)))
         for j, para in enumerate(horas):
-            for momento in momentos[(i + j) % 21::21]:
+            for momento in sempre + outros[(i + j) % 20::20]:
                 agora = dia + timedelta(minutes=momento)
                 # O worker já pôs na fila a que venceu até agora.
                 buscas = [antes.ultima_devida(agora)]
-                nova = antes.muda(time(*divmod(para, 60)), agora, buscas[0])
+                nova = antes.muda(time(*divmod(para, 60)), agora, feita=True)
                 if nova != antes and nova.ultima_devida(agora) is not None:
                     buscas.append(agora)
                 for _ in range(3):
@@ -328,7 +334,7 @@ def test_mudancas_ao_acaso(semente):
         if acaso.random() < frequencia and agora < instante("2026-12-22 00:00"):
             nova = time(acaso.choice((3, 4, 5, 6, 23, *range(3, 24))), acaso.randrange(0, 60, 5))
             antes = agenda.concluida_desde(agora)
-            depois = agenda.muda(nova, agora, ultima)
+            depois = muda_depois_de(agenda, nova, agora, ultima)
             assert depois.concluida_desde(agora) == antes
             if depois != agenda and depois.ultima_devida(agora) is not None:  # a que a rota põe na fila
                 ultima = agora
