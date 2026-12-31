@@ -9,6 +9,14 @@ import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
 import { buscaStatusKey, type BuscaStatus } from './buscaStatus';
 
+/** O que dizer depois de salvar. Uma busca em curso é a que a mudança pediu ou outra que já rodava. */
+const horaAlterada = ({ proxima_busca_em: proxima, busca_em_curso: emCurso }: BuscaStatus) => {
+  if (!proxima) return 'Hora alterada.';
+  return emCurso
+    ? `Hora alterada. Buscando agora; a próxima será ${formatMomento(proxima)}.`
+    : `Hora alterada. Próxima busca: ${formatMomento(proxima)}.`;
+};
+
 /** A hora da busca diária de quem consulta e o diálogo que a muda. */
 export const HoraDaBusca: React.FC<{ hora: string; proxima: string | null }> = ({ hora, proxima }) => {
   const [aberto, setAberto] = useState(false);
@@ -62,8 +70,7 @@ const HoraDaBuscaModal: React.FC<{ hora: string; onClose: () => void }> = ({ hor
       // Uma consulta em curso traria o status de antes da mudança.
       await queryClient.cancelQueries({ queryKey: buscaStatusKey });
       queryClient.setQueryData(buscaStatusKey, busca);
-      const proxima = busca.proxima_busca_em;
-      toast.success(`Hora alterada.${proxima ? ` Próxima busca: ${formatMomento(proxima)}.` : ''}`);
+      toast.success(horaAlterada(busca));
       onClose();
     },
     onError: (err) => form.setError(

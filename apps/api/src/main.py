@@ -648,7 +648,7 @@ def buscar_agora(user=Depends(current_user), db: Session = Depends(get_db)):
 def mudar_hora_da_busca(payload: MudarHoraDaBusca, user=Depends(current_user), db: Session = Depends(get_db)):
     """Muda a hora da busca diária de quem pede, e de mais ninguém. Responde como `GET /publicacoes/busca`."""
     try:
-        muda_hora(db, UUID(user["user_id"]), time.fromisoformat(payload.hora))
+        muda_hora(db, UUID(user["escritorio_id"]), UUID(user["user_id"]), time.fromisoformat(payload.hora))
     except HoraForaDoLimite as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return consultar_busca(user, db)

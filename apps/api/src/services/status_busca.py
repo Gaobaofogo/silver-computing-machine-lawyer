@@ -14,7 +14,7 @@ from datetime import datetime, time
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Row, or_
+from sqlalchemy import Row, and_, or_
 from sqlmodel import Session, select
 
 from apps.api.src.domain import calendario
@@ -125,29 +125,37 @@ def _atrasada(item: OabDeAdvogado, donos: list[OabDeAdvogado], ultima: datetime 
 def _buscas_que_contam(session: Session, escritorio_id: UUID, donos: list[OabDeAdvogado],
                        da_visao: set[UUID], desde: datetime) -> list[Row]:
     """As buscas da OAB que contam, da mais antiga à mais nova: as pedidas neste Escritório,
-    as que um dono `da_visao` pediu em qualquer um, e as automáticas que o worker fez por
-    causa dos `donos`, que são todos os deste Escritório.
+    as que um dono `da_visao` pediu em qualquer um, e as do dia dos `donos`, que são todos os
+    deste Escritório: as automáticas que o worker fez por causa deles e as que uma mudança de
+    hora deles pediu, onde quer que tenha sido feita.
 
     A automática não diz de quem é a hora, e a da hora escolhida em outro Escritório não pode
-    aparecer aqui. Ela é nossa se a hora de um dono chegou depois da automática anterior, ou se
-    nenhuma ainda olhou os Processos do Escritório. Se a nossa última falhou, a seguinte
+    aparecer aqui. Ela é nossa se a hora de um dono chegou depois da automática anterior e da
+    que ele mesmo pediu ao mudar de hora, ou se nenhuma ainda olhou os Processos do Escritório. Se a nossa última falhou, a seguinte
     também conta: ela a substituiu, e a que falhou não roda mais.
     """
     buscas = session.exec(
-        select(BuscaDjen.origem, BuscaDjen.status, BuscaDjen.created_at,
+        select(BuscaDjen.origem, BuscaDjen.user_id, BuscaDjen.status, BuscaDjen.created_at,
                BuscaDjen.iniciada_em, BuscaDjen.terminada_em)
         .where(BuscaDjen.tipo == TipoBusca.OAB, BuscaDjen.alvo == str(donos[0].oab),
                or_(BuscaDjen.escritorio_id.is_(None), BuscaDjen.escritorio_id == escritorio_id,
-                   BuscaDjen.user_id.in_(da_visao)))
+                   BuscaDjen.user_id.in_(da_visao),
+                   and_(BuscaDjen.origem == OrigemBusca.HORA_ALTERADA,
+                        BuscaDjen.user_id.in_({dono.user_id for dono in donos}))))
         .order_by(BuscaDjen.created_at)).all()
     contam: list[Row] = []
     olhou = False
     anterior: datetime | None = None  # a automática anterior, de quem quer que seja
+    da_mudanca: dict[UUID, datetime] = {}  # a última que cada um pediu ao mudar de hora
     for busca in buscas:
-        if busca.origem == OrigemBusca.AUTOMATICA:
+        if busca.origem == OrigemBusca.HORA_ALTERADA:
+            da_mudanca[busca.user_id] = busca.created_at
+        elif busca.origem == OrigemBusca.AUTOMATICA:
             devidas = [(dono, dono.agenda.devida_ate(busca.created_at)) for dono in donos]
-            na_nossa_hora = any(dono.desde <= devida and (anterior is None or anterior < devida)
-                                for dono, devida in devidas)
+            na_nossa_hora = any(
+                dono.desde <= devida and all(feita is None or feita < devida
+                                             for feita in (anterior, da_mudanca.get(dono.user_id)))
+                for dono, devida in devidas)
             anterior = busca.created_at
             if olhou and not na_nossa_hora and contam[-1].status != StatusBusca.FALHOU:
                 continue

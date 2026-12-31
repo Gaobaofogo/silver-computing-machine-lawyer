@@ -1,6 +1,6 @@
 /** A hora da busca diária na barra de status, só para o advogado: ver, mudar e saber quando é a próxima. */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { abrirPublicacoes, buscaStatus, json, servidorFalso, type Pedido } from './publicacoesTestUtils';
 import type { BuscaStatus } from './buscaStatus';
 
@@ -97,6 +97,36 @@ test.each<[string, Partial<BuscaStatus>, string, string]>([
   await waitFor(() => expect(screen.getByRole('button', { name: 'Alterar hora' })).toHaveFocus());
   const [put] = pedidos.filter((p) => p.method === 'PUT');
   expect(JSON.parse(String(put.init?.body))).toEqual({ hora: '14:00' });
+});
+
+test('a hora já passou: diz que busca agora, acompanha até o fim e atualiza a lista', async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-28T13:00:00Z') });
+  let agora: Partial<BuscaStatus> = { ...AS_5, hora_busca: '14:00', proxima_busca_em: '2026-12-28T14:00:00-03:00' };
+  const status = () => json({ status: 'ok', busca: buscaStatus(agora) });
+  const pedidos = servidorFalso({
+    'GET /publicacoes': () => json({ status: 'listado', publicacoes: [], total: 0 }),
+    'GET /publicacoes/busca': status,
+    'PUT /publicacoes/busca/hora': () => {
+      agora = { ...AS_5, estado: 'buscando', busca_em_curso: true };
+      return status();
+    },
+  });
+  const listas = () => pedidos.filter(({ path }) => path === '/publicacoes').length;
+  abrirPublicacoes();
+
+  escolher(await abrirDialogo(), '05:00');
+
+  expect(await screen.findByText('Hora alterada. Buscando agora; a próxima será amanhã às 05:00.')).toBeInTheDocument();
+  expect(screen.getByText(/^Buscando suas publicações…/)).toBeInTheDocument();
+  expect(screen.getByText(NA_BARRA)).toBeInTheDocument();
+  const antes = listas();
+
+  agora = { ...AS_5, atualizado_em: '2026-12-28T10:01:00-03:00' };
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+  expect(await screen.findByText('Suas publicações: atualizadas hoje às 10:01.')).toBeInTheDocument();
+  await waitFor(() => expect(listas()).toBe(antes + 1));
 });
 
 test.each<[Response, string]>([
