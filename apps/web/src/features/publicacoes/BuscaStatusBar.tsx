@@ -110,7 +110,9 @@ export const BuscaStatusBar: React.FC = () => {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 space-y-1">
         <Situacao busca={busca} isError={isError} />
-        {busca?.hora_busca && <HoraDaBusca hora={busca.hora_busca} proxima={busca.proxima_busca_em} />}
+        {busca?.hora_busca && (
+          <HoraDaBusca hora={busca.hora_busca} proxima={busca.proxima_busca_em} extra={busca.busca_extra_em !== null} />
+        )}
       </div>
       {busca?.visao === 'propria' && <BuscarAgora busca={busca} />}
     </div>

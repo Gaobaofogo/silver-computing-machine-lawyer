@@ -25,6 +25,8 @@ export interface BuscaStatus {
   hora_busca: string | null;
   /** A próxima busca diária; null também com a busca desligada ou sem OAB válida. */
   proxima_busca_em: string | null;
+  /** Igual a `proxima_busca_em` enquanto a próxima for a busca extra, feita uma vez depois de mudar a hora. */
+  busca_extra_em: string | null;
 }
 
 export const buscaStatusKey = ['publicacoes-busca'] as const;

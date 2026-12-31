@@ -9,16 +9,17 @@ import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
 import { buscaStatusKey, type BuscaStatus } from './buscaStatus';
 
-/** O que dizer depois de salvar. Uma busca em curso é a que a mudança pediu ou outra que já rodava. */
-const horaAlterada = ({ proxima_busca_em: proxima, busca_em_curso: emCurso }: BuscaStatus) => {
+/** O que dizer depois de salvar. Uma busca em curso é a que a mudança pediu ou outra que já rodava; com uma extra à frente, só outra. */
+const horaAlterada = ({ hora_busca, proxima_busca_em: proxima, busca_extra_em: extra, busca_em_curso: emCurso }: BuscaStatus) => {
   if (!proxima) return 'Hora alterada.';
+  if (extra) return `Hora alterada. Haverá uma busca extra ${formatMomento(extra)}; depois, todo dia às ${hora_busca}.`;
   return emCurso
     ? `Hora alterada. Buscando agora; a próxima será ${formatMomento(proxima)}.`
     : `Hora alterada. Próxima busca: ${formatMomento(proxima)}.`;
 };
 
-/** A hora da busca diária de quem consulta e o diálogo que a muda. */
-export const HoraDaBusca: React.FC<{ hora: string; proxima: string | null }> = ({ hora, proxima }) => {
+/** A hora da busca diária de quem consulta e o diálogo que a muda. `extra`: a próxima é a busca extra. */
+export const HoraDaBusca: React.FC<{ hora: string; proxima: string | null; extra: boolean }> = ({ hora, proxima, extra }) => {
   const [aberto, setAberto] = useState(false);
   const botao = useRef<HTMLButtonElement>(null);
   const estavaAberto = useRef(false);
@@ -30,7 +31,7 @@ export const HoraDaBusca: React.FC<{ hora: string; proxima: string | null }> = (
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-      <p>Busca diária às {hora}.{proxima && ` Próxima: ${formatMomento(proxima)}.`}</p>
+      <p>Busca diária às {hora}.{proxima && ` Próxima: ${formatMomento(proxima)}${extra ? ' (busca extra)' : ''}.`}</p>
       <Button ref={botao} type="button" variant="subtle" onClick={() => setAberto(true)}>Alterar hora</Button>
       {aberto && <HoraDaBuscaModal hora={hora} onClose={() => setAberto(false)} />}
     </div>

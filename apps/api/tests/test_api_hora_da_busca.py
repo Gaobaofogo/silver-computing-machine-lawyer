@@ -69,22 +69,24 @@ def test_se_a_de_hoje_foi_feita_a_hora_nova_vale_a_partir_de_amanha(worker, relo
     ana = advogado("Ana", escritorio)
     roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
 
-    assert em(mudou(ana, escritorio, "14:00")["proxima_busca_em"]) == "2026-12-29 14:00"
+    assert em(mudou(ana, escritorio, "04:00")["proxima_busca_em"]) == "2026-12-29 04:00"
 
-    assert roda(worker, relogio, "2026-12-28 14:00", "2026-12-29 05:00", "2026-12-29 14:00",
-                "2026-12-30 05:00", "2026-12-30 14:00") == [
-        "2026-12-28 05:00", "2026-12-29 14:00", "2026-12-30 14:00"]
+    assert roda(worker, relogio, "2026-12-28 14:00", "2026-12-29 03:59", "2026-12-29 04:00",
+                "2026-12-29 05:00", "2026-12-30 04:00") == [
+        "2026-12-28 05:00", "2026-12-29 04:00", "2026-12-30 04:00"]
 
 
 def test_varias_mudancas_no_dia_nao_causam_uma_segunda_busca(worker, relogio, escritorio):
     ana = advogado("Ana", escritorio)
     roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
     for hora in ("11:00", "04:00", "23:59", "05:00", "12:00"):
-        assert em(mudou(ana, escritorio, hora)["proxima_busca_em"]) == f"2026-12-29 {hora}"
+        # Com uma hora mais tarde, a próxima é a extra, uma só.
+        assert em(mudou(ana, escritorio, hora)["proxima_busca_em"]) == f"2026-12-29 {min(hora, '05:00')}"
         roda(worker, relogio, "2026-12-28 10:01")
 
-    assert roda(worker, relogio, "2026-12-28 12:00", "2026-12-28 23:59", "2026-12-29 11:59",
-                "2026-12-29 12:00") == ["2026-12-28 05:00", "2026-12-29 12:00"]
+    assert roda(worker, relogio, "2026-12-28 12:00", "2026-12-28 23:59", "2026-12-29 05:00",
+                "2026-12-29 11:59", "2026-12-29 12:00") == [
+        "2026-12-28 05:00", "2026-12-29 05:00", "2026-12-29 12:00"]
 
 
 @pytest.mark.parametrize("respostas", [FALHAS, None])
@@ -100,12 +102,14 @@ def test_a_que_falhou_ou_espera_conta_como_feita_e_continua_tentando(
                     iniciada_em=None, terminada_em=None)
     relogio.vai_para("2026-12-28 05:10")
 
-    assert em(mudou(ana, escritorio, "14:00")["proxima_busca_em"]) == "2026-12-29 14:00"
+    assert em(mudou(ana, escritorio, "14:00")["proxima_busca_em"]) == "2026-12-29 05:00"
 
     relogio.vai_para("2026-12-28 05:40")
     esvazia_fila(worker)
     [busca] = buscas()
     assert busca.status == StatusBusca.CONCLUIDA
+    assert roda(worker, relogio, "2026-12-28 14:00", "2026-12-29 05:00", "2026-12-29 14:00") == [
+        "2026-12-28 05:00", "2026-12-29 05:00", "2026-12-29 14:00"]
 
 
 def test_salvar_a_mesma_hora_nao_muda_nada(worker, relogio, escritorio):
@@ -133,6 +137,7 @@ def test_a_hora_vale_para_todas_as_oabs_e_escritorios_e_so_para_a_pessoa(worker,
     assert status(bia, escritorio)["hora_busca"] == "05:00"
     roda(worker, relogio, "2026-12-29 05:00", "2026-12-29 14:00")
     assert [(b.alvo, em(b.created_at.isoformat())) for b in buscas()[3:]] == [
+        ("1/CE", "2026-12-29 05:00"), ("2/RN", "2026-12-29 05:00"),  # a extra de Ana
         ("3/CE", "2026-12-29 05:00"), ("1/CE", "2026-12-29 14:00"), ("2/RN", "2026-12-29 14:00")]
 
 
@@ -176,11 +181,12 @@ def test_outra_mudanca_no_mesmo_dia_vale_a_partir_de_amanha(worker, relogio, esc
     for hora in ("05:00", "06:00", "05:00", "16:00"):
         mudou(ana, escritorio, hora)
     roda(worker, relogio, "2026-12-28 10:05")
-    for hora in ("04:00", "12:00"):
-        assert em(mudou(ana, escritorio, hora)["proxima_busca_em"]) == f"2026-12-29 {hora}"
+    for hora, proxima in (("04:00", "04:00"), ("12:00", "05:00")):  # a das 05:00 é a extra
+        assert em(mudou(ana, escritorio, hora)["proxima_busca_em"]) == f"2026-12-29 {proxima}"
 
-    assert roda(worker, relogio, "2026-12-28 12:00", "2026-12-28 23:59", "2026-12-29 12:00") == [
-        "2026-12-27 14:00", "2026-12-28 10:00", "2026-12-29 12:00"]
+    assert roda(worker, relogio, "2026-12-28 12:00", "2026-12-28 23:59", "2026-12-29 05:00",
+                "2026-12-29 12:00") == [
+        "2026-12-27 14:00", "2026-12-28 10:00", "2026-12-29 05:00", "2026-12-29 12:00"]
 
 
 def test_uma_busca_por_oab_da_pessoa_antes_das_automaticas(worker, djen, relogio, escritorio):
@@ -313,6 +319,107 @@ def test_sem_busca_a_fazer_a_hora_e_salva_e_nao_ha_proxima(
     assert buscas() == []
 
 
+# --- A busca extra, quando a mudança deixa mais de 24 horas sem busca ----------------------
+
+def proximas(busca: dict) -> tuple:
+    return tuple(busca[campo] and em(busca[campo]) for campo in ("proxima_busca_em", "busca_extra_em"))
+
+
+def test_a_extra_e_as_5_de_amanha_uma_vez_so(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    bruno = advogado("Bruno", escritorio, oab=None, papel="assistente")
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+
+    assert proximas(mudou(ana, escritorio, "23:59")) == ("2026-12-29 05:00", "2026-12-29 05:00")
+
+    assert proximas(status(bruno, escritorio)) == (None, None)
+    relogio.vai_para("2026-12-29 04:59")
+    assert proximas(status(ana, escritorio)) == ("2026-12-29 05:00", "2026-12-29 05:00")
+    relogio.vai_para("2026-12-29 05:00")
+    assert proximas(status(ana, escritorio)) == ("2026-12-29 23:59", None)
+    assert roda(worker, relogio, "2026-12-29 05:00", "2026-12-29 05:01", "2026-12-29 23:58",
+                "2026-12-29 23:59", "2026-12-30 05:00", "2026-12-30 23:59") == [
+        "2026-12-28 05:00", "2026-12-29 05:00", "2026-12-29 23:59", "2026-12-30 23:59"]
+    assert {b.origem for b in buscas()} == {OrigemBusca.AUTOMATICA}
+
+
+def test_sem_5_horas_ate_a_hora_nova_a_extra_e_na_mudanca(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio, hora="07:00")
+    roda(worker, relogio, "2026-12-27 07:00", "2026-12-28 06:00")
+
+    busca = mudou(ana, escritorio, "23:59")
+
+    assert busca["busca_em_curso"]
+    assert proximas(busca) == ("2026-12-28 23:59", None)
+    assert roda(worker, relogio, "2026-12-28 06:00", "2026-12-28 07:00", "2026-12-28 23:59",
+                "2026-12-29 05:00", "2026-12-29 07:00", "2026-12-29 23:59") == [
+        "2026-12-27 07:00", "2026-12-28 06:00", "2026-12-28 23:59", "2026-12-29 23:59"]
+    assert [b.origem for b in buscas()][1] == OrigemBusca.HORA_ALTERADA
+
+
+def test_mudar_de_novo_troca_a_extra_que_nao_chegou_e_conta_a_que_chegou(worker, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+    mudou(ana, escritorio, "23:59")
+    assert proximas(mudou(ana, escritorio, "04:00")) == ("2026-12-29 04:00", None)
+    assert proximas(mudou(ana, escritorio, "14:00")) == ("2026-12-29 05:00", "2026-12-29 05:00")
+    roda(worker, relogio, "2026-12-29 05:00", "2026-12-29 10:00")
+
+    # A extra foi a de hoje: a das 14:00 não vem mais, e a hora nova começa amanhã.
+    assert proximas(mudou(ana, escritorio, "09:00")) == ("2026-12-30 05:00", "2026-12-30 05:00")
+
+    assert roda(worker, relogio, "2026-12-29 14:00", "2026-12-30 05:00", "2026-12-30 09:00",
+                "2026-12-31 05:00", "2026-12-31 09:00") == [
+        "2026-12-28 05:00", "2026-12-29 05:00", "2026-12-30 05:00", "2026-12-30 09:00", "2026-12-31 09:00"]
+
+
+def test_a_extra_e_uma_por_oab_tenta_de_novo_e_atrasa_3_horas_depois(worker, djen, relogio, escritorio):
+    ana = advogado("Ana", escritorio)
+    bia = advogado("Bia", escritorio)  # a mesma OAB
+    roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
+    for quem in (ana, bia):
+        mudou(quem, escritorio, "14:00")
+    relogio.vai_para("2026-12-29 05:00")
+    djen.responde_com(*FALHAS)
+    esvazia_fila(worker)
+    assert [b.status for b in buscas()] == [StatusBusca.CONCLUIDA, StatusBusca.FALHOU]
+    relogio.vai_para("2026-12-29 07:59")
+    assert not atrasada(ana, escritorio)
+    relogio.vai_para("2026-12-29 08:00")
+    assert atrasada(ana, escritorio)
+
+    esvazia_fila(worker)
+
+    assert [b.status for b in buscas()] == [StatusBusca.CONCLUIDA] * 2
+    assert status(ana, escritorio)["estado"] == "em_dia"
+
+
+def test_a_extra_e_a_da_hora_nova_no_prazo_nao_dao_aviso_falso_ao_mudar(worker, djen, relogio, escritorio):
+    ana = advogado("Ana", escritorio, hora="03:00")
+    roda(worker, relogio, "2026-12-28 03:00", "2026-12-28 10:00")
+    mudou(ana, escritorio, "07:00")
+    relogio.vai_para("2026-12-29 05:00")
+    djen.responde_com(*FALHAS)
+    esvazia_fila(worker)
+    relogio.vai_para("2026-12-29 07:30")
+    assert not atrasada(ana, escritorio)
+
+    mudou(ana, escritorio, "20:00")
+
+    assert not atrasada(ana, escritorio)
+    relogio.vai_para("2026-12-29 08:00")  # as 3 horas da extra
+    assert atrasada(ana, escritorio)
+
+
+@pytest.mark.parametrize("oab, chave", [("12345/CE", "false"), ("x/CE", "true")])
+def test_sem_busca_a_fazer_nao_ha_extra(monkeypatch, relogio, escritorio, oab, chave):
+    ana = advogado("Ana", escritorio, oab=oab, hora="06:00")
+    monkeypatch.setenv("DJEN_BUSCA_LIGADA", chave)
+    relogio.vai_para("2026-12-28 04:00")
+    assert proximas(mudou(ana, escritorio, "14:00")) == (None, None)
+    assert buscas() == []
+
+
 # --- O aviso de atraso em volta da mudança ----------------------------------------------
 
 def atrasada(user_id, escritorio_id) -> bool:
@@ -331,8 +438,8 @@ def test_a_mudanca_nao_tira_o_aviso_nem_cria_um_falso(relogio, escritorio, nova)
     for quem in (ana, bia):
         mudou(quem, escritorio, nova)
 
-    # Com 05:00, a busca é feita na mudança e tem até as 13:00.
-    for agora in ("2026-12-28 10:00", "2026-12-28 12:59" if nova == "05:00" else "2026-12-28 13:29"):
+    # Com 05:00 e 23:59, uma busca é pedida na mudança e tem até as 13:00.
+    for agora in ("2026-12-28 10:00", "2026-12-28 13:29" if nova == "10:30" else "2026-12-28 12:59"):
         relogio.vai_para(agora)
         assert (atrasada(ana, escritorio), atrasada(bia, escritorio)) == (True, False)
 
@@ -343,16 +450,22 @@ def test_depois_de_a_hora_nova_comecar_o_prazo_e_o_dela(relogio, escritorio):
     relogio.vai_para("2026-12-28 10:00")
     mudou(ana, escritorio, "14:00")
     vistos = []
-    for agora in ("2026-12-29 08:00", "2026-12-29 16:59", "2026-12-29 17:00"):
+    for agora in ("2026-12-29 07:59", "2026-12-29 08:00"):  # as 3 horas da extra
         relogio.vai_para(agora)
         vistos.append(atrasada(ana, escritorio))
-    assert vistos == [False, False, True]
+    assert vistos == [False, True]
+    busca_feita("12345/CE", "2026-12-29 05:01")
+    for agora in ("2026-12-29 16:59", "2026-12-29 17:00"):
+        relogio.vai_para(agora)
+        vistos.append(atrasada(ana, escritorio))
+    assert vistos[2:] == [False, True]
 
 
 def test_mudar_de_novo_em_dias_seguidos_nao_cria_aviso_falso(worker, djen, relogio, escritorio):
     ana = advogado("Ana", escritorio)
     roda(worker, relogio, "2026-12-28 05:00", "2026-12-28 10:00")
     mudou(ana, escritorio, "14:00")
+    roda(worker, relogio, "2026-12-29 05:00")
     relogio.vai_para("2026-12-29 14:00")
     djen.responde_com(*FALHAS)
     esvazia_fila(worker)
@@ -384,7 +497,7 @@ def test_a_oab_de_outro_escritorio_nao_muda_nada_em_volta_da_mudanca(
     roda(worker, relogio, *(f"2026-12-{dia} {hora}" for dia in (25, 26) for hora in sorted({de, do_outro})))
     mudancas = {"2026-12-27 10:00": para, "2026-12-27 10:05": "18:00", "2026-12-27 10:10": para,
                 "2026-12-29 21:00": "11:00", "2026-12-30 22:00": para}
-    horas = sorted({de, para, do_outro, "10:00", "10:05", "10:10", "11:00", "14:00", "18:00", "21:00",
+    horas = sorted({de, para, do_outro, "05:00", "10:00", "10:05", "10:10", "11:00", "14:00", "18:00", "21:00",
                     "22:00", "23:59"})
     for agora in (f"2026-12-{dia} {hora}" for dia in (27, 28, 29, 30, 31) for hora in horas):
         relogio.vai_para(agora)

@@ -40,7 +40,9 @@ class OabDeAdvogado:
 
 def agenda_de(user: User) -> Agenda:
     return Agenda(hora=user.hora_busca or HORA_PADRAO, desde=user.hora_busca_desde,
-                  anterior_em=user.hora_busca_anterior_em, penultima_em=user.hora_busca_penultima_em)
+                  extra_em=user.busca_extra_em, anterior_em=user.hora_busca_anterior_em,
+                  penultima_em=user.hora_busca_penultima_em,
+                  antepenultima_em=user.hora_busca_antepenultima_em)
 
 
 def oabs_dos_advogados(session: Session, escritorio_id: UUID | None = None) -> list[OabDeAdvogado]:

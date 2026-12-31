@@ -29,6 +29,8 @@ def muda_hora(session: Session, escritorio_id: UUID, user_id: UUID, hora: time) 
         user.hora_busca_desde = nova.desde
         user.hora_busca_anterior_em = nova.anterior_em
         user.hora_busca_penultima_em = nova.penultima_em
+        user.hora_busca_antepenultima_em = nova.antepenultima_em
+        user.busca_extra_em = nova.extra_em
         if nova.ultima_devida(agora) is not None and busca_ligada():
             # `created_at` é o mesmo instante da devida: é o que a faz contar como a do dia.
             em_utc = agora.astimezone(timezone.utc)
