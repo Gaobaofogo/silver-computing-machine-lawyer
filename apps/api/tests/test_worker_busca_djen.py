@@ -552,7 +552,7 @@ def test_busca_que_falhou_tenta_de_novo_a_cada_30_minutos_ate_dar_certo(worker, 
 
 
 @pytest.mark.parametrize("origem", [
-    OrigemBusca.BUSCAR_AGORA, OrigemBusca.OAB_NOVA, OrigemBusca.NUMERO_NOVO])
+    OrigemBusca.BUSCAR_AGORA, OrigemBusca.OAB_NOVA, OrigemBusca.NUMERO_NOVO, OrigemBusca.HORA_ALTERADA])
 def test_busca_pedida_passa_na_frente_das_automaticas_que_esperam(worker, djen, relogio, origem):
     escritorio = semeia_escritorio()
     for oab in ("1/CE", "2/CE", "3/CE"):

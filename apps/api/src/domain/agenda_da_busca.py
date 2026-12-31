@@ -32,16 +32,17 @@ class Agenda:
     `hora_busca*` de `users`. Sem mudança, os outros campos são None e a hora sempre valeu;
     com ela, os três vêm preenchidos."""
     hora: time = HORA_PADRAO
-    desde: datetime | None = None  # a primeira busca nesta hora
+    desde: datetime | None = None  # a primeira busca nesta hora, que pode ser a da própria mudança
     anterior_em: datetime | None = None  # a última devida antes da mudança
     penultima_em: datetime | None = None  # a devida antes de `anterior_em`
 
     def ultima_devida(self, agora: datetime) -> datetime | None:
-        """A última vez que a hora chegou, incluindo agora: a busca que o worker deve. None se
-        ela ainda não chegou desde a mudança."""
-        if self.desde is not None and agora < self.desde:
-            return None
-        return _ultima_vez(self.hora, agora)
+        """A última vez que a hora chegou, incluindo agora: a busca que o worker deve. Se ela não
+        chegou desde a mudança, é a busca feita no momento da mudança ou, sem ela, None."""
+        vez = _ultima_vez(self.hora, agora)
+        if self.desde is None:
+            return vez
+        return None if agora < self.desde else max(vez, self.desde)
 
     def devida_ate(self, quando: datetime) -> datetime:
         """A última devida até `quando`, mesmo de antes da mudança. Antes de `penultima_em` não
@@ -56,8 +57,9 @@ class Agenda:
 
     def proxima(self, agora: datetime) -> datetime:
         """A próxima vez que a hora chega, depois de agora."""
-        devida = self.ultima_devida(agora)
-        return self.desde if devida is None else devida + _UM_DIA
+        if self.desde is not None and agora < self.desde:
+            return self.desde
+        return _ultima_vez(self.hora, agora) + _UM_DIA
 
     def concluida_desde(self, agora: datetime) -> datetime:
         """A última busca precisa ter terminado a partir daqui: a devida mais recente cujo
@@ -68,8 +70,9 @@ class Agenda:
         """A agenda depois de escolher `hora`. `ultima_busca` é quando a última busca do dia
         desta pessoa entrou na fila, qualquer que seja o status dela.
 
-        Se a de hoje já foi feita, a hora nova vale a partir de amanhã; se não, a partir da
-        próxima vez que ela chegar."""
+        Se a de hoje já foi feita, a hora nova vale a partir de amanhã. Se não, a partir de hoje
+        ou, se ela já passou, de agora: `ultima_devida(agora)` passa a ser `agora`, e quem salva a
+        mudança põe essa busca na fila."""
         if hora < HORA_MINIMA:
             raise HoraForaDoLimite()
         if hora == self.hora:
@@ -78,12 +81,16 @@ class Agenda:
         feita = ultima_busca is not None and ultima_busca >= anterior
         de_hoje = _na_hora(hora, agora)
         feita_hoje = feita and anterior.astimezone(FUSO).date() == de_hoje.date()
+        if feita_hoje:
+            desde = de_hoje + _UM_DIA
+        else:
+            desde = max(de_hoje, agora)
         if not feita and agora < anterior + PRAZO:
             # A mudança cancela uma busca ainda no prazo: ninguém mais espera por ela.
             anterior = self._antes_de(anterior)
         return Agenda(
             hora=hora,
-            desde=de_hoje if agora < de_hoje and not feita_hoje else de_hoje + _UM_DIA,
+            desde=desde,
             anterior_em=anterior,
             penultima_em=self._antes_de(anterior),
         )

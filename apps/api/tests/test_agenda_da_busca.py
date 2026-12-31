@@ -84,9 +84,6 @@ def muda(agenda: Agenda, hora: str, agora: str, ultima_busca: str | None) -> Age
     ("05:00", "14:00", "2026-12-28 10:00", "2026-12-28 05:00", "2026-12-29 14:00"),
     ("05:00", "14:00", "2026-12-28 05:00", "2026-12-28 05:00", "2026-12-29 14:00"),
     ("05:00", "23:59", "2026-12-28 10:00", "2026-12-28 05:00", "2026-12-29 23:59"),
-    # A de hoje não foi feita e a hora nova já passou: por enquanto, só amanhã.
-    ("14:00", "05:00", "2026-12-28 10:00", "2026-12-27 14:00", "2026-12-29 05:00"),
-    ("14:00", "10:00", "2026-12-28 10:00", "2026-12-27 14:00", "2026-12-29 10:00"),
     # Sem nenhuma busca (desligada, ou sem OAB válida).
     ("05:00", "14:00", "2026-12-28 10:00", None, "2026-12-28 14:00"),
 ])
@@ -99,6 +96,31 @@ def test_quando_comeca_a_hora_nova(de, para, agora, ultima_busca, proxima):
     assert nova.ultima_devida(instante(proxima) - um_minuto) is None
     assert nova.ultima_devida(instante(proxima)) == instante(proxima)
     assert nova.proxima(instante(proxima)) == instante(proxima) + timedelta(days=1)
+
+
+@pytest.mark.parametrize("de, para, agora, ultima_busca, proxima", [
+    ("14:00", "05:00", "2026-12-28 10:00", "2026-12-27 14:00", "2026-12-29 05:00"),
+    ("14:00", "10:00", "2026-12-28 10:00", "2026-12-27 14:00", "2026-12-29 10:00"),
+    ("14:00", "09:59", "2026-12-28 10:00", "2026-12-27 14:00", "2026-12-29 09:59"),
+    ("05:00", "04:00", "2026-12-28 10:00", "2026-12-27 05:00", "2026-12-29 04:00"),  # worker parado
+    ("23:50", "05:00", "2026-12-28 10:00", "2026-12-28 00:10", "2026-12-29 05:00"),  # a de ontem, atrasada
+    ("05:00", "04:00", "2026-12-28 10:00", None, "2026-12-29 04:00"),
+])
+def test_se_a_de_hoje_falta_e_a_hora_nova_ja_passou_a_busca_e_agora(de, para, agora, ultima_busca, proxima):
+    agora, proxima = instante(agora), instante(proxima)
+    um_minuto = timedelta(minutes=1)
+
+    nova = muda(Agenda(time.fromisoformat(de)), para, f"{agora:%Y-%m-%d %H:%M}", ultima_busca)
+
+    assert nova.ultima_devida(agora - um_minuto) is None
+    assert nova.ultima_devida(agora) == nova.ultima_devida(proxima - um_minuto) == agora
+    assert nova.proxima(agora) == proxima
+    assert nova.ultima_devida(proxima) == proxima
+    # Vale como a de hoje: outra mudança só começa amanhã, já passada a hora ou não.
+    for outra in ("08:00", "22:00"):
+        depois = nova.muda(time.fromisoformat(outra), agora + um_minuto, agora)
+        assert depois.ultima_devida(agora + um_minuto) is None
+        assert depois.proxima(agora + um_minuto) == instante(f"2026-12-29 {outra}")
 
 
 def test_guarda_a_ultima_devida_ate_a_primeira_na_hora_nova_chegar():
@@ -132,6 +154,11 @@ def test_a_hora_vai_das_3_as_23h59(hora, aceita):
     ("14:00", "05:00", "2026-12-28 10:00", "2026-12-28 10:00", "2026-12-27 14:00"),
     ("05:00", "14:00", "2026-12-28 10:00", "2026-12-29 16:59", "2026-12-28 05:00"),
     ("05:00", "14:00", "2026-12-28 10:00", "2026-12-29 17:00", "2026-12-29 14:00"),
+    # A busca feita na mudança também tem 3 horas.
+    ("14:00", "05:00", "2026-12-28 10:00", "2026-12-28 12:59", "2026-12-27 14:00"),
+    ("14:00", "05:00", "2026-12-28 10:00", "2026-12-28 13:00", "2026-12-28 10:00"),
+    ("14:00", "05:00", "2026-12-28 10:00", "2026-12-29 07:59", "2026-12-28 10:00"),
+    ("14:00", "05:00", "2026-12-28 10:00", "2026-12-29 08:00", "2026-12-29 05:00"),
     # As 3 horas dela mesma ainda não acabaram.
     ("05:00", "14:00", "2026-12-28 06:00", "2026-12-28 07:59", "2026-12-27 05:00"),
     ("05:00", "14:00", "2026-12-28 06:00", "2026-12-28 08:00", "2026-12-28 05:00"),
@@ -165,25 +192,32 @@ def test_a_busca_que_a_mudanca_cancelou_nao_conta_como_atrasada():
 
 @pytest.mark.parametrize("semente", range(20))
 def test_mudancas_ao_acaso(semente):
-    """Com o worker parado a partir de certo dia: antes, no máximo uma busca por dia e nunca
-    atrasada; depois, uma vez atrasada, nenhuma mudança tira o aviso."""
+    """Com o worker parado a partir de certo dia: antes, exatamente uma busca por dia e nunca
+    atrasada; depois, uma vez atrasada, nenhuma mudança tira o aviso, mesmo com a busca que ela
+    põe na fila, que ninguém faz."""
     acaso = Random(semente)
     agenda, buscas, atrasada = Agenda(), [instante("2026-12-01 05:00")], False
+    ultima = buscas[-1]  # a última na fila, feita ou não
     agora, para = instante("2026-12-01 05:05"), instante("2026-12-20 00:00")
     while agora < instante("2026-12-25 00:00"):
         devida = agenda.ultima_devida(agora)
         if agora < para and devida is not None and buscas[-1] < devida:
-            buscas.append(agora)
+            buscas.append(ultima := agora)
         antes = agenda.concluida_desde(agora)
         if acaso.random() < 0.02 and agora < instante("2026-12-22 00:00"):
             nova = time(acaso.randrange(3, 24), acaso.randrange(0, 60, 5))
-            agenda = agenda.muda(nova, agora, buscas[-1])
-            assert agenda.concluida_desde(agora) == antes
+            depois = agenda.muda(nova, agora, ultima)
+            assert depois.concluida_desde(agora) == antes
+            if depois != agenda and depois.ultima_devida(agora) is not None:  # a que a rota põe na fila
+                ultima = agora
+                if agora < para:
+                    buscas.append(agora)
+            agenda = depois
         assert not atrasada or buscas[-1] < agenda.concluida_desde(agora)
         atrasada = buscas[-1] < agenda.concluida_desde(agora)
         assert not (atrasada and agora < para)
         agora += timedelta(minutes=5)
 
     dias = [busca.date() for busca in buscas]
-    assert len(dias) == len(set(dias))
+    assert dias == [instante(f"2026-12-{dia:02}").date() for dia in range(1, 20)]
     assert atrasada
