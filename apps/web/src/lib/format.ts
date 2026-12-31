@@ -41,13 +41,14 @@ const semAnoAtual = (dataHora: string): string => {
 /** Dia de uma data-hora da API em São Paulo: "27/12", com o ano se não for o atual. */
 export const formatDiaMes = (iso?: string | null): string => semAnoAtual(formatDateTime(iso)).split(' às ')[0];
 
-/** Data-hora da API em São Paulo: "hoje às 05:06", "ontem às 05:06" ou "27/12 às 05:06". */
+/** Data-hora da API em São Paulo: "hoje às 05:06", "ontem às 05:06", "amanhã às 05:06" ou "27/12 às 05:06". */
 export function formatMomento(iso?: string | null): string {
   const dataHora = formatDateTime(iso);
   const [dia, hora] = dataHora.split(' às ');
   const diaHa = (dias: number) => formatDateTime(new Date(Date.now() - dias * 86_400_000).toISOString()).split(' às ')[0];
   if (dia === diaHa(0)) return `hoje às ${hora}`;
   if (dia === diaHa(1)) return `ontem às ${hora}`;
+  if (dia === diaHa(-1)) return `amanhã às ${hora}`;
   return semAnoAtual(dataHora);
 }
 

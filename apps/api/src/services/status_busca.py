@@ -10,20 +10,22 @@ quem a pediu, e a feita na hora escolhida por alguém de lá não conta.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, time
 from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import Row, or_
 from sqlmodel import Session, select
 
-from apps.api.src.domain import agenda_da_busca, calendario
+from apps.api.src.domain import calendario
+from apps.api.src.domain.agenda_da_busca import prazo_da_primeira
 from apps.api.src.infra.database import get_vinculo_by_user_escritorio
+from apps.api.src.models.auth import User
 from apps.api.src.models.publicacao import BuscaDjen, OrigemBusca, StatusBusca, TipoBusca
 from apps.api.src.models.vinculo import PapelVinculo
 from apps.api.src.services.buscar_agora import disponivel_em
 from apps.api.src.services.djen import busca_ligada
-from apps.api.src.services.publicacao import OabDeAdvogado, oabs_dos_advogados
+from apps.api.src.services.publicacao import OabDeAdvogado, agenda_de, oabs_dos_advogados
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,9 @@ class StatusDaBusca:
     falhou: bool = False  # a busca mais nova de alguma OAB
     # Quando a pessoa pode pedir outra; None: já pode, ou é assistente e não pede.
     buscar_agora_em: datetime | None = None
+    # Só na visão própria: ninguém vê a hora de outra pessoa.
+    hora_busca: time | None = None
+    proxima_busca_em: datetime | None = None  # None também sem busca a fazer
 
 
 def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> StatusDaBusca:
@@ -48,11 +53,20 @@ def status_da_busca(session: Session, escritorio_id: UUID, user_id: UUID) -> Sta
     vinculo = get_vinculo_by_user_escritorio(session, user_id, escritorio_id)
     propria = vinculo is not None and vinculo.role == PapelVinculo.ADVOGADO
     visao = "propria" if propria else "escritorio"
-    if not busca_ligada():
-        return StatusDaBusca("desligada", visao=visao)
-    return replace(_estado(session, escritorio_id, user_id if propria else None),
-                   visao=visao,
-                   buscar_agora_em=disponivel_em(session, user_id) if propria else None)
+    if busca_ligada():
+        status = _estado(session, escritorio_id, user_id if propria else None)
+    else:
+        status = StatusDaBusca("desligada")
+    status = replace(status, visao=visao)
+    if not propria:
+        return status
+    agenda = agenda_de(session.get(User, user_id))
+    status = replace(status, hora_busca=agenda.hora)
+    if status.estado == "desligada":
+        return status
+    return replace(status, buscar_agora_em=disponivel_em(session, user_id),
+                   proxima_busca_em=(agenda.proxima(calendario.agora())
+                                     if status.estado != "sem_oab" else None))
 
 
 def _estado(session: Session, escritorio_id: UUID, so_de: UUID | None) -> StatusDaBusca:
@@ -96,10 +110,10 @@ def _atrasada(item: OabDeAdvogado, donos: list[OabDeAdvogado], ultima: datetime 
     """Se a última busca concluída da OAB é antiga demais para a hora do dono `item`. Quem
     passou a ter a OAB depois da sua hora é julgado pela dos colegas que já a tinham."""
     if ultima is None:
-        return agora >= agenda_da_busca.prazo_da_primeira(desde)
+        return agora >= prazo_da_primeira(desde)
 
     def concluida_desde(dono: OabDeAdvogado) -> datetime | None:
-        limite = agenda_da_busca.concluida_desde(dono.hora, agora)
+        limite = dono.agenda.concluida_desde(agora)
         return limite if dono.desde <= limite else None
 
     limites = [concluida_desde(item)]
@@ -131,8 +145,7 @@ def _buscas_que_contam(session: Session, escritorio_id: UUID, donos: list[OabDeA
     anterior: datetime | None = None  # a automática anterior, de quem quer que seja
     for busca in buscas:
         if busca.origem == OrigemBusca.AUTOMATICA:
-            devidas = [(dono, agenda_da_busca.ultima_devida(dono.hora, busca.created_at))
-                       for dono in donos]
+            devidas = [(dono, dono.agenda.devida_ate(busca.created_at)) for dono in donos]
             na_nossa_hora = any(dono.desde <= devida and (anterior is None or anterior < devida)
                                 for dono, devida in devidas)
             anterior = busca.created_at
@@ -161,6 +174,8 @@ def status_da_busca_to_dict(status: StatusDaBusca) -> dict:
         "busca_em_curso": status.busca_em_curso,
         "falhou": status.falhou,
         "buscar_agora_em": status.buscar_agora_em.isoformat() if status.buscar_agora_em else None,
+        "hora_busca": status.hora_busca.strftime("%H:%M") if status.hora_busca else None,
+        "proxima_busca_em": status.proxima_busca_em.isoformat() if status.proxima_busca_em else None,
     }
 
 

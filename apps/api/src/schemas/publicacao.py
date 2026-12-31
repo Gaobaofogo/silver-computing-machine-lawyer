@@ -4,7 +4,14 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from apps.api.src.domain.filtros_publicacoes import FiltrosPublicacoes
 
-__all__ = ["TratarEmLote", "TratarPublicacao"]
+__all__ = ["MudarHoraDaBusca", "TratarEmLote", "TratarPublicacao"]
+
+
+class MudarHoraDaBusca(BaseModel):
+    """Corpo de `PUT /publicacoes/busca/hora`, com a hora no formato "HH:MM"."""
+    model_config = ConfigDict(extra="forbid")
+
+    hora: Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 
 
 class TratarPublicacao(BaseModel):

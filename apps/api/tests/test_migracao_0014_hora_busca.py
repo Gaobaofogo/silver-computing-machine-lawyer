@@ -11,6 +11,7 @@ from sqlmodel import SQLModel, create_engine
 
 from apps.api.src.models import auth  # noqa: F401 — registra `users` no metadata
 
+_POSTERIORES = {"hora_busca_desde", "hora_busca_anterior_em", "hora_busca_penultima_em"}  # da 0015
 _ARQUIVO = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0014_hora_busca.py"
 
 
@@ -42,7 +43,7 @@ def engine():
     users = SQLModel.metadata.tables["users"]
     antiga = sa.Table("users", sa.MetaData(), *(
         sa.Column(c.name, c.type, primary_key=c.primary_key, nullable=c.nullable)
-        for c in users.columns if c.name != "hora_busca"))
+        for c in users.columns if c.name not in {"hora_busca", *_POSTERIORES}))
     antiga.create(engine)
     with engine.begin() as conn:
         conn.execute(sa.text(
@@ -55,13 +56,14 @@ def test_revisao_0014_segue_a_0013():
     assert (_migracao().revision, _migracao().down_revision) == ("0014", "0013")
 
 
-def test_upgrade_deixa_a_tabela_igual_a_do_modelo_e_quem_existe_sem_hora(engine):
+def test_upgrade_cria_a_coluna_do_modelo_e_deixa_quem_existe_sem_hora(engine):
     dos_modelos = create_engine("sqlite://")
     SQLModel.metadata.tables["users"].create(dos_modelos)
 
     _run(engine, "upgrade")
 
-    assert _colunas(engine) == _colunas(dos_modelos)
+    assert _colunas(engine) == {
+        nome: coluna for nome, coluna in _colunas(dos_modelos).items() if nome not in _POSTERIORES}
     assert _users(engine, "login, hora_busca") == [("ana", None)]
 
 

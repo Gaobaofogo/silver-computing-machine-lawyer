@@ -32,6 +32,10 @@ class User(SQLModel, table=True):
     oab_uf: str | None = Field(default=None, max_length=2, index=True)
     # Hora da busca diária no DJEN, em São Paulo. Vazia: a padrão de `domain/agenda_da_busca.py`.
     hora_busca: time | None = Field(default=None)
+    # A última mudança da hora, como em `domain/agenda_da_busca.py::Agenda`. Vazios: não houve.
+    hora_busca_desde: datetime | None = Field(default=None)
+    hora_busca_anterior_em: datetime | None = Field(default=None)
+    hora_busca_penultima_em: datetime | None = Field(default=None)
     ativo: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(
